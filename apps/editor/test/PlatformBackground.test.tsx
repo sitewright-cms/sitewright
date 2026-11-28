@@ -77,6 +77,30 @@ describe('PlatformBackground', () => {
     expect(rafCancel).toHaveBeenCalled();
   });
 
+  it('animates on a GPU, but holds one still frame when the browser draws in software', async () => {
+    vi.spyOn(api, 'loginConfig').mockResolvedValue({ oidcProviders: [], branding: {} as never, platformBackground: CONFIG });
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    const raf = vi.fn(() => 1);
+    vi.stubGlobal('requestAnimationFrame', raf);
+
+    // Presence guard: the same setup on a GPU does start the loop.
+    const gpu = render(<PlatformBackground />);
+    await waitFor(() => expect(raf).toHaveBeenCalled());
+    gpu.unmount();
+
+    raf.mockClear();
+    drawImage.mockClear();
+    document.documentElement.dataset.render = 'software';
+    try {
+      render(<PlatformBackground />);
+      await waitFor(() => expect(drawImage).toHaveBeenCalled()); // the one frame is painted…
+      expect(raf).not.toHaveBeenCalled(); // …and no animation loop runs
+    } finally {
+      delete document.documentElement.dataset.render;
+    }
+  });
+
   it('StrictMode double-invoke leaves exactly one active visibilitychange listener (no leak)', async () => {
     vi.spyOn(api, 'loginConfig').mockResolvedValue({ oidcProviders: [], branding: {} as never, platformBackground: CONFIG });
     const add = vi.spyOn(document, 'addEventListener');

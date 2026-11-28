@@ -13,6 +13,7 @@ import { PlatformBackground } from './views/PlatformBackground';
 import { ToastProvider } from './views/ui/Toast';
 import { recordRunningBuild } from './buildId';
 import { initColorMode } from './lib/color-mode';
+import { applyRenderMode } from './lib/render-mode';
 
 // Record this bundle's build hash (from its own asset URL) so the UpdateBanner can detect a stale tab
 // after a redeploy and prompt a reload. Runs before any component renders.
@@ -22,6 +23,10 @@ recordRunningBuild(import.meta.url);
 // script in index.html already stamped `data-theme` before paint; this re-affirms it (idempotent) and
 // attaches the runtime OS-change listener the static script can't.
 initColorMode();
+
+// GPU or software drawing — decided once, before the first render, so a GPU-less browser never pays for
+// the frosted glass it cannot draw smoothly (see lib/render-mode.ts).
+applyRenderMode();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root not found');

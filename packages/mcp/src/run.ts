@@ -8,7 +8,7 @@ import { staticAuth, type BridgeAuth, type ScopeHolder } from './auth.js';
  * no longer developed and gets no new tool surface. New setups should point their agent at the
  * instance's `/mcp` URL with an `Authorization: Bearer <project API key>` header instead.
  *
- * Builds the capability-gated MCP server over a Sitewright instance and connects it over stdio.
+ * Builds the capability-gated MCP server over a SiteWright instance and connects it over stdio.
  * Two modes:
  *  - `{ token }` — a fixed bearer token (the `@sitewright/mcp` bin / a PAT). Introspects up-front and
  *    THROWS on a bad token (fail fast — there is no login fallback). Returns the resolved scope.

@@ -1,4 +1,4 @@
-// The pure engine entrypoint: a CapturedSite (from either intake) → one or more Sitewright import
+// The pure engine entrypoint: a CapturedSite (from either intake) → one or more SiteWright import
 // bundles. The only side effect is hosting assets through the injected MediaPort. The result is
 // guaranteed `validateTemplate`-clean per page and `validateProject`-clean per bundle.
 import {

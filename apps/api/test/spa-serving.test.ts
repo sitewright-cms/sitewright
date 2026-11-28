@@ -19,7 +19,7 @@ describe('SPA serving (@fastify/static + SPA fallback)', () => {
     dir = await mkdtemp(join(tmpdir(), 'sw-spa-'));
     dist = join(dir, 'editor');
     await mkdir(join(dist, 'assets'), { recursive: true });
-    await writeFile(join(dist, 'index.html'), '<!doctype html><title>Sitewright</title><div id=app>SPA</div>');
+    await writeFile(join(dist, 'index.html'), '<!doctype html><title>SiteWright</title><div id=app>SPA</div>');
     await writeFile(join(dist, 'assets', 'app.js'), 'console.log("editor bundle");');
     // A secret OUTSIDE the served root — a traversal must never reach it.
     await writeFile(join(dir, 'secret.txt'), 'TOP-SECRET');

@@ -160,7 +160,7 @@ describe('baseStyles — platform base stylesheet', () => {
     });
   });
 
-  describe('Sitewright platform defaults', () => {
+  describe('SiteWright platform defaults', () => {
     it('keeps a border-box foundation unlayered (always wins)', () => {
       // the platform copy lives OUTSIDE the @layer block (after the normalize layer)
       expect(css).toContain('/* Foundational box model');

@@ -9,7 +9,7 @@
 //      free. We do NOT use Tailwind's full preflight (which also flattens the
 //      heading scale + list markers).
 //
-//   2. Sitewright platform defaults — the small set of opinionated choices
+//   2. SiteWright platform defaults — the small set of opinionated choices
 //      normalize leaves out (the link/box-sizing/media rules and the custom
 //      scrollbar), PLUS a deterministic block-margin reset: UA margins on flow
 //      elements (h1–h6, p, ul/ol, blockquote, figure, hr, pre, dl/dd) are zeroed
@@ -132,7 +132,7 @@ summary {
 }
 `.trim();
 
-// Sitewright platform defaults — opinionated choices layered on top of normalize.
+// SiteWright platform defaults — opinionated choices layered on top of normalize.
 // The brand primary is read from `--sw-color-primary` (injected per-project by
 // brandToCss); the fallback is the default brand indigo.
 const PLATFORM_DEFAULTS = `
@@ -610,7 +610,7 @@ iframe { border: 0; max-width: 100%; }
 
 /**
  * The platform base stylesheet: the vendored modern-normalize baseline (in its own
- * weakest cascade layer) followed by the unlayered Sitewright platform defaults.
+ * weakest cascade layer) followed by the unlayered SiteWright platform defaults.
  * Prepended to the per-document base `<style>` so it applies under the skeleton,
  * brand, author critical CSS and Tailwind utilities.
  */

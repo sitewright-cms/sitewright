@@ -9,7 +9,7 @@ function esc(s: string): string {
 function blockedPageHtml(message: string, version: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Upgrade blocked · Sitewright</title>
+<title>Upgrade blocked · SiteWright</title>
 <style>
 :root{color-scheme:light dark}
 *{box-sizing:border-box}
@@ -31,11 +31,11 @@ p{margin:0 0 12px;color:#334155}
 .foot{margin-top:20px;font-size:12.5px;color:#94a3b8}
 </style></head><body><div class="card">
 <span class="badge">⚠ Upgrade blocked</span>
-<h1>This Sitewright instance can’t upgrade directly to this version</h1>
+<h1>This SiteWright instance can’t upgrade directly to this version</h1>
 <p>To protect your data, the server is refusing to run and has changed nothing. An operator needs to
 take a stepped-upgrade path:</p>
 <div class="msg">${esc(message)}</div>
-<p class="foot">Sitewright ${esc(version)} · the same message is printed to the container logs
+<p class="foot">SiteWright ${esc(version)} · the same message is printed to the container logs
 (<code>[sitewright/upgrade]</code>).</p>
 </div></body></html>`;
 }

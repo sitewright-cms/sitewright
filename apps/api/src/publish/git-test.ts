@@ -146,7 +146,7 @@ export async function sshProbe(cfg: GitTestConfig): Promise<{ heads: string[]; h
     // The write probe needs a commit to offer. An empty one is enough — `--dry-run` never sends it.
     await runGit(['init', '-q', '-b', 'probe'], work, env, GIT_LOCAL_TIMEOUT_MS);
     await runGit(
-      ['-c', 'user.name=Sitewright', '-c', 'user.email=deploy@sitewright.local', 'commit', '-q', '--allow-empty', '-m', 'connection test'],
+      ['-c', 'user.name=SiteWright', '-c', 'user.email=deploy@sitewright.local', 'commit', '-q', '--allow-empty', '-m', 'connection test'],
       work,
       env,
       GIT_LOCAL_TIMEOUT_MS,

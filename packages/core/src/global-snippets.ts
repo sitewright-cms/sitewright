@@ -21,7 +21,7 @@
  * conventions: DaisyUI/Tailwind classes brand-themed via the CI tokens (`primary`/`secondary`/…),
  * `data-sw-*` editable regions, and `{{!-- … --}}` comments that teach in the source but are stripped
  * on render. The package tests run each source through `validateTemplate`, so an unsafe edit here
- * fails the build, not publish. Sitewright's own compositions (no third-party markup → no licensing
+ * fails the build, not publish. SiteWright's own compositions (no third-party markup → no licensing
  * constraint).
  */
 

@@ -29,7 +29,7 @@ beforeEach(() => {
 
 describe('SecurityTab (TOTP)', () => {
   it('enrols: setup → QR + key → confirm → recovery codes, and notifies the app', async () => {
-    mfaSetupTotp.mockResolvedValue({ secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/Sitewright:me?secret=JBSWY3DPEHPK3PXP' });
+    mfaSetupTotp.mockResolvedValue({ secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/SiteWright:me?secret=JBSWY3DPEHPK3PXP' });
     mfaConfirmTotp.mockResolvedValue({ recoveryCodes: ['AAAAA-BBBBB', 'CCCCC-DDDDD'] });
     const onChanged = vi.fn();
     render(<SecurityTab hasPassword totpEnabled={false} recoveryCodesRemaining={0} onChanged={onChanged} />);

@@ -71,7 +71,7 @@ export async function deployGit(
       fs: nodeFs,
       dir,
       message: `Deploy ${new Date().toISOString()}`,
-      author: { name: 'Sitewright', email: 'deploy@sitewright.local' },
+      author: { name: 'SiteWright', email: 'deploy@sitewright.local' },
     });
     onProgress?.({ phase: 'pushing' });
     // isomorphic-git's `push` cannot be aborted, so race it against a timeout. The losing push promise

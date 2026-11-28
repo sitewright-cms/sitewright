@@ -1,7 +1,7 @@
 <div align="center">
 
-<img src="./brand/assets/logo-lockup-light.png#gh-light-mode-only" alt="Sitewright" height="60" />
-<img src="./brand/assets/logo-lockup-dark.png#gh-dark-mode-only" alt="Sitewright" height="60" />
+<img src="./brand/assets/logo-lockup-light.png#gh-light-mode-only" alt="SiteWright" height="60" />
+<img src="./brand/assets/logo-lockup-dark.png#gh-dark-mode-only" alt="SiteWright" height="60" />
 
 **The open-source, self-hostable website platform for agencies.**
 
@@ -18,10 +18,10 @@ Coding agents can build and edit your sites too, over MCP.
 
 ---
 
-## Why Sitewright
+## Why SiteWright
 
 Agencies juggle dozens of client sites — each with its own brand, content, forms, languages, and release
-cadence. Sitewright is **one platform for the whole lifecycle**, self-hosted in a single container:
+cadence. SiteWright is **one platform for the whole lifecycle**, self-hosted in a single container:
 
 - **Code-first, but clients can edit.** Developers author pages in HTML + Tailwind + [DaisyUI](https://daisyui.com);
   mark any element editable and clients change text, images, and links **in place** in a live preview — with no
@@ -79,7 +79,7 @@ Put a TLS reverse proxy in front and you're live. Full guide → **[docs/deploym
   transaction.
 
 ### 🌍 Multilingual
-- **Translate by inheritance** — add a language and Sitewright scaffolds translated pages that inherit the
+- **Translate by inheritance** — add a language and SiteWright scaffolds translated pages that inherit the
   master's code; edit the layout once and every language updates.
 - **Key-first catalog** — shared UI strings via `{{sw-translate}}`, per-locale content, `hreflang` alternates,
   and localized datasets.
@@ -148,7 +148,7 @@ to npm).
 | [`@sitewright/blocks`](./packages/blocks) | Framework-free renderer + component/effect runtimes — the XSS-safe HTML that the live preview and the published site share. |
 | [`@sitewright/image-pipeline`](./packages/image-pipeline) | Image optimization — AVIF/WebP variants, LQIP, SVG sanitization, favicon/PWA sets (sharp). |
 | [`@sitewright/tailwind`](./packages/tailwind) | Publish-time Tailwind v4 compiler — scans rendered HTML, emits a minimal brand-mapped stylesheet. |
-| [`@sitewright/site-import`](./packages/site-import) | Turns a captured external site (crawl or upload) into an editable Sitewright import bundle. |
+| [`@sitewright/site-import`](./packages/site-import) | Turns a captured external site (crawl or upload) into an editable SiteWright import bundle. |
 | [`@sitewright/mcp`](./packages/mcp) | The MCP tool surface — a project's authoring tools, shared by the API's remote `/mcp` endpoint. Also ships the **deprecated** `sitewright-mcp` stdio bridge. |
 | [`@sitewright/cli`](./packages/cli) | The `sitewright` CLI — OAuth login + credential store. `sitewright mcp` (stdio bridge) is **deprecated**. |
 

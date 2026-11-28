@@ -1,6 +1,6 @@
 # Built-in statistics
 
-Sitewright can count a site's visits itself — no third-party tool, no cookie, no consent-manager entry. Agency
+SiteWright can count a site's visits itself — no third-party tool, no cookie, no consent-manager entry. Agency
 staff (an admin or a developer) switch it on per site in **Website Settings → Analytics**
 (`website.statistics.enabled`); anyone who can edit the settings can switch it off. Every route that writes the
 settings holds to that: a settings save, a revision restore, and an import — a project bundle or a website import

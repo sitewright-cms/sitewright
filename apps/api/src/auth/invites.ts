@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-/** Prefix identifying a Sitewright invite token (`swi_` = SiteWright Invite). */
+/** Prefix identifying a SiteWright invite token (`swi_` = SiteWright Invite). */
 const TOKEN_PREFIX = 'swi_';
 
 export interface GeneratedInviteToken {

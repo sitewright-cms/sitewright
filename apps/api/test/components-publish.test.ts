@@ -121,7 +121,7 @@ describe('interactive component + dialog runtimes → code-first publish + previ
 
     const runtime = await client.get(`/sites/${slug}/_assets/_sw/c-imagemap.js`);
     expect(runtime.statusCode).toBe(200);
-    expect(runtime.body).toContain('Sitewright Image Map runtime');
+    expect(runtime.body).toContain('SiteWright Image Map runtime');
     // And the component's CSS shipped, or the hotspots have no fill to paint.
     expect(index.body).toContain('sw-imap-container');
   });

@@ -60,7 +60,7 @@ describe('renderClientConfig', () => {
     for (const id of clientIds()) {
       const out = renderClientConfig(id, INSTANCE)!;
       expect(out).toMatch(/^DEPRECATED: the stdio bridge is retired/);
-      expect(out).toMatch(/\nSitewright MCP — /);
+      expect(out).toMatch(/\nSiteWright MCP — /);
     }
   });
 });

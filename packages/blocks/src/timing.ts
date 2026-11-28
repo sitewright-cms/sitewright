@@ -1,4 +1,4 @@
-// Shared timing vocabulary for the Sitewright animation engines.
+// Shared timing vocabulary for the SiteWright animation engines.
 //
 // BOTH the entrance/scroll-reveal engine (`data-sw-animation`, animations.ts) and the SVG engine
 // (`data-sw-svg`, svg-anim.ts) read the SAME author attributes, so there is ONE timing language to

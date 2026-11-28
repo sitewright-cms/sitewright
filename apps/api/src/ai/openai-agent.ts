@@ -50,7 +50,7 @@ export class OpenAiAgentProvider implements AgentProvider {
       // OpenRouter's OPTIONAL app-attribution headers (used for its model rankings). Only sent to
       // OpenRouter; other providers would just ignore them, but we scope it to avoid leaking a referer.
       headers['HTTP-Referer'] = 'https://github.com/sitewright-cms/sitewright';
-      headers['X-Title'] = 'Sitewright';
+      headers['X-Title'] = 'SiteWright';
     }
     const res = await this.fetchImpl(url, {
       method: 'POST',

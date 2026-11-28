@@ -1,5 +1,5 @@
 // Website-import routes: crawl a live URL OR ingest an uploaded ZIP/HTML bundle → a mechanical
-// Sitewright scaffold → import into a project, streaming progress over SSE. Highest-SSRF surface in the
+// SiteWright scaffold → import into a project, streaming progress over SSE. Highest-SSRF surface in the
 // app, so: OWNER-only, every outbound request SSRF-guarded (DNS-resolving), budgets clamped server-side,
 // per-project lock + global cap, and a hard assertion that no <script> reached any slot before the
 // bundle is written. The AI rewrite stage (separate) turns the faithful scaffold into native idioms.

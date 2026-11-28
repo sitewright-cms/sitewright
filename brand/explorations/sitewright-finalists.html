@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Sitewright — Finalists: weights &amp; colorways</title>
+<title>SiteWright — Finalists: weights &amp; colorways</title>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root{--ink:#0F172A;--paper:#F7F7FB;--line:#E6E6EF}
@@ -34,7 +34,7 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="kicker">Sitewright · finalists</div>
+  <div class="kicker">SiteWright · finalists</div>
   <h1>Wright’s Square · Crop-Mark Frame · Bracket Blocks</h1>
   <p class="note">Your three favourites, refined. Each gets a <strong>line-weight</strong> row (thinner strokes for the square &amp; brackets as you asked — ✓ marks my suggested weight) and a <strong>12-way colorway</strong> grid, drawn at that suggested weight. A dark-background trio and a 16&nbsp;px favicon proof follow each. Font locked: Space Grotesk.</p>
   <div id="app"></div>
@@ -111,7 +111,7 @@ for (const s of SPECS){
   // favicon proof + wordmark lockup at recommended weight, primary color
   html += `<div class="proofbar"><span class="lbl">favicon</span>`;
   [16,20,32].forEach(px=> html += svg(px, fn(INK,'#4F2DD8','#14B8A6',s.rec+1)) );
-  html += `<span style="width:14px"></span><span class="lbl">lockup</span>${svg(30, fn(INK,'#4F2DD8','#14B8A6',s.rec))}<span class="wm">Sitewright</span></div>`;
+  html += `<span style="width:14px"></span><span class="lbl">lockup</span>${svg(30, fn(INK,'#4F2DD8','#14B8A6',s.rec))}<span class="wm">SiteWright</span></div>`;
 
   html += `</div>`;
   app.insertAdjacentHTML('beforeend', html);

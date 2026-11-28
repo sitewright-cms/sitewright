@@ -856,7 +856,7 @@ const TABS_JS = `(function(){
 
 // --- Form --------------------------------------------------------------------
 // A web form with NO `action=` attribute — submission is JS-only. The handler
-// posts the fields as JSON to `data-sw-endpoint` (the Sitewright platform), adds
+// posts the fields as JSON to `data-sw-endpoint` (the SiteWright platform), adds
 // a time-trap (`_elapsed` ms since load) the server uses to reject instant bot
 // posts, then shows the inline success/error message or follows `data-sw-redirect`.
 // PE note: with no JS the form simply cannot submit (no action), by design.
@@ -1170,7 +1170,7 @@ const FORM_JS = `(function(){
 // surface token and follows a live theme flip; the DARK theme is painted from the site's tokens below.
 //
 // DARK = the SITE's dark, not the vendor's. The vendor dark theme is a fixed slate palette (a #0f172a
-// navy surface, white + slate text) that sat on a Sitewright dark page as a foreign box. Every colour
+// navy surface, white + slate text) that sat on a SiteWright dark page as a foreign box. Every colour
 // in it reads a `--vc-*` custom property with that slate as the fallback, so we feed those properties
 // from the site tokens: the surface IS --sw-color-base-100, the text IS --sw-color-base-content, and
 // the vendor's slate steps become content-into-surface mixes of the same strength (hover 10%, edges

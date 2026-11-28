@@ -16,7 +16,7 @@
 //
 // It also injects `data-sw-redirect` (from the definition — the single source of truth), the
 // honeypot block, the contactPhp `_form` dispatch field, and the hCaptcha widget div (platform-
-// routed modes only — Sitewright cannot verify a solve for contact.php / third-party endpoints).
+// routed modes only — SiteWright cannot verify a solve for contact.php / third-party endpoints).
 // The client runtime (FORM_JS in components.ts) is unchanged: it still only reads
 // `data-sw-endpoint`/`data-sw-redirect` and the `data-sw-part` markers.
 //
@@ -60,7 +60,7 @@ export interface RenderForm extends FormPublic {
   endpoint: string;
 }
 
-/** Platform-routed delivery (the only modes Sitewright can server-side verify, incl. hCaptcha). */
+/** Platform-routed delivery (the only modes SiteWright can server-side verify, incl. hCaptcha). */
 function isSwRouted(form: FormPublic): boolean {
   return isPlatformRoutedMode(form.mode);
 }

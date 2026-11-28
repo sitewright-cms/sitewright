@@ -46,7 +46,7 @@ export interface CapturedSite {
 
 /**
  * The one side effect the pure transform delegates to the app: self-host a captured asset and return
- * a Sitewright `AssetRef` (a root-relative `/media/...` path or an absolute https URL). Returns null
+ * a SiteWright `AssetRef` (a root-relative `/media/...` path or an absolute https URL). Returns null
  * when the asset can't be hosted (SVG, oversize, fetch failure) — the engine then leaves the original
  * URL in place and records a diagnostic.
  */

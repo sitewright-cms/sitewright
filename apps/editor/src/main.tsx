@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-// Sitewright brand type, self-hosted via @fontsource (no runtime font CDN):
+// SiteWright brand type, self-hosted via @fontsource (no runtime font CDN):
 // Space Grotesk (display/wordmark) + Inter (UI/body).
 import '@fontsource-variable/space-grotesk';
 import '@fontsource/inter/400.css';

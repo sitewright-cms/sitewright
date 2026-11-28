@@ -26,8 +26,8 @@ describe('minifyJs (terser)', () => {
   });
 
   it('PRESERVES /*! … */ license banners (MIT attribution must survive minification)', async () => {
-    const out = await minifyJs('/*! Sitewright runtime. embla-carousel@8.6.0 (MIT) */\n(function(){var x=1;})();');
-    expect(out).toContain('/*! Sitewright runtime. embla-carousel@8.6.0 (MIT) */');
+    const out = await minifyJs('/*! SiteWright runtime. embla-carousel@8.6.0 (MIT) */\n(function(){var x=1;})();');
+    expect(out).toContain('/*! SiteWright runtime. embla-carousel@8.6.0 (MIT) */');
   });
 
   it('is a no-op for empty input and never throws on invalid JS', async () => {

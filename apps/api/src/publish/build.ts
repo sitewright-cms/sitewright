@@ -386,7 +386,7 @@ export interface BuildSiteOptions {
   /** Max total HTML/CSS bytes written before aborting (default 100 MiB). */
   maxOutputBytes?: number;
   /**
-   * The Sitewright platform's public base URL (e.g. `https://cms.agency.com`).
+   * The SiteWright platform's public base URL (e.g. `https://cms.agency.com`).
    * Exported `Form` blocks post to `<publicBaseUrl>/f/<projectId>/<formId>`; when
    * unset, a same-origin `/f/…` path is emitted (works only when the export is
    * served by the platform itself, e.g. the in-container preview).

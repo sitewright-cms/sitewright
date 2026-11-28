@@ -93,7 +93,7 @@ export function ImportProjectModal({ onClose, onImported }: ImportProjectModalPr
           <>
             <label className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-600 bg-slate-50/60 dark:bg-white/5 px-4 py-8 text-center transition hover:border-slate-400">
               <FileUp className="h-7 w-7 text-slate-500 dark:text-slate-400" />
-              <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{file ? file.name : 'Choose a Sitewright project export (.zip)'}</span>
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{file ? file.name : 'Choose a SiteWright project export (.zip)'}</span>
               <span className="text-[11px] text-slate-500 dark:text-slate-400">Creates a brand-new project — your existing projects are untouched.</span>
               <input type="file" accept=".zip,application/zip" hidden onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </label>

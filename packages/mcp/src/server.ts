@@ -567,7 +567,7 @@ function summarizeCloneRun(r: CloneRunResult): string {
 }
 
 /**
- * Builds an MCP server for a Sitewright project. The bridge may start UNAUTHENTICATED (the CLI
+ * Builds an MCP server for a SiteWright project. The bridge may start UNAUTHENTICATED (the CLI
  * boots on a URL alone and the user logs in on demand), so the full content toolset is always
  * advertised and each call is gated at runtime: not-connected → tell the agent to use `login`;
  * missing capability → say which one is needed. The API remains the real enforcement boundary —
@@ -764,7 +764,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
 
   server.registerTool(
     'login',
-    { description: 'Connect this agent to a Sitewright project. Returns a URL + code for the user to approve in their browser.' },
+    { description: 'Connect this agent to a SiteWright project. Returns a URL + code for the user to approve in their browser.' },
     () => startLogin(false),
   );
 
@@ -2605,7 +2605,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'clone_site',
     {
       title: 'Clone the imported website',
-      description: 'Nativize every imported page into a faithful native Sitewright site (the full clone workflow — no server AI needed; you judge the visual side-by-sides yourself).',
+      description: 'Nativize every imported page into a faithful native SiteWright site (the full clone workflow — no server AI needed; you judge the visual side-by-sides yourself).',
     },
     () => ({ messages: [{ role: 'user', content: { type: 'text', text: CLONE_SITE_WORKFLOW } }] }),
   );
@@ -2615,7 +2615,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
 
 /** The canonical clone workflow — the pre-defined `clone_site` prompt body. Kept self-contained so any
  *  MCP client (or a human) can run the exact same steps without a hand-written brief. */
-export const CLONE_SITE_WORKFLOW = `Clone this imported website into faithful, native Sitewright pages. Run this WHOLE flow END-TO-END YOURSELF — import → author EVERY page → judge visual_audit region-by-region to zero blocker+major → clone_audit STRUCTURE/BEHAVIOUR pass — WITHOUT stopping to ask the user for approval between pages. Only pause if you are genuinely blocked (not connected / missing a capability). Keep going until every page passes.
+export const CLONE_SITE_WORKFLOW = `Clone this imported website into faithful, native SiteWright pages. Run this WHOLE flow END-TO-END YOURSELF — import → author EVERY page → judge visual_audit region-by-region to zero blocker+major → clone_audit STRUCTURE/BEHAVIOUR pass — WITHOUT stopping to ask the user for approval between pages. Only pause if you are genuinely blocked (not connected / missing a capability). Keep going until every page passes.
 
 1. If you were given a URL to clone and list_pages shows NO \`swImport\` pages (an un-imported/blank project), call import_website(url) FIRST — the server crawls + RENDERS the live site (following an embed/preview wrapper to the real page) and creates the scaffold. NEVER say you can't fetch the URL or ask the user to paste HTML. Then call list_pages: every page whose data carries \`swImport\` is an imported RAW scaffold (foreign Materialize/Bootstrap/FontAwesome markup) that must be rebuilt in native primitives. Read the full rules ONCE: get_guide("import").
 2. Work ONE page at a time, home first, so theme tokens / datasets / chrome carry across the site. For each imported page:

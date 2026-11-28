@@ -130,7 +130,7 @@ export function hasClient(id: string): boolean {
 export function renderClientConfig(clientId: string, url: string): string | null {
   const client = find(clientId);
   if (!client) return null;
-  return `${DEPRECATION_NOTICE}\nSitewright MCP — ${client.label}\n${client.location(url)}\n\n${client.body(url)}\n`;
+  return `${DEPRECATION_NOTICE}\nSiteWright MCP — ${client.label}\n${client.location(url)}\n\n${client.body(url)}\n`;
 }
 
 /** A one-screen listing of supported clients (and their aliases) for `sitewright config` with no client. */

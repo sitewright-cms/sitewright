@@ -1,5 +1,5 @@
 // @sitewright/site-import — the pure, deterministic engine that turns a captured external website
-// (crawled HTML or an uploaded bundle) into a Sitewright import bundle. The side-effecting intake
+// (crawled HTML or an uploaded bundle) into a SiteWright import bundle. The side-effecting intake
 // adapters (crawl/zip) and the MediaPort implementation live in the API app; this package is I/O-free
 // apart from the injected MediaPort.
 export { buildImportBundle } from './build.js';

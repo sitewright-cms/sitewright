@@ -1,6 +1,6 @@
 # Deployment
 
-Sitewright ships as a **single self-contained container** — the API, the visual editor, the render/build
+SiteWright ships as a **single self-contained container** — the API, the visual editor, the render/build
 pipeline, and a slimmed headless Chromium, over one persistent data directory. This guide covers running it
 in production behind TLS.
 
@@ -115,7 +115,7 @@ Without the second `location`, nginx refuses any project archive over 210 MB bef
 
 **Behind a web application firewall:** not recommended. A WAF running the OWASP Core Rule Set with its
 defaults refuses the editor's saves, agents' writes and uploads, the statistics beacon and local apps'
-sign-in. If one stays in front of Sitewright, exclude the paths listed in [waf.md](waf.md).
+sign-in. If one stays in front of SiteWright, exclude the paths listed in [waf.md](waf.md).
 
 **Hosting client sites on subdomains (optional):** set `SW_SITES_DOMAIN=sites.example.com` and give the proxy
 a wildcard cert + `*.sites.example.com` route to the same container; each published site is then served at

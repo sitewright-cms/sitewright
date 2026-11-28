@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
-# waf/run.sh — measure which Sitewright requests an OWASP Core Rule Set WAF blocks.
+# waf/run.sh — measure which SiteWright requests an OWASP Core Rule Set WAF blocks.
 #
-# Starts a Sitewright image and the official OWASP CRS nginx image in front of it (own Docker network),
+# Starts a SiteWright image and the official OWASP CRS nginx image in front of it (own Docker network),
 # drives traffic through the WAF, and writes the WAF's audit log, an nginx access log and a per-route
 # summary (`summary.txt`) into the results directory. See docs/waf.md for what the findings mean.
 #
 #   scripts/waf/run.sh --image <ref> [--mode detect|block] [--exclusions] [--crs <ref>] [--port <p>]
 #                      [--out <dir>] [--suites mcp,public,probes,api,editor] [--keep]
 #
-#   --image       Sitewright image to test (e.g. ghcr.io/sitewright-cms/sitewright:0.81.0)
-#   --mode        detect = log only, every request reaches Sitewright and the suites run to the end
+#   --image       SiteWright image to test (e.g. ghcr.io/sitewright-cms/sitewright:0.81.0)
+#   --mode        detect = log only, every request reaches SiteWright and the suites run to the end
 #                 (what WOULD be blocked is read from the log); block = the WAF denies (default detect)
 #   --exclusions  load docs/waf/sitewright-before.conf as a CRS plugin
 #   --crs         WAF image (default owasp/modsecurity-crs:4.30.0-nginx-alpine-202610180210)
@@ -98,10 +98,10 @@ base="http://$host:$port"
 for _ in $(seq 1 120); do
   curl -fsS -o /dev/null "http://$docker_host:$port/health" 2>/dev/null && break
   [ "$(docker inspect -f '{{.State.Running}}' "$waf")" = true ] || { docker logs --tail 30 "$waf" >&2; die "the WAF did not start"; }
-  [ "$(docker inspect -f '{{.State.Running}}' "$api")" = true ] || { docker logs --tail 30 "$api" >&2; die "Sitewright did not start"; }
+  [ "$(docker inspect -f '{{.State.Running}}' "$api")" = true ] || { docker logs --tail 30 "$api" >&2; die "SiteWright did not start"; }
   sleep 1
 done
-curl -fsS -o /dev/null "$base/health" || die "Sitewright is not reachable through the WAF at $base"
+curl -fsS -o /dev/null "$base/health" || die "SiteWright is not reachable through the WAF at $base"
 log "ready at $base"
 
 direct="http://$docker_host:$direct_port"

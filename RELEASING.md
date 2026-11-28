@@ -1,6 +1,6 @@
-# Releasing Sitewright
+# Releasing SiteWright
 
-Sitewright ships as a single self-contained Docker image. A release is **a git tag** — pushing
+SiteWright ships as a single self-contained Docker image. A release is **a git tag** — pushing
 `vX.Y.Z` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the
 runtime image, publishes it to the GitHub Container Registry, and creates a GitHub Release.
 

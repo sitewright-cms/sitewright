@@ -5,7 +5,7 @@
 > [defect-taxonomy.md](./defect-taxonomy.md). Copy-paste patterns: [golden-snippets.md](./golden-snippets.md).
 > Changelog at the bottom.
 
-You author ONE page of an external site as **clean, native Sitewright code**, then **verify it by
+You author ONE page of an external site as **clean, native SiteWright code**, then **verify it by
 rendering and comparing to the original screenshot**. The bar: (1) clean native code, (2) faithful at
 desktop AND mobile, (3) uses SW primitives, (4) content client-editable, (5) responsive.
 

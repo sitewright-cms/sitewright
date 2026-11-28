@@ -12,7 +12,7 @@ export function parse(html: string): Document {
 
 /**
  * Serialize nodes back to HTML. `encodeEntities: 'utf8'` escapes only markup-significant chars and
- * keeps non-ASCII literal — matching the rest of a Sitewright page (and our zero-width mustache marks).
+ * keeps non-ASCII literal — matching the rest of a SiteWright page (and our zero-width mustache marks).
  */
 export function serialize(nodes: AnyNode | AnyNode[]): string {
   return render(nodes, { encodeEntities: 'utf8' });

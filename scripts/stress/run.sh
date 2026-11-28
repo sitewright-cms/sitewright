@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# stress/run.sh — run the mixed heavy-load stress suite against ONE capped Sitewright container.
+# stress/run.sh — run the mixed heavy-load stress suite against ONE capped SiteWright container.
 #
 # Starts the image with a production-like cgroup (memory + CPU quota), a fresh data dir and throwaway
 # secrets, runs the plan's phases (agents editing with the preview watching, big photo uploads, cold

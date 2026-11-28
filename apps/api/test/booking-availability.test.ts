@@ -247,7 +247,7 @@ describe('days: rentals by the night or the day', () => {
     expect(checkRequest(q, { start: plus2('2026-07-03 14:00') })).toMatchObject({ ok: false, reason: 'invalid' });
   });
 
-  it('★ a stay booked through Sitewright (with units, longer than a day) blocks overlapping stays', () => {
+  it('★ a stay booked through SiteWright (with units, longer than a day) blocks overlapping stays', () => {
     const stays = busyMap({ flat: [{ start: plus2('2026-07-03 14:00'), end: plus2('2026-07-06 10:00'), units: 1 }] });
     const sq = { ...q, busy: stays };
     expect(checkRequest(sq, { date: '2026-07-05', units: 2 })).toMatchObject({ ok: false, reason: 'taken' });

@@ -470,7 +470,7 @@ export function TargetConfigForm({
                 label="Delete remote files not in the build"
                 checked={rsyncDelete}
                 onChange={setRsyncDelete}
-                hint="Keeps the remote an exact mirror, so a renamed or removed page stops being reachable. Turn it off if this directory also holds files Sitewright does not manage. ‘.well-known/’ is never pruned."
+                hint="Keeps the remote an exact mirror, so a renamed or removed page stops being reachable. Turn it off if this directory also holds files SiteWright does not manage. ‘.well-known/’ is never pruned."
               />
               {/* ★ Root + prune is the one genuinely destructive combination, and it is the ONE the
                   API refuses without an explicit acknowledgement. Warn where the choice is made

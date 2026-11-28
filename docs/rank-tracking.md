@@ -28,7 +28,7 @@ Each stage is booked against the monthly budget before it is sent, on top of wha
 the budget runs out partway, the check waits. Once its day is over and six hours have passed since its last stage, it
 is recorded with what it read: "Not in the first 20 results", noted "The check stopped there". A provider that answers at once (Bright Data) usually
 reads every stage in one pass. A provider with a queue (DataForSEO, Apify) sends each next stage when it collects the
-one before, so a check of a deep keyword takes a few passes. After "Check now", Sitewright looks again 1, 3, 6, 10,
+one before, so a check of a deep keyword takes a few passes. After "Check now", SiteWright looks again 1, 3, 6, 10,
 15, 20, 30, 45 and 60 minutes later.
 
 Projects set to Top 30, which is no longer offered, were moved to Top 50.
@@ -79,7 +79,7 @@ and `SW_RANK_LOAD_TIME_SCALE`) for a measured run; see the file.
 - **"Not in the first 30 results" noted "The check stopped there"** means the check stopped before Google's answers
   ended: the budget ran out before it could read further that day. The site may be just below them.
 - The chart shows both as a dashed mark below the results that were read, not as a fall to the bottom.
-- **"Not in the 30 results read"** is a check recorded before Sitewright noted which of the two it was.
+- **"Not in the 30 results read"** is a check recorded before SiteWright noted which of the two it was.
 - **Positions move.** Each check is one search from one place at one moment, not what every searcher sees. A site
   that Google has only recently started showing, and keywords that few people search for, move by many places from
   day to day. The trend over a few weeks says more than one day's change.
@@ -121,9 +121,9 @@ key may read it.
   them Bright Data bills failed requests too, and leave asynchronous requests off. The zone field in System Settings
   says the same.
 - **Google's redirect links:** Google wraps some results in its own redirect, `google.com/goto?url=…`, and on some
-  pages every result. Sitewright reads such a result by the address Google shows under it. That address names the
+  pages every result. SiteWright reads such a result by the address Google shows under it. That address names the
   site, but its breadcrumb ("site.na › ... › E-Learning") holds the site's own labels, not the page's path. So for
-  the site's own result, Sitewright asks Google where the redirect leads: one request to Google, without
+  the site's own result, SiteWright asks Google where the redirect leads: one request to Google, without
   credentials, whose answer is read and never followed. The page is recorded when Google's answer leads to the
   tracked site. Only redirects on `www.google.com`, where searches are sent, are asked. The lookups run ten at a
   time, within 10 seconds for each batch of results, so a pass never waits long on Google. When Google does not
@@ -170,17 +170,17 @@ Measured against the real service on 17 November 2026:
 - **Price:** that run read 26 results pages and cost $0.06255: 25 pages at $0.0025 on that account's plan, plus
   $0.00005 for starting the run. The last page came back empty and was not charged. The budget books the listed
   rate of $0.0035 a page until the real charge is known.
-- **Positions:** Apify numbers results without restarting on each page. Sitewright counts them itself and gets
+- **Positions:** Apify numbers results without restarting on each page. SiteWright counts them itself and gets
   the same numbers. Apify has no page offset of its own: later pages are asked for as a Google search URL with
   `start=`, which it fetches as asked (`start=10` returned page 2 alone, charged as one page).
 - **Google's Map link:** on searches that show a map, Apify lists Google's own "Map" link as the first result.
-  Sitewright does not count it: counting it added one to every position after it.
+  SiteWright does not count it: counting it added one to every position after it.
 - **Featured snippets:** none of the records had a field for one. On searches that usually show a snippet,
   Google showed an AI Overview instead. Whether Apify reports a featured snippet at all is not documented. If one
   shows the site and Apify leaves it out, that day reads as not found, as DataForSEO checks did before snippets
   were counted.
 
-Switching provider keeps every keyword and its history: each check records which provider ran it, and Sitewright
+Switching provider keeps every keyword and its history: each check records which provider ran it, and SiteWright
 works out the position itself, the same way for both. One caveat: a keyword added under Apify stores the country's
 English name (such as "Türkiye"), which can differ from the name in Google's list that DataForSEO expects. After a
 switch to DataForSEO, such a keyword's checks fail until its location is chosen again from DataForSEO's list.

@@ -195,7 +195,7 @@ export const FormSchema = z.preprocess(carryLegacyCaptchaFlag, z.object({
   pow: z.boolean().default(false),
   /**
    * Third-party submission endpoint (Mode C). The exported form posts directly here
-   * (cross-origin) — Sitewright is not involved. Must be https; required when
+   * (cross-origin) — SiteWright is not involved. Must be https; required when
    * `mode === 'thirdParty'`.
    */
   thirdPartyUrl: z

@@ -1,5 +1,5 @@
 // FOUNDATION extractor — the deterministic step that turns a freshly-crawled site into a clean NATIVE
-// Sitewright foundation (theme + fonts + chrome), so the per-page AI authoring starts from real brand
+// SiteWright foundation (theme + fonts + chrome), so the per-page AI authoring starts from real brand
 // identity rather than the platform defaults. Opt-in (TransformOptions.foundation); when off, import is
 // unchanged. See docs/nativize/pipeline.md.
 //
@@ -64,7 +64,7 @@ function isColor(v: string): boolean {
   return COLOR_RE.test(t) && t.length <= 64 && t.toLowerCase() !== 'inherit' && t.toLowerCase() !== 'transparent' && t.toLowerCase() !== 'currentcolor';
 }
 
-// Foreign custom-prop name (without `--`) → Sitewright color token. First match wins per token.
+// Foreign custom-prop name (without `--`) → SiteWright color token. First match wins per token.
 const COLOR_VAR_MAP: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(primary-color|color-primary|primary|brand-color|brand|brandcolor)$/, 'primary'],
   [/^(secondary-color|color-secondary|secondary)$/, 'secondary'],
@@ -73,7 +73,7 @@ const COLOR_VAR_MAP: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(bg-color|color-bg|background-color|background|page-bg|body-bg)$/, 'base-200'],
 ];
 
-/** Map the foreign palette (CSS custom props) to Sitewright color tokens. */
+/** Map the foreign palette (CSS custom props) to SiteWright color tokens. */
 export function extractColors(cssText: string): Record<string, string> {
   const vars = readCssVars(cssText);
   const out: Record<string, string> = {};

@@ -1,12 +1,12 @@
 # Compatibility and stability
 
-> **STATUS: DRAFT — not yet in force.** This defines what Sitewright will promise at **1.0.0**. Until
+> **STATUS: DRAFT — not yet in force.** This defines what SiteWright will promise at **1.0.0**. Until
 > then the pre-1.0 rule in [CHANGELOG.md](../CHANGELOG.md) applies: *minor versions may include
 > breaking changes.* The tier split, the deprecation lifetime and the support window are **settled**;
 > one substantive question — whether the authoring model freezes at 1.0 — and the readiness checklist
 > at the end are what still stand between this and force. See [Open decisions](#open-decisions).
 
-Sitewright follows [Semantic Versioning](https://semver.org/). From 1.0.0 the version number is a
+SiteWright follows [Semantic Versioning](https://semver.org/). From 1.0.0 the version number is a
 promise about the surfaces below, and nothing else:
 
 - **MAJOR** — a Stable surface changed in a way that can break an existing instance, an authored

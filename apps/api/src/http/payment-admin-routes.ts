@@ -281,7 +281,7 @@ export function registerPaymentAdminRoutes(app: FastifyInstance, deps: PaymentAd
         txn: { id: 'sw-verify', publicToken: 'sw-verify', reference: 'sw-verify' },
         url: { return: `${base}/`, cancel: `${base}/`, webhook: `${base}/pay/${project.id}/webhook/${rec.gateway.id}` },
         field: {},
-        text: { order_name: 'Sitewright gateway verification' },
+        text: { order_name: 'SiteWright gateway verification' },
       }, io);
       if (!(await gateways.markVerified(rec.gateway.id, userId === AGENT_AUTHOR ? 'system' : userId, rec.gateway))) {
         return reply.code(409).send({ verified: false, reason: 'changed', message: 'the definition changed while it was being proven — prove it again' });

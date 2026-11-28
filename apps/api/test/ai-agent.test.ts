@@ -587,7 +587,7 @@ describe('adapter translation + error branches', () => {
     });
     await collect(provider.runTurn({ system: 's', tools: [], messages: [{ role: 'user', content: 'hi' }] }));
     expect(url).toBe('https://openrouter.ai/api/v1/chat/completions'); // fixed endpoint, ignores any baseUrl
-    expect(headers['X-Title']).toBe('Sitewright'); // OpenRouter behaviours light up automatically
+    expect(headers['X-Title']).toBe('SiteWright'); // OpenRouter behaviours light up automatically
   });
 
   it('isOpenRouterUrl detects OpenRouter hosts (and rejects lookalikes)', () => {
@@ -607,7 +607,7 @@ describe('adapter translation + error branches', () => {
       return sseResponse('data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
     });
     await collect(provider.runTurn({ system: 'sys', tools: [], messages: [{ role: 'user', content: 'hello' }] }));
-    expect(headers['X-Title']).toBe('Sitewright');
+    expect(headers['X-Title']).toBe('SiteWright');
     expect(headers['HTTP-Referer']).toBeTruthy();
     expect(body.messages![0]).toEqual({ role: 'system', content: [{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }] });
     expect(body.messages![1]!.content).toEqual([{ type: 'text', text: 'hello', cache_control: { type: 'ephemeral' } }]);

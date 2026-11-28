@@ -58,7 +58,7 @@ export async function runLogin(opts: LoginOptions): Promise<TokenSet> {
         } else {
           res
             .writeHead(200, { 'content-type': 'text/html' })
-            .end('<h1>Signed in to Sitewright</h1><p>You can close this window and return to the terminal.</p>');
+            .end('<h1>Signed in to SiteWright</h1><p>You can close this window and return to the terminal.</p>');
           clearTimeout(timer);
           resolve(result.code);
         }

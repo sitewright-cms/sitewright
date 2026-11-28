@@ -187,9 +187,9 @@ export async function sendSmtpTestMessage(
     await transportFactory(config).sendMail({
       from: msg.fromName ? { name: msg.fromName, address: msg.fromEmail } : msg.fromEmail,
       to: msg.to,
-      subject: 'Sitewright SMTP test',
+      subject: 'SiteWright SMTP test',
       text:
-        `This is a test message from Sitewright, sent from ${msg.origin}.\n\n` +
+        `This is a test message from SiteWright, sent from ${msg.origin}.\n\n` +
         'Receiving it confirms the whole delivery path works: the connection, the login, the sender\n' +
         'address, and that your provider accepted and delivered the mail.\n\n' +
         `Server: ${config.host}:${config.port}${config.secure ? ' (implicit TLS)' : ''}\n` +
@@ -258,7 +258,7 @@ export function describeSmtpError(err: unknown, config: TransportConfig): string
   if (code === 'ETLS' || /does not support required STARTTLS/i.test(raw)) {
     return (
       `The server at ${config.host}:${config.port} does not offer STARTTLS, so the connection cannot be encrypted. ` +
-      'Sitewright will not send credentials or messages over an unencrypted connection to a remote host. ' +
+      'SiteWright will not send credentials or messages over an unencrypted connection to a remote host. ' +
       'Use the provider’s TLS port (usually 587 with STARTTLS, or 465 with “implicit TLS” enabled).'
     );
   }

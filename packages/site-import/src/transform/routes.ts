@@ -1,4 +1,4 @@
-// Turn captured page URLs into a Sitewright page tree. Each page's `path` is a SINGLE slug segment;
+// Turn captured page URLs into a SiteWright page tree. Each page's `path` is a SINGLE slug segment;
 // arbitrary-depth source URLs become parent chains (synthesizing stub parents for path levels that
 // have no page of their own). Slugs/ids are de-duplicated so the result passes validateProject.
 import type { Page } from '@sitewright/schema';

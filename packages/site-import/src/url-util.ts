@@ -87,7 +87,7 @@ export type HrefRewrite =
 
 /**
  * Decide how a link's `href` should be rewritten. `internalRoutes` maps a normalized page URL to the
- * FINAL Sitewright route of that page (so a link points at where the page actually landed, not its raw
+ * FINAL SiteWright route of that page (so a link points at where the page actually landed, not its raw
  * source path). Internal links to pages we didn't capture fall back to their clean root-relative path.
  */
 export function rewriteHref(

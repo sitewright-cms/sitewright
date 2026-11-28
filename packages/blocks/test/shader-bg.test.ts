@@ -25,7 +25,7 @@ describe('shader-bg presets', () => {
     expect(preset.key).toBe('neuro-noise');
     expect(preset.glsl).toContain('Paper Shaders (https://github.com/paper-design/shaders). Copyright 2026 Paper.');
     expect(preset.glsl).toContain('Apache License 2.0');
-    expect(preset.glsl).toContain('Modified for Sitewright.');
+    expect(preset.glsl).toContain('Modified for SiteWright.');
     expect(SHADER_BG_JS).toContain(JSON.stringify(preset.glsl).slice(1, -1));
     const dir = fileURLToPath(new URL('../vendor-src/paper-shaders/', import.meta.url));
     expect(readFileSync(`${dir}LICENSE`, 'utf8')).toContain('Apache License');

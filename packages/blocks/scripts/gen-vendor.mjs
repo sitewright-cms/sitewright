@@ -122,7 +122,7 @@ const TARGETS = [
     out: 'src/vendor/image-map-runtime.ts',
     jsConst: 'IMAGE_MAP_RUNTIME_JS',
     libs: [],
-    notice: 'Sitewright Image Map runtime. Contains code derived from Image Map Pro 6.1.11, used under licence.',
+    notice: 'SiteWright Image Map runtime. Contains code derived from Image Map Pro 6.1.11, used under licence.',
     css: { fromBundle: true, cssConst: 'IMAGE_MAP_VENDOR_CSS' },
     alias: {
       imap: 'vendor-src/image-map/src',
@@ -145,7 +145,7 @@ function libBanner(libs, notice) {
     }
     return `${pkg.name}@${pkg.version} (${pkg.license})`;
   });
-  return `/*! Sitewright component runtime. Bundles: ${lines.join(', ')}. See each package for its MIT license text. */`;
+  return `/*! SiteWright component runtime. Bundles: ${lines.join(', ')}. See each package for its MIT license text. */`;
 }
 
 for (const t of TARGETS) {

@@ -1,4 +1,4 @@
-# Sitewright Architecture & Decisions
+# SiteWright Architecture & Decisions
 
 This document records the foundational decisions. Each is intentional; revisit via a PR that
 updates this file if a decision changes.

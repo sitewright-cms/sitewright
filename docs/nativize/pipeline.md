@@ -6,7 +6,7 @@
 
 ## 1. Goal
 
-Turn an arbitrary external website into a **clean, native Sitewright project** that meets five bars:
+Turn an arbitrary external website into a **clean, native SiteWright project** that meets five bars:
 1. **Clean code handoff** — readable native SW (Handlebars + Tailwind + DaisyUI + theme tokens + SW
    directives/components); zero foreign CSS/JS/classes; well-named assets in a sensible tree.
 2. **Faithful** to the original design at desktop AND mobile.

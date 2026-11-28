@@ -90,7 +90,7 @@ describe('extractProjectMedia', () => {
 
   it('REFUSES a whole archive that declares a traversal entry name', async () => {
     // ★ Stricter than the old behaviour, which normalized the name and skipped that ONE entry while
-    // extracting the rest. A `media/../evil.txt` in a Sitewright export cannot arise by accident —
+    // extracting the rest. A `media/../evil.txt` in a SiteWright export cannot arise by accident —
     // our own writer only ever emits `media/<assetId>/<rel>` — so its presence is evidence of a
     // tampered or hostile archive, and quietly restoring the other 40,000 files from it is the wrong
     // answer. The reader rejects the archive at directory-parse time, before any entry is opened.

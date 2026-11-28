@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* Sitewright product brand type (self-hosted via @fontsource, imported in main.tsx):
+/* SiteWright product brand type (self-hosted via @fontsource, imported in main.tsx):
    Inter is the UI/body default (`font-sans`); Space Grotesk drives the wordmark and
    display headings via the `font-display` utility. */
 @theme {

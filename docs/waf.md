@@ -2,20 +2,20 @@
 
 Short version:
 
-- **A WAF running the OWASP Core Rule Set (CRS) at its defaults breaks Sitewright.** This applies to
+- **A WAF running the OWASP Core Rule Set (CRS) at its defaults breaks SiteWright.** This applies to
   ModSecurity, Coraza and the many proxies and appliances built on them. Measured, it refuses:
   - every save, delete and settings change;
   - agents writing pages over MCP, and their file uploads;
   - large imports and settings saves, and every upload over 12.5 MB;
   - the statistics beacon;
-  - sign-in from the Sitewright CLI and from MCP clients on the user's machine.
-- **A WAF in front of Sitewright is not recommended.** The editor and agents send site source code (HTML,
+  - sign-in from the SiteWright CLI and from MCP clients on the user's machine.
+- **A WAF in front of SiteWright is not recommended.** The editor and agents send site source code (HTML,
   CSS, JavaScript, `{{ }}` templates) on purpose, in fields of any name. That is exactly what the injection
   rules look for, so no rule set can tell authoring from an attack without being
   [complex and fragile](#why-a-waf-is-not-recommended). On the editor's and agents' API a WAF also adds
-  nothing: Sitewright checks the session or access key there before it parses a request body, and checks
+  nothing: SiteWright checks the session or access key there before it parses a request body, and checks
   every write itself.
-- **If a WAF stays in front of Sitewright, exclude these paths** (the [table](#if-you-keep-a-waf-what-to-exclude),
+- **If a WAF stays in front of SiteWright, exclude these paths** (the [table](#if-you-keep-a-waf-what-to-exclude),
   or [the ready-made file](waf/sitewright-before.conf) for a CRS-based WAF):
   - the editor's and agents' API, entirely: `/projects`, `/admin`, `/account`, `/invites`, `/mcp`,
     `/media-upload`;
@@ -34,15 +34,15 @@ Short version:
 ## What the default rule set blocks
 
 Measured with the official `owasp/modsecurity-crs` nginx image (CRS 4.30.0, libmodsecurity 3.0.17) in front
-of Sitewright 0.81.0. The WAF blocked at paranoia level 1 with the default anomaly threshold, and logged
-level 2 matches. It ran first in detection-only mode, so every request reached Sitewright and the log showed
+of SiteWright 0.81.0. The WAF blocked at paranoia level 1 with the default anomaly threshold, and logged
+level 2 matches. It ran first in detection-only mode, so every request reached SiteWright and the log showed
 what *would* have been refused, and then in blocking mode. Traffic:
 
 - the API end-to-end suite (65 tests);
 - the editor end-to-end suite (201 browser tests);
 - an agent session over MCP (257 tool calls against the example project: every page read and written back,
   dataset entries, CSS, custom head code, uploads, an import, a deploy);
-- public traffic shaped like Sitewright's own page scripts: site pages with campaign query strings, the
+- public traffic shaped like SiteWright's own page scripts: site pages with campaign query strings, the
   statistics beacon, form posts with real-world messages, bookings, a checkout, Stripe, PayPal and Mollie
   webhooks, the OAuth flows of Claude Code, VS Code and claude.ai, and sign-in.
 
@@ -63,7 +63,7 @@ What breaks, and why:
 | Agents' file uploads | `PUT /media-upload/<ticket>` | 911100, 920340, 920420, 920450, 920640 | Raw file bytes, sent as `application/octet-stream`, as an image type, or with no type at all (`curl -T`). Over 1 MB, curl also sends `Expect: 100-continue`, a header the default policy refuses. |
 | Every upload over 12.5 MB, from the editor or an agent | see [Large bodies](#large-bodies-and-memory) | (engine limit) | ModSecurity's total body limit. Uploads go up to 200 MB. |
 | Statistics | `POST /a/<project>` | 920420 | The beacon is `text/plain`, which the default content-type list omits. |
-| Sign-in from the Sitewright CLI and desktop MCP clients | `/oauth/register`, `/oauth/authorize`, `/oauth/token` | 931100, 934110 | Their redirect URI is a loopback address (`http://127.0.0.1:8976/callback`, `http://localhost:53127/callback`). |
+| Sign-in from the SiteWright CLI and desktop MCP clients | `/oauth/register`, `/oauth/authorize`, `/oauth/token` | 931100, 934110 | Their redirect URI is a loopback address (`http://127.0.0.1:8976/callback`, `http://localhost:53127/callback`). |
 | Sign-in for some users | `POST /auth/login` | 941100, 941110, 941160, 932235 | A generated password containing `<script`, or a command in backticks. |
 | Webhooks of a payment gateway whose events have a `session_id` field | `POST /pay/…/webhook/…` | 943120 | The session-fixation rule fires on that field name when no `Referer` is sent, and a server-to-server call never sends one. |
 | A visitor's message that quotes code | `POST /f/…` | 941100, 941110, 941160, 930120 | An HTML tag or a path like `/etc/os-release` in the message. |
@@ -76,7 +76,7 @@ These were **not** affected:
 - Stripe, PayPal and Mollie webhooks (at level 1);
 - the live event streams the editor listens on: through the WAF they arrived in the same millisecond as
   directly;
-- responses, since no outbound rule fired on any page Sitewright served.
+- responses, since no outbound rule fired on any page SiteWright served.
 
 ## Why a WAF is not recommended
 
@@ -87,20 +87,20 @@ list of fields to exempt can be complete. An agent's write arrives wrapped in a 
 whole page is sent at once. Which rules fire on `/mcp` changes with every page's content.
 
 **Telling authors from attackers at the WAF is too fragile.** What the WAF cannot know is whether the sender
-may write code; Sitewright decides that. A WAF that can condition a rule on a header or a cookie could
-exempt only requests carrying a credential in Sitewright's format. That configuration was built and
+may write code; SiteWright decides that. A WAF that can condition a rule on a header or a cookie could
+exempt only requests carrying a credential in SiteWright's format. That configuration was built and
 measured (it shipped with 0.82.0), and it works, but:
 
-- it depends on the exact shape of Sitewright's credentials (the bearer prefixes, the session cookie's name
+- it depends on the exact shape of SiteWright's credentials (the bearer prefixes, the session cookie's name
   and signature length), so a change to either silently breaks the editor behind the WAF;
 - it depends on one engine's internals: on ModSecurity v3, skipping the body inspection also skips the
   rule that blocks, so blocking has to be moved earlier, which then needs exceptions of its own;
 - it still needs five further exceptions on public paths;
 - and it checks only the credential's *format*: a well-formed fake passes it anyway.
 
-**What protects the editor's and agents' API instead** is Sitewright itself:
+**What protects the editor's and agents' API instead** is SiteWright itself:
 
-- a write there needs a valid session or access key, and Sitewright checks it first: without one, the
+- a write there needs a valid session or access key, and SiteWright checks it first: without one, the
   request is refused (401) before its body is buffered or parsed;
 - agents' upload links are single-use tickets, checked the same way before the upload is stored;
 - every write is validated against its schema, and templates against a safety check (an inline `onclick`
@@ -140,7 +140,7 @@ be configured even this far, do not put the platform behind it: route the platfo
 WAF and keep it in front of the sites' hosts (`*.<SW_SITES_DOMAIN>` and custom domains), which carry only
 public traffic. The exceptions for the public paths above still apply there.
 
-Measured in blocking mode, Sitewright 0.82.0 behind CRS 4.30 (libmodsecurity 3.0.17), with the file loaded,
+Measured in blocking mode, SiteWright 0.82.0 behind CRS 4.30 (libmodsecurity 3.0.17), with the file loaded,
 and then with the `location` below added as well:
 
 | Traffic | File only | File and `location` |
@@ -150,7 +150,7 @@ and then with the `location` below added as well:
 | Agent session (MCP) | 257 of 257 tool calls succeed, including uploads and the 90 KB settings save | The same |
 | Uploads | Up to 12.5 MB pass; larger ones are refused by the WAF | A 150 MB upload passes |
 | Public traffic | The WAF refuses only the contact message that quotes `<script>` and `/etc/os-release` (see the optional rule) | The same |
-| Attack probes | Refused: `/.env`, `/.git/config`, prototype pollution and Log4Shell on `/`, XSS and path traversal on site pages and media, SQL injection and XSS in forms, checkout, sign-in and OAuth registration. On the excluded paths Sitewright answers itself: 401 for a script write to a page or an MCP tool call without a valid credential, 404 for an unknown upload link. | The same |
+| Attack probes | Refused: `/.env`, `/.git/config`, prototype pollution and Log4Shell on `/`, XSS and path traversal on site pages and media, SQL injection and XSS in forms, checkout, sign-in and OAuth registration. On the excluded paths SiteWright answers itself: 401 for a script write to a page or an MCP tool call without a valid credential, 404 for an unknown upload link. | The same |
 
 ## Large bodies and memory
 
@@ -169,12 +169,12 @@ image sets no `client_max_body_size` at all.
 | Anonymous 150 MB upload, default limit (refused by the WAF) | 157 MiB → 493 MiB |
 | Anonymous 150 MB upload, limit raised to 210 MB (refused by the WAF) | 57 MiB → 1.18 GiB |
 | Anonymous 150 MB upload to a path excluded with `ctl:ruleEngine=Off` (the WAF lets it through) | 170 MiB → 506 MiB |
-| Anonymous 150 MB upload to an excluded path, through the `location` below (Sitewright answers 401) | 72 MiB → 75 MiB |
+| Anonymous 150 MB upload to an excluded path, through the `location` below (SiteWright answers 401) | 72 MiB → 75 MiB |
 | Anonymous 150 MB post to a public form, through the `location` below (nginx answers 413) | 72 MiB → 75 MiB |
 | Signed-in 150 MB upload, through the `location` below | 72 MiB → 83 MiB |
 
 So with nginx, give the excluded paths their own `location` without ModSecurity, and allow at most 1 MB
-where ModSecurity stays on. No public request to Sitewright is larger: a form submission is at most 96 KB, a
+where ModSecurity stays on. No public request to SiteWright is larger: a form submission is at most 96 KB, a
 payment webhook 256 KB.
 
 ```nginx
@@ -213,7 +213,7 @@ engine off, ModSecurity stops enforcing its body limit, but the connector still 
 - **Long-lived responses.** The editor's live updates and deploy progress are server-sent event streams
   that stay open. Give the proxy a long read timeout and do not buffer `text/event-stream` (the CRS nginx
   image does both by default).
-- **The real client IP.** Set `TRUST_PROXY` on Sitewright so rate limits and the sign-in throttle see the
+- **The real client IP.** Set `TRUST_PROXY` on SiteWright so rate limits and the sign-in throttle see the
   visitor rather than the WAF (see [Deployment](deployment.md#quick-start-docker-run)).
 - **Audit logs hold secrets.** A logged transaction includes request headers (bearer keys, session cookies)
   and the matched data, which at sign-in can be a password. Restrict who can read the WAF's audit log.
@@ -235,7 +235,7 @@ engine off, ModSecurity stops enforcing its body limit, but the connector still 
 
 ## Reproducing the measurements
 
-`scripts/waf/run.sh` starts a Sitewright image behind the CRS image on a Docker host, drives the traffic
+`scripts/waf/run.sh` starts a SiteWright image behind the CRS image on a Docker host, drives the traffic
 above through it and summarises the WAF's log per route. Run it in detection mode to see what a
 configuration would refuse, or in blocking mode with `--exclusions` to check the exclusion file. See
 [`scripts/README.md`](../scripts/README.md#wafrunsh--what-a-waf-blocks). Run it again when routes change.

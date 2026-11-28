@@ -1,7 +1,7 @@
 # Image Map runtime
 
 The source behind `data-sw-component="image-map"`. It is a **fork of Image Map Pro 6.1.11**,
-vendored under an extended licence that permits modification and integration into Sitewright.
+vendored under an extended licence that permits modification and integration into SiteWright.
 
 This is not a normal `vendor-src` target. The others (`carousel`, `lightbox-smartphoto`,
 `datetimepicker`) are thin first-party wiring around an MIT npm package that
@@ -41,7 +41,7 @@ future re-vendor restores one, the suite fails rather than the customer's site.
 | An unrestricted `svg.tagName` / `svg.properties` on an **svg hotspot** | The fourth, and the least visible: the renderer *constructs* an element (`createElementNS(ns, tagName)` + `setAttribute(p.name, p.value)`), so `tagName: "script"` builds an executable SVG script element and `{name:"onload"}` sets a handler. Structured data, so no markup sanitizer would ever look at it. Both are allowlisted now — see below. |
 | `window.ImageMapPro` — instances, `subscribe`/`trigger`, and a dozen imperative helpers | A published site runs no tenant JS on the document origin, so nothing could call it. Replaced by module-scoped `src/runtime.js`. |
 | `window.print = window.debug` + the mobile debug console | Upstream's entry overwrote `window.print()` on every page carrying the runtime. |
-| `functionsDeprecated.js`, `hooksDeprecated.js` — the jQuery bridge | No jQuery on Sitewright sites. |
+| `functionsDeprecated.js`, `hooksDeprecated.js` — the jQuery bridge | No jQuery on SiteWright sites. |
 | `squaresContentParser.js`, `import-legacy.js`, and the pre-6.0.0 branch of `parseSettings` | Converters for v5 config formats that cannot reach this platform — configs come from our own Studio, schema-validated. |
 | The `*-shape-*`, `open-tooltip-*`, `close-tooltip-*` and `go-to-floor` attribute aliases | Pre-6.0 spellings of the `data-sw-imap-*` API, rewritten onto the modern names at bind time. |
 | babel-polyfill / `@babel/preset-env` | esbuild targets `es2018`, matching the other runtimes. This is most of the size difference. |

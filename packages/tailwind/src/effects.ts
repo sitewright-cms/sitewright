@@ -1,4 +1,4 @@
-// Sitewright nav + button EFFECT schemes — an opt-in, CI-themed, contrast-safe layer of curated
+// SiteWright nav + button EFFECT schemes — an opt-in, CI-themed, contrast-safe layer of curated
 // hover/active treatments. Each scheme is a Tailwind v4 `@utility` (so it tree-shakes per-scheme:
 // only the schemes whose class appears in the rendered HTML are emitted). Apply a scheme class on
 // `<body>` for a site-wide effect (what the no-code picker does), or on a single element for a

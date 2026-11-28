@@ -115,7 +115,7 @@ export async function deployGitSsh(
     await runGit(['add', '-A'], work, env);
     onProgress?.({ phase: 'committing' });
     await runGit(
-      ['-c', 'user.name=Sitewright', '-c', 'user.email=deploy@sitewright.local', 'commit', '-q', '-m', `Deploy ${new Date().toISOString()}`],
+      ['-c', 'user.name=SiteWright', '-c', 'user.email=deploy@sitewright.local', 'commit', '-q', '-m', `Deploy ${new Date().toISOString()}`],
       work,
       env,
     );

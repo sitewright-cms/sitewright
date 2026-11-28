@@ -268,7 +268,7 @@ describe('the map-only preview document', () => {
     // An OPAQUE origin that may still run scripts: a map without its runtime is a picture.
     expect(res.headers['content-security-policy']).toContain('sandbox allow-scripts');
     expect(res.body).toContain('data-sw-component="image-map"');
-    expect(res.body).toContain('Sitewright Image Map runtime');
+    expect(res.body).toContain('SiteWright Image Map runtime');
     expect(res.body).toContain('"Wing"');
     // …and NOTHING of a project page: no nav, no footer, no site shell.
     expect(res.body).not.toContain('id="page-content"');

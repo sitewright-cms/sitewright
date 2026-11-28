@@ -1,5 +1,5 @@
 // The declarative attribute API: wire ordinary page elements to objects in a map, with no
-// JavaScript. This is the runtime's ONLY public surface — a published Sitewright site runs no
+// JavaScript. This is the runtime's ONLY public surface — a published SiteWright site runs no
 // tenant JS on the document origin, so upstream's `window.ImageMapPro.*` imperative API has no
 // caller and is module-internal here (see ./functions.js).
 //
@@ -12,7 +12,7 @@
 // Upstream spelled this out as 591 lines: a hand-written pair of handlers per attribute, each
 // repeating the same resolve-object → switch-artboard → queue-dispatch body, plus a full second
 // set of pre-6.0 aliases (`*-shape-*`, `open-tooltip-*`, `close-tooltip-*`, `go-to-floor`) that
-// were rewritten onto the modern names at bind time. The aliases are dropped — Sitewright has no
+// were rewritten onto the modern names at bind time. The aliases are dropped — SiteWright has no
 // pre-6.0 markup — and the rest is the table below.
 import { ready } from 'imap-shared/utilities'
 import * as consts from 'imap/consts'

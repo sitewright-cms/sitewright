@@ -1,5 +1,5 @@
 // Multilingual handling. A crawled `/de/about` already lands (via routes.ts) as an `about` page nested
-// under a `de` page — which is EXACTLY Sitewright's locale-variant shape (a locale's home slug is the
+// under a `de` page — which is EXACTLY SiteWright's locale-variant shape (a locale's home slug is the
 // locale code; its pages nest under it). So this is a post-pass: label those prefixed pages with their
 // `locale` + a shared `translationGroup` (linking each variant to its default-locale owner), derive the
 // project's locale list, and clear duplicate cross-locale nav. Mono-lingual sites are a no-op.

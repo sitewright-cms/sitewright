@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# e2e-deploy.sh — deploy Sitewright to an ISOLATED DinD slot for parallel E2E.
+# e2e-deploy.sh — deploy SiteWright to an ISOLATED DinD slot for parallel E2E.
 #
 # Each `up` claims a unique host port (2005–2010 by default), a uniquely named
 # container (sitewright-api-<port>), a unique image tag (sitewright-api:e2e-<port>),
@@ -321,7 +321,7 @@ cmd_down() {
 
 cmd_list() {
   need docker
-  log "Sitewright E2E slots (pool ${SW_E2E_PORT_MIN}-${SW_E2E_PORT_MAX}):"
+  log "SiteWright E2E slots (pool ${SW_E2E_PORT_MIN}-${SW_E2E_PORT_MAX}):"
   # Docker's `--filter name=` is a substring match, so post-filter with the same
   # anchored regex used for teardown — the bare 'sitewright-api' is never listed.
   docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null \

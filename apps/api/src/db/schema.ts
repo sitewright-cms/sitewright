@@ -1493,7 +1493,7 @@ export const webmasterRemovals = sqliteTable(
  * live in the owners' own calendars; a row here is one of:
  *   `hold`     a time claimed for minutes while a booking is written to a calendar or paid for;
  *   `pending`  a request waiting for the owner to accept it, its time held meanwhile;
- *   `booked`   a booking on a resource with no calendar Sitewright can write to (the small ledger).
+ *   `booked`   a booking on a resource with no calendar SiteWright can write to (the small ledger).
  * Every row ends: holds and requests at `expires_at`, ledger bookings a few days after they finish
  * (`busy_end`), and the customer's details go with the row. A per-project cap refuses new claims beyond
  * a limit, so the table cannot grow without bound.

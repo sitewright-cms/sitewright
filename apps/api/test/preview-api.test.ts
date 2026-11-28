@@ -248,7 +248,7 @@ describe('preview API — code-first source page', () => {
     // banner, not the CSS: a stylesheet alone would render a static image and look fine in a
     // screenshot while nothing responded to a click.
     expect(html).toContain('sw-imap-container'); // the component CSS
-    expect(html).toContain('Sitewright Image Map runtime'); // the runtime JS itself
+    expect(html).toContain('SiteWright Image Map runtime'); // the runtime JS itself
   });
 
   it('a page that embeds NO image map does not pay for the lookup, and still renders', async () => {

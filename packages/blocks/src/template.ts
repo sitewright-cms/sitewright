@@ -1,4 +1,4 @@
-// Sitewright's code-first template renderer — Handlebars, hardened.
+// SiteWright's code-first template renderer — Handlebars, hardened.
 //
 // We use Handlebars (a standard language AI agents know, and our authors know) but lock
 // it down for SEMI-TRUSTED, code-authoring tenants. The TEMPLATE is author-written; the

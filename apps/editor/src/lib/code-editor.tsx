@@ -63,7 +63,7 @@ const CLEAN_BOUNDARY = /[\s"'`>{}([]/;
 const ACCENT = '#818cf8'; // indigo-400
 
 /**
- * The Sitewright code-editor look: a black canvas with the indigo accent for chrome
+ * The SiteWright code-editor look: a black canvas with the indigo accent for chrome
  * (gutter border, cursor, selection) and a MULTI-COLOUR syntax palette so HTML tags,
  * attributes, values, and Handlebars expressions each read distinctly. Added AFTER
  * `basicSetup` so it wins the theme + highlight facets.

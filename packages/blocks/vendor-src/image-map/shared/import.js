@@ -56,7 +56,7 @@ function extendObjects(objects) {
   return result
 }
 
-// Bring a stored config up to CONFIG_VERSION. Sitewright only ever stores configs written by its
+// Bring a stored config up to CONFIG_VERSION. SiteWright only ever stores configs written by its
 // own Studio (validated by the ImageMapConfig Zod schema on the way in), so the upstream
 // pre-6.0.0 "legacy" branch has no reachable input here and was dropped with import-legacy.js.
 // A config with no version is treated as current — the schema already guarantees its shape.

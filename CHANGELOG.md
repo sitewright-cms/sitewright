@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Sitewright are documented here. The format is based on
+All notable changes to SiteWright are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -8,6 +8,16 @@ The running version of an instance is reported at `GET /version` (baked into the
 [RELEASING.md](RELEASING.md)). While pre-1.0, minor versions may include breaking changes.
 
 ## [Unreleased]
+
+### Changed
+
+- **The product name is spelled "SiteWright" everywhere.** The platform's own default name, its authenticator
+  and passkey labels already said SiteWright, while the README, the docs, the logo, the editor's tab title, the
+  sign-in and authorization pages, emails, the MCP and CLI texts said "Sitewright". All of them now say
+  SiteWright, and the logo lockups are redrawn with the capital W. A name an admin set (System settings → Branding) is
+  untouched, and so are lowercase identifiers: the `sitewright` command, the `@sitewright/*` packages and
+  addresses. Generated files carry the new spelling from the next publish: the comment heading `.htaccess`,
+  `contact.php` and the component scripts, and the author name of git deploys.
 
 ## [0.86.1] — 2026-11-28
 
@@ -247,7 +257,7 @@ The running version of an instance is reported at `GET /version` (baked into the
 - **A keyword's ranking page read as the site's home page for most results from Bright Data.** Google wraps many
   results in its own redirect, `google.com/goto?url=…`, which names the page nowhere. The address Google shows under
   them names only the site, and its breadcrumb holds the site's own labels, not the path. For the site's own result,
-  Sitewright now asks Google where the redirect leads, without following it, and records that page when it is on
+  SiteWright now asks Google where the redirect leads, without following it, and records that page when it is on
   the tracked site. On 20 November 2026, 6 of the 9 keywords found for one site read as its home page. Apify results
   get the same treatment. Checks recorded before this fix keep the home page.
 
@@ -297,7 +307,7 @@ The running version of an instance is reported at `GET /version` (baked into the
   not found, and the setup form says how many pages that is at most. Each stage is booked against the budget before
   it is sent. A check the budget stops partway is recorded with what it read: "Not in the 20 results read".
   Projects set to Top 30, which is no longer offered, were moved to Top 50.
-- **A web application firewall in front of Sitewright is no longer recommended.** [docs/waf.md](docs/waf.md)
+- **A web application firewall in front of SiteWright is no longer recommended.** [docs/waf.md](docs/waf.md)
   now says so, and why. `docs/waf/sitewright-before.conf` is now the list of exceptions for a WAF that stays
   anyway: it leaves the editor's and agents' paths alone entirely, plus one rule each on the statistics
   beacon, local apps' sign-in, passwords and payment webhooks. With nginx, the guide routes those paths
@@ -1081,7 +1091,7 @@ The running version of an instance is reported at `GET /version` (baked into the
     messages authors see are identical too.
   - The one change: 12 no longer retries a failed connect, where 11 retried almost any failure once,
     25 s later. A wrong host-key pin is now refused in 0.1 s instead of 25 s. **A connection the server
-    drops before the handshake is still retried once**, now by Sitewright itself, after 5 s and on a
+    drops before the handshake is still retried once**, now by SiteWright itself, after 5 s and on a
     fresh connection. Busy shared hosts do this at random when too many logins are pending (OpenSSH's
     `MaxStartups`). A reset or broken connection and a temporary DNS failure are retried the same way.
     Nothing else is: rejected credentials, a host-key mismatch, an unreadable key, a refused or unknown
@@ -1154,7 +1164,7 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 - **Node's October 2026 security fixes are now the minimum.** Node 22.23.4, 24.22.1 and 26.12.1 fix
   CVE-2026-111497 ("Node2Shell"), an out-of-bounds write in the Brotli decoder. A malicious server can
-  reach it through `fetch()`, which decompresses `br` responses on its own. Sitewright fetches
+  reach it through `fetch()`, which decompresses `br` responses on its own. SiteWright fetches
   author-supplied URLs when importing, cloning and taking screenshots. The same releases also fix two
   TLS hostname-check bypasses. Release images since 0.69.0 already run Node 22.23.4. Two new
   safeguards keep it that way:
@@ -4231,7 +4241,7 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 - **rsync: a "Delete remote files not in the build" toggle**, on by default. Pruning is most of what
   makes a mirror a mirror — without it a renamed page leaves its old URL live forever — but it is
-  wrong when the remote directory also holds files Sitewright does not manage. `.well-known/` stays
+  wrong when the remote directory also holds files SiteWright does not manage. `.well-known/` stays
   protected either way.
 - **rsync accepts a root (`/`) remote directory.** It was refused outright, which made rsync unusable
   for every account already chrooted to its own web root — the common shared-hosting shape, where `/`
@@ -4297,7 +4307,7 @@ The running version of an instance is reported at `GET /version` (baked into the
 ### Changed
 
 - An import now **refuses an archive that declares a traversal entry name** instead of skipping that
-  one entry and restoring the rest. Sitewright's own export only ever writes `media/<assetId>/<rel>`,
+  one entry and restoring the rest. SiteWright's own export only ever writes `media/<assetId>/<rel>`,
   so such a name is evidence of tampering, not of an unusual project.
 - The remote deploy manifest cap rose from 8 MiB to 64 MiB. It is read to decide what to upload
   INCREMENTALLY, and an unreadable manifest silently degrades to re-uploading everything — on a

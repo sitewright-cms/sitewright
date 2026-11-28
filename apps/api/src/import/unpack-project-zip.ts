@@ -60,7 +60,7 @@ export async function readProjectZip(
   const zip = await openProjectZipFile(zipPath, limits.maxEntries);
   try {
     if (!zip.entries.has('manifest.json') || !zip.entries.has('bundle.json')) {
-      throw new UploadError('not a Sitewright project export (missing manifest.json or bundle.json)');
+      throw new UploadError('not a SiteWright project export (missing manifest.json or bundle.json)');
     }
 
     // The two JSON documents are the ONLY entries read whole — they are the project's content, which
@@ -80,7 +80,7 @@ export async function readProjectZip(
     const manifest = ExportManifestSchema.safeParse(manifestJson);
     if (!manifest.success) throw new UploadError('invalid export manifest');
     if (manifest.data.exportFormat > PROJECT_EXPORT_FORMAT) {
-      throw new UploadError('this export was made by a newer version of Sitewright');
+      throw new UploadError('this export was made by a newer version of SiteWright');
     }
     const bundle = ProjectExportBundleSchema.safeParse(bundleJson);
     if (!bundle.success) throw new UploadError('invalid project bundle');

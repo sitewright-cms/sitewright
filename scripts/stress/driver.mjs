@@ -1,4 +1,4 @@
-// Mixed heavy-load stress driver for ONE Sitewright instance (see scripts/README.md, `stress/run.sh`).
+// Mixed heavy-load stress driver for ONE SiteWright instance (see scripts/README.md, `stress/run.sh`).
 //
 // Runs the plan's PHASES — each a set of concurrent, agent-like workload loops — while a /health probe
 // (every 500 ms) measures how long the server takes to answer at all and records the memory ledger.

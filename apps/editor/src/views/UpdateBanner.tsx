@@ -7,7 +7,7 @@ import { RUNNING_BUILD } from '../buildId';
  * Pull-based version notice. Two cases off ONE `/version` poll:
  *  - `staleBuild`: the DEPLOYED editor bundle differs from this loaded tab's bundle (a redeploy happened) →
  *    a persistent "Reload" bar (this tab's JS is out of date; cache headers only help the NEXT load).
- *  - `update`: a newer self-hosted Sitewright RELEASE exists → the existing dismissible upgrade notice.
+ *  - `update`: a newer self-hosted SiteWright RELEASE exists → the existing dismissible upgrade notice.
  */
 export function UpdateBanner() {
   const [info, setInfo] = useState<{ latest: string; url: string | null } | null>(null);
@@ -62,7 +62,7 @@ export function UpdateBanner() {
   return (
     <div className="flex items-center justify-center gap-3 border-b border-amber-200/60 dark:border-amber-500/20 bg-amber-100/70 dark:bg-amber-500/15 px-4 py-2 text-sm text-amber-900 dark:text-amber-200 backdrop-blur-3xl">
       <span>
-        A new Sitewright release ({info.latest}) is available.{' '}
+        A new SiteWright release ({info.latest}) is available.{' '}
         {info.url && (
           <a href={info.url} target="_blank" rel="noreferrer" className="font-bold underline">
             View release

@@ -1,6 +1,6 @@
-# Sitewright brand
+# SiteWright brand
 
-The visual identity for **Sitewright** itself — the product. (This is separate from the
+The visual identity for **SiteWright** itself — the product. (This is separate from the
 *per-project* brand tokens that agencies set for their clients' sites in
 [`packages/schema/src/brand.ts`](../packages/schema/src/brand.ts).)
 
@@ -14,7 +14,7 @@ A carpenter's square cradling two blocks set true to it.
 
 Drawn on a 96×96 grid with a thin **7px** stroke, rounded caps/joins.
 
-![Sitewright lockup](./assets/logo-lockup-light.png)
+![SiteWright lockup](./assets/logo-lockup-light.png)
 
 ## Assets
 

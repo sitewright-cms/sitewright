@@ -27,7 +27,7 @@ describe('the platform is never indexed', () => {
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'sw-platform-noindex-'));
     await mkdir(join(root, 'editor'));
-    await writeFile(join(root, 'editor', 'index.html'), '<!doctype html><title>Sitewright</title><div id="root"></div>');
+    await writeFile(join(root, 'editor', 'index.html'), '<!doctype html><title>SiteWright</title><div id="root"></div>');
     h = await makeHarness({
       editorDist: join(root, 'editor'),
       previewRoot: join(root, 'preview'),
@@ -160,12 +160,12 @@ describe('the platform is never indexed', () => {
   it('★ the editor shell, its API, health checks and unknown paths', async () => {
     const shell = await visit('/');
     expect(shell.statusCode).toBe(200);
-    expect(shell.body).toContain('<title>Sitewright</title>'); // presence guard: the SPA shell itself
+    expect(shell.body).toContain('<title>SiteWright</title>'); // presence guard: the SPA shell itself
     expect(noindex(shell)).toBe('noindex');
 
     const route = await visit('/login'); // a client-side route answered by the SPA fallback
     expect(route.statusCode).toBe(200);
-    expect(route.body).toContain('<title>Sitewright</title>');
+    expect(route.body).toContain('<title>SiteWright</title>');
     expect(noindex(route)).toBe('noindex');
 
     const api = await owner.get('/projects');

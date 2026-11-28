@@ -345,7 +345,7 @@ vec3 render(vec2 uv, vec2 st){
   // Slots: 1 = the glow, 2 = the bright cores, 3 = the background.
   { key: 'neuro-noise', name: 'Neuro Noise', glsl: `
 // Neuro Noise, from Paper Shaders (https://github.com/paper-design/shaders). Copyright 2026 Paper.
-// Licensed under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Modified for Sitewright.
+// Licensed under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Modified for SiteWright.
 vec3 render(vec2 uv, vec2 st){
   mat2 r=rot(-1.0); // Paper's rotate(v, 1.)
   vec2 p=st*1.04, acc=vec2(0.0), res=vec2(0.0);

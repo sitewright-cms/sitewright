@@ -69,7 +69,7 @@ function bearerOf(req: FastifyRequest): string | undefined {
 
 /**
  * The REMOTE MCP transport (Streamable HTTP, stateless) at `/mcp`. Lets hosted MCP clients
- * (ChatGPT, claude.ai) drive ONE Sitewright project over HTTP, authenticated by an OAuth bearer
+ * (ChatGPT, claude.ai) drive ONE SiteWright project over HTTP, authenticated by an OAuth bearer
  * token — the complement to the local stdio bridge (`sitewright mcp`). A MEMBER token (`swm_…`) is
  * accepted too: it reaches several projects, so in that mode every project tool takes a `project`
  * argument and the server is built with the account-level tools (see `createSitewrightMcpServer`).
@@ -182,7 +182,7 @@ export function registerMcpRoutes(
     reply
       .code(401)
       .header('WWW-Authenticate', `Bearer resource_metadata="${issuerOf(req, opts.origins())}/.well-known/oauth-protected-resource"`)
-      .send({ error: 'unauthorized', error_description: 'Authenticate via OAuth to use the Sitewright MCP endpoint.' });
+      .send({ error: 'unauthorized', error_description: 'Authenticate via OAuth to use the SiteWright MCP endpoint.' });
   /** The bearer the pre-parse check accepted, with its scope, for the handler. */
   const authenticated = new WeakMap<FastifyRequest, { token: string; client: SitewrightClient; scope: McpScope }>();
 
@@ -326,7 +326,7 @@ export function registerMcpRoutes(
   // (DELETE) — 405 so a spec-compliant host doesn't open and wait on a stream that never arrives
   // (and we never buffer a streaming body via .text()).
   const methodNotAllowed = async (_req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> =>
-    reply.code(405).header('allow', 'POST').send({ error: 'method_not_allowed', error_description: 'The Sitewright MCP endpoint accepts POST.' });
+    reply.code(405).header('allow', 'POST').send({ error: 'method_not_allowed', error_description: 'The SiteWright MCP endpoint accepts POST.' });
   app.get('/mcp', methodNotAllowed);
   app.delete('/mcp', methodNotAllowed);
 }

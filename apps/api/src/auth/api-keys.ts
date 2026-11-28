@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-/** Prefix that identifies a Sitewright project API key (`swk_` = SiteWright Key). */
+/** Prefix that identifies a SiteWright project API key (`swk_` = SiteWright Key). */
 const TOKEN_PREFIX = 'swk_';
 /** How many leading characters are safe to show in the UI to identify a key. */
 const DISPLAY_PREFIX_LENGTH = TOKEN_PREFIX.length + 8;

@@ -14,7 +14,7 @@ const stamp = Date.now();
  */
 
 // What Word actually puts on the clipboard: its own class names, its own namespaced elements, and a
-// font stack on every run — none of which mean anything on a Sitewright page.
+// font stack on every run — none of which mean anything on a SiteWright page.
 const WORD_HTML = `
 <html xmlns:o="urn:schemas-microsoft-com:office:office">
 <meta name=Generator content="Microsoft Word 15">

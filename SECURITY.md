@@ -22,7 +22,7 @@ users' data while testing.
 
 ## Supported versions
 
-Sitewright is pre-1.0 and evolving quickly. Security fixes land on `main` and ship in the next tagged release;
+SiteWright is pre-1.0 and evolving quickly. Security fixes land on `main` and ship in the next tagged release;
 we generally do not back-port to older tags. Run a recent release and keep it updated.
 
 ## Deploying securely

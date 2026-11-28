@@ -8035,7 +8035,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       rl,
     });
 
-    // Import an external website (crawl a live URL) → a faithful, self-contained Sitewright scaffold,
+    // Import an external website (crawl a live URL) → a faithful, self-contained SiteWright scaffold,
     // streamed over SSE. Owner-only + SSRF-guarded; the AI rewrite stage turns the scaffold into native
     // idioms afterwards. Lives in the media block since it self-hosts the source site's images.
     registerImportRoutes(app, {

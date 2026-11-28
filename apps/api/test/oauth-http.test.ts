@@ -563,7 +563,7 @@ describe('consent-page scope selection', () => {
   /**
    * ★★ `payments:provider:write` IS OFFERED BUT NEVER PRE-CHECKED.
    *
-   * The all-capabilities default exists so a generic MCP client that names no Sitewright scope does
+   * The all-capabilities default exists so a generic MCP client that names no SiteWright scope does
    * not dead-end at `invalid_scope` — but it means "Approve" grants whatever is in that list. This
    * one capability edits INSTANCE-WIDE gateway definitions, i.e. every other tenant's checkout, so
    * pre-checking it let an invited client acquire it by clicking through a consent screen the way it

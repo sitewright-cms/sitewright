@@ -384,7 +384,7 @@ export default class ObjectController {
     }
 
     // NOTE: upstream's `run-script` click action (eval of an author-supplied string) is
-    // deliberately absent. Sitewright's invariant is that a tenant supplies DATA, never
+    // deliberately absent. SiteWright's invariant is that a tenant supplies DATA, never
     // JavaScript, and the published CSP is `default-src 'self'` with no 'unsafe-eval'.
 
     if (this.objects[id].options.actions.click === 'change-artboard') {

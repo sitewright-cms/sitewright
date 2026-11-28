@@ -1,7 +1,7 @@
 // The runtime's internal instance registry + event bus.
 //
 // Upstream hung all of this off a `window.ImageMapPro` global (instances, subscribe/trigger, and a
-// dozen imperative helpers) because its host page had to reach in from author JavaScript. Sitewright
+// dozen imperative helpers) because its host page had to reach in from author JavaScript. SiteWright
 // has no such need — published sites run no tenant JS on the document origin — so the whole surface
 // is module-scoped inside the bundled IIFE instead. Nothing of ours lands on `window`.
 //

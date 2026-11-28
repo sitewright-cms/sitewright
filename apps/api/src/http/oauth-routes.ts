@@ -105,7 +105,7 @@ const NEVER_DEFAULTED: readonly ApiKeyCapability[] = ['payments:provider:write']
 
 /** The scope to PRE-SELECT on the consent page: the client's requested capabilities if it named any
  *  known ones, else every capability except `NEVER_DEFAULTED`. A generic MCP/OAuth client (e.g.
- *  Claude Code) commonly requests no Sitewright-specific scope — rather than dead-end at
+ *  Claude Code) commonly requests no SiteWright-specific scope — rather than dead-end at
  *  `invalid_scope`, we present the rest pre-checked and let the user UNCHECK what they don't want.
  *  A client that explicitly names an un-defaulted capability still gets it pre-checked: it asked. */
 function resolveScope(raw: string | undefined): ApiKeyCapability[] {
@@ -414,7 +414,7 @@ function unrecognisedClientPage(chrome: ConsentChrome): string {
       '<li><strong>Claude Code</strong> — run <code>/mcp</code>, pick this server, choose ' +
       '<strong>Clear authentication</strong>, then connect again.</li>' +
       '<li><strong>claude.ai or ChatGPT</strong> — remove the connector in its settings and add it back.</li>' +
-      '<li><strong>Sitewright CLI</strong> — run <code>sitewright login</code> again.</li>' +
+      '<li><strong>SiteWright CLI</strong> — run <code>sitewright login</code> again.</li>' +
       '</ul>' +
       '<p class="expiry">Nothing was approved and no access was granted.</p>' +
       '</div>',
@@ -446,7 +446,7 @@ export function registerOAuthRoutes(app: FastifyInstance, deps: OAuthDeps): void
   // (exact-match against its registered URIs). Null = unknown client.
   async function resolveClient(clientId: string): Promise<ResolvedClient | null> {
     if (clientId === CLI_CLIENT_ID) {
-      return { name: 'Sitewright CLI', allowsRedirect: isLoopbackHttp };
+      return { name: 'SiteWright CLI', allowsRedirect: isLoopbackHttp };
     }
     const client = await clients.get(clientId);
     if (!client) return null;
@@ -751,7 +751,7 @@ export function registerOAuthRoutes(app: FastifyInstance, deps: OAuthDeps): void
         return reply.code(401).type('text/html').send(
           htmlPage(
             'Sign in required',
-            `<h1>Sign in to authorize a device</h1><p>Open the <a href="/">Sitewright editor</a>, sign in, then return here.</p>`,
+            `<h1>Sign in to authorize a device</h1><p>Open the <a href="/">SiteWright editor</a>, sign in, then return here.</p>`,
           ),
         );
       }

@@ -1,6 +1,6 @@
-# Contributing to Sitewright
+# Contributing to SiteWright
 
-Thanks for helping build Sitewright. This project holds a strict quality bar — these are
+Thanks for helping build SiteWright. This project holds a strict quality bar — these are
 enforced, not aspirational.
 
 ## Workflow

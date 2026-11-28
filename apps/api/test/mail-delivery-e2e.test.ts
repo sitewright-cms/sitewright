@@ -380,7 +380,7 @@ describe.skipIf(!opensslAvailable())('mail delivery over a real SMTP dialogue', 
       const data = srv.transcript.rawData.join('\n');
       expect(srv.transcript.commands).toContain('[tls] RCPT TO:<admin@acme.test>');
       expect(data).toContain('From: Acme Ltd <no-reply@acme.com>');
-      expect(data).toContain('Subject: Sitewright SMTP test');
+      expect(data).toContain('Subject: SiteWright SMTP test');
       // The body has to tell the reader what receiving it proves, and where to look if it went to spam.
       expect(data).toMatch(/SPF/);
       expect(data).toContain('127.0.0.1');

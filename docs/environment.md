@@ -1,6 +1,6 @@
 # Environment variables
 
-Sitewright is designed to run with **almost no configuration**: it auto-seeds an admin, defaults to a
+SiteWright is designed to run with **almost no configuration**: it auto-seeds an admin, defaults to a
 hardened posture, and is reconfigured at runtime from **System Settings** in the editor. In practice you set
 two things — where data lives (`SW_DATA_DIR`) and where the instance is reached (`SW_PUBLIC_URL`) — and the
 rest is derived or has a safe default.

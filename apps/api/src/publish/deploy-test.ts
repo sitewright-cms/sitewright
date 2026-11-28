@@ -36,7 +36,7 @@ import { describeDeployError, normalizeFingerprint, type DeployFailure, type Off
 
 /** The probe file. Named so an operator who finds one knows exactly what left it there. */
 const PROBE_FILENAME = '.sitewright-connection-test';
-const PROBE_BODY = 'Sitewright deploy-target connection test. Safe to delete.\n';
+const PROBE_BODY = 'SiteWright deploy-target connection test. Safe to delete.\n';
 
 /** The steps a test walks, in order. Not every protocol has every step. */
 export type DeployTestStepKey = 'connect' | 'tls' | 'auth' | 'directory' | 'write' | 'rsync' | 'branch';

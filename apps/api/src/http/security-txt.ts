@@ -4,7 +4,7 @@ import { renderSecurityTxt, securityTxtExpiresInDays } from '../publish/seo.js';
  * The PLATFORM's own RFC 9116 security.txt, served at `/.well-known/security.txt`.
  *
  * Distinct from the per-project file the publisher emits into a client's site: this one describes
- * how to report a vulnerability in THIS INSTANCE of Sitewright. Without it the path answers with the
+ * how to report a vulnerability in THIS INSTANCE of SiteWright. Without it the path answers with the
  * editor SPA's index.html (the not-found handler falls back to the shell for any non-API GET), so a
  * scanner asking for security.txt gets a 200 and a page of HTML.
  *

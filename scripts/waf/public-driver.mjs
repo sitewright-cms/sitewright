@@ -1,4 +1,4 @@
-// Public and sign-in traffic through the WAF, shaped exactly like Sitewright's own runtimes and the
+// Public and sign-in traffic through the WAF, shaped exactly like SiteWright's own runtimes and the
 // MCP clients that log in to it: site pages + assets, the statistics beacon, form / booking / checkout
 // posts, payment-provider webhooks, OAuth (DCR, authorize, consent, token, device), password login.
 // The WAF's verdict is on the REQUEST, so an endpoint answering 4xx (no such form, no booking set up)

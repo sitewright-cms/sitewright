@@ -1,4 +1,4 @@
-/** Base class for all Sitewright domain errors. */
+/** Base class for all SiteWright domain errors. */
 export class SitewrightError extends Error {
   constructor(message: string) {
     super(message);

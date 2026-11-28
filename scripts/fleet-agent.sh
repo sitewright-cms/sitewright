@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Run ONE headless agent against ONE Sitewright project, with a key that cannot outlive the run.
+# Run ONE headless agent against ONE SiteWright project, with a key that cannot outlive the run.
 #
 # MCP project scope is fixed per CONNECTION (it rides on the token), so a fleet of agents needs one
 # project-scoped key each — otherwise every agent writes into whichever project the shared session

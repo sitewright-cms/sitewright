@@ -1,4 +1,4 @@
-// Summarise ModSecurity JSON audit logs (+ nginx access logs) per Sitewright route.
+// Summarise ModSecurity JSON audit logs (+ nginx access logs) per SiteWright route.
 // usage: node analyze.mjs <routes.tsv> <platformHost> <out.json> <audit.log>... -- <access.log>...
 import fs from 'node:fs';
 

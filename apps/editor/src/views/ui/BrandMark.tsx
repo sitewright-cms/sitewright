@@ -1,5 +1,5 @@
 /**
- * The Sitewright brand mark — "the Wright's Square": an ink square (currentColor) with a teal +
+ * The SiteWright brand mark — "the Wright's Square": an ink square (currentColor) with a teal +
  * indigo block stacked inside. Shared by the header brand button and the project selector so the
  * logo is defined once. Sizes via `className` (default 22px square); the stroke takes currentColor.
  */

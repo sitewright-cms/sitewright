@@ -110,7 +110,7 @@ export interface TransformCtx {
   pageUrl: string;
   /** The captured site's base — classifies internal vs external links. */
   siteBase: string;
-  /** normalized page URL → FINAL Sitewright route (so links point where pages actually landed). */
+  /** normalized page URL → FINAL SiteWright route (so links point where pages actually landed). */
   internalRoutes: ReadonlyMap<string, string>;
   /** asset key → hosted `AssetRef` (`/media/...`). */
   assetMap: ReadonlyMap<string, string>;

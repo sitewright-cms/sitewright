@@ -1,5 +1,5 @@
 /**
- * Minimal REST client for the Sitewright API, authenticated by a project-scoped
+ * Minimal REST client for the SiteWright API, authenticated by a project-scoped
  * bearer token (`swk_…`). The MCP bridge is just a typed client of the one
  * guarded REST surface — all authorization (role ∩ capabilities, tenant scoping,
  * tree-safety) is enforced server-side; this layer only forwards.
@@ -1399,7 +1399,7 @@ export class SitewrightClient {
    * and for anything bigger the user puts the file in THIS project's File Manager themselves.
    */
   private unreachableUploadHint(o: { projectName?: string; folder?: string; files?: number; replaceFilename?: string }): string {
-    let host = 'this Sitewright instance';
+    let host = 'this SiteWright instance';
     try {
       if (this.publicOrigin) host = new URL(this.publicOrigin).host;
     } catch {
@@ -1419,11 +1419,11 @@ export class SitewrightClient {
     const ask =
       o.replaceFilename !== undefined
         ? `A replacement up to ${kb} KB can go inline with replace_media instead. For a bigger one, ask the user to open the ` +
-          `File Manager of ${project} in the Sitewright editor and use "Replace file" on "${clean(o.replaceFilename)}", and to tell ` +
+          `File Manager of ${project} in the SiteWright editor and use "Replace file" on "${clean(o.replaceFilename)}", and to tell ` +
           'you when it is done.'
         : `A file up to ${kb} KB can go inline with upload_media instead. For anything bigger, ask the user to upload ` +
           `${o.files !== undefined && o.files > 1 ? 'the files' : 'the file'} in the File Manager of ${project} in the ` +
-          `Sitewright editor${o.folder && clean(o.folder) ? ` (into the folder "${clean(o.folder)}")` : ''}, and to tell you when it is done; then ` +
+          `SiteWright editor${o.folder && clean(o.folder) ? ` (into the folder "${clean(o.folder)}")` : ''}, and to tell you when it is done; then ` +
           'find them with list_media.';
     return (
       `If you cannot reach ${host} from where you run commands (for example claude.ai's code sandbox, which only ` +

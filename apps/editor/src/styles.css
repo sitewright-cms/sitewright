@@ -284,6 +284,25 @@ html.sw-platform-bg[data-theme='dark'],
 html.sw-platform-bg[data-theme='dark'] body {
   background: transparent;
 }
+
+/* ── Drawing without a GPU ────────────────────────────────────────────────────────────────────────
+   `data-render="software"` (lib/render-mode.ts) means the browser has no GPU for the page. The frosted
+   glass is then the most expensive thing on screen: the blur is recomputed for the whole surface every
+   time anything behind it changes, and one pulsing dot behind an open dialog held the editor at ~4 fps.
+   Without it the surfaces keep their translucent fill, just unblurred.
+   ★ The blur cannot simply go. `backdrop-filter` makes its element the containing block of every
+   `position: fixed` descendant, and the editor leans on that: the Regions rail is a fixed side panel
+   INSIDE the page-editor dialog, and without an anchor its tab and scrim land on the viewport edge,
+   57px outside the dialog. An identity `rotate` keeps that anchor (and the stacking context the filter
+   made) at no drawing cost. `filter` or `will-change` would also keep it, but each gives every glass
+   surface its own offscreen layer, which costs software drawing a fifth of its frames.
+   Unlayered, so it beats the `backdrop-blur-*` utilities in `@layer utilities` — and would beat a `rotate-*`
+   utility on the same element too, so do not rotate a glass surface (none is). */
+html[data-render='software'] [class*='backdrop-blur'] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  rotate: 0deg;
+}
 * {
   scrollbar-width: thin; /* Firefox */
   scrollbar-color: color-mix(in srgb, var(--sw-brand-1) 35%, transparent) transparent;

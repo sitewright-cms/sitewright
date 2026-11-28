@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type PlatformBackground as PlatformBg } from '../api';
 import { shaderRenderer, paletteFromSlots, editorIsDark } from '../lib/shader-engine';
+import { isSoftwareRendering } from '../lib/render-mode';
 
 /** Fired after an admin sets/clears the platform background, so the live canvas refetches immediately. */
 export const PLATFORM_BG_EVENT = 'sw:platform-bg-changed';
@@ -16,8 +17,10 @@ const INTENSITY = 0.5;
  * Fetches the (public, pre-auth) config from /auth/config; when set, paints a fixed full-viewport canvas
  * with the chosen shader preset and adds `sw-platform-bg` to <html> (which zeroes the static gradient so
  * the animation shows through). `auto` color slots track the user's light/dark choice live. Respects
- * `prefers-reduced-motion` (one static frame) and pauses on a hidden tab. No-op when WebGL is
- * unavailable or nothing is configured.
+ * `prefers-reduced-motion` (one static frame) and pauses on a hidden tab. Holds still in a browser that
+ * draws in software as well (lib/render-mode.ts): a full-viewport shader every frame, under every glass
+ * surface, is the heaviest thing such a machine could be asked to draw. No-op when WebGL is unavailable
+ * or nothing is configured.
  */
 export function PlatformBackground() {
   const [config, setConfig] = useState<PlatformBg | null>(null);
@@ -51,7 +54,8 @@ export function PlatformBackground() {
     const ctx = cv.getContext('2d');
     if (!ctx) return;
 
-    const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches);
+    // One static frame instead of an animation: asked for (reduced motion), or no GPU to draw it with.
+    const still = isSoftwareRendering() || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches);
     const angleRad = (config.angle * Math.PI) / 180;
     let palette = paletteFromSlots(config.colors, editorIsDark());
     let raf = 0;
@@ -75,7 +79,7 @@ export function PlatformBackground() {
       paint();
       raf = requestAnimationFrame(frame);
     };
-    const start = () => { if (running || reduce) return; running = true; last = performance.now(); raf = requestAnimationFrame(frame); };
+    const start = () => { if (running || still) return; running = true; last = performance.now(); raf = requestAnimationFrame(frame); };
     const stop = () => { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; };
     const onVis = () => { if (document.hidden) stop(); else start(); };
 
@@ -86,7 +90,7 @@ export function PlatformBackground() {
     ro?.observe(cv);
     document.addEventListener('visibilitychange', onVis);
 
-    paint(); // first frame (also the only one under reduced-motion)
+    paint(); // first frame (also the only one when holding still)
     if (!document.hidden) start(); // don't spin a RAF loop when mounted into an already-hidden tab
     return () => {
       stop();

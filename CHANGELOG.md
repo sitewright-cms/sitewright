@@ -11,6 +11,18 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Changed
 
+- **The editor stays smooth on a computer without a graphics card.** Every editor surface is frosted glass, and
+  without a GPU the browser redraws that blur in software each time anything behind it moves. One pulsing
+  status dot behind an open dialog was enough to hold the editor at about 4 frames a second. When the browser
+  has no GPU to give the page (a virtual machine, a remote desktop, a blocked graphics driver), the editor now
+  turns the blur off and keeps the surfaces' translucent colour. The same scene then runs at about 30 frames a
+  second, and nothing on screen moves. An animated platform background (set by an admin from System Library →
+  Animated backgrounds) shows as a still image on such machines, as it already did for anyone who asks their system for reduced motion.
+  - **The editor decides by itself.** It asks the browser for a graphics context that must not be drawn in
+    software. A browser that blocks WebGL on purpose (a policy, a privacy setting) is treated the same way and
+    loses only the blur. To override the guess in one browser, set `sw:render` to `gpu` or `software` in its
+    local storage (the browser's developer tools → Application → Local storage).
+
 - **The product name is spelled "SiteWright" everywhere.** The platform's own default name, its authenticator
   and passkey labels already said SiteWright, while the README, the docs, the logo, the editor's tab title, the
   sign-in and authorization pages, emails, the MCP and CLI texts said "Sitewright". All of them now say

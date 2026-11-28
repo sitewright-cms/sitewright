@@ -1,4 +1,4 @@
-// Uploads the captures to the Sitewright website project on :2003 (media folder `docs`) and writes their addresses
+// Uploads the captures to the SiteWright website project on :2003 (media folder `docs`) and writes their addresses
 // into the media_slots dataset files, which `node ../push.mjs datasets` then sends.
 //
 // `uploaded.json` remembers what went up: a capture that changed REPLACES its asset's bytes in place (same id, same

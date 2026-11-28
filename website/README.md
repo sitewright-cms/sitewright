@@ -1,6 +1,6 @@
-# The Sitewright website: work-in-progress sources
+# The SiteWright website: work-in-progress sources
 
-Backup of the pages, snippets, styles and datasets of the new Sitewright website while it is being built on the test
+Backup of the pages, snippets, styles and datasets of the new SiteWright website while it is being built on the test
 instance (project `sitewright`). This branch is a backup, not for merging. When the site ships, the project is exported
 as a seed bundle into `apps/api/example_projects/` and these sources are not needed in the repo.
 

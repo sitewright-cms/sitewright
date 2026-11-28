@@ -1,4 +1,4 @@
-// Pushes the Sitewright website sources to the `sitewright` project on :2003 over the REST API, signed in as the
+// Pushes the SiteWright website sources to the `sitewright` project on :2003 over the REST API, signed in as the
 // claude@ admin (the session cookie lives in ../sw2003.cookie, mode 600, and is never printed).
 //
 //   node push.mjs settings            merge settings.json + chrome/* into the project settings

@@ -1,4 +1,4 @@
-// Screenshots a page of the Sitewright project's draft preview on :2003, in light and dark, at desktop and mobile
+// Screenshots a page of the SiteWright project's draft preview on :2003, in light and dark, at desktop and mobile
 // width. Scrolls through first so the entrance animations and lazy media have run. Reports page errors.
 //
 //   node shoot.mjs <route> <out-prefix> [--desktop-only]

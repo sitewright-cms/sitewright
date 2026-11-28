@@ -15,7 +15,7 @@ const pid = project.id;
 console.log(`project ${project.name} (${pid})`);
 
 // The product's own name, as the brand spells it (the built-in default reads "SiteWright").
-await ok(a.put('/admin/settings', { data: { platformName: 'Sitewright' } }), 'platform name');
+await ok(a.put('/admin/settings', { data: { platformName: 'SiteWright' } }), 'platform name');
 
 // Preview share links: one for the client, one for the board that runs out soon, one for the copywriter.
 const shares = await ok(a.get(`/projects/${pid}/preview-shares`), 'list shares');

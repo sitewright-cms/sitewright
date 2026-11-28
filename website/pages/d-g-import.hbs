@@ -3,7 +3,7 @@
 <div class="ws-docs">
   {{> docs-nav}}
   <article class="ws-article">
-    <p>Moving a client's existing site onto Sitewright happens in two stages. The <strong>import</strong> crawls the live site and stores each page as a faithful copy, with images, documents and fonts downloaded and hosted by the platform. The <strong>rebuild</strong> (called nativizing) then rewrites each page with theme tokens, components, datasets and editable text, keeping the same layout, and checks it against the original. An MCP agent drives both; the editor has no import screen.</p>
+    <p>Moving a client's existing site onto SiteWright happens in two stages. The <strong>import</strong> crawls the live site and stores each page as a faithful copy, with images, documents and fonts downloaded and hosted by the platform. The <strong>rebuild</strong> (called nativizing) then rewrites each page with theme tokens, components, datasets and editable text, keeping the same layout, and checks it against the original. An MCP agent drives both; the editor has no import screen.</p>
     <div class="ws-callout ws-callout-warn"><p class="!mt-0"><strong>AI clone is in beta.</strong> The automatic rebuild (<code>ai_clone</code>) needs an AI provider configured on the instance and its results need a person's review. An agent working through the pages itself, with the audit tools below, gives you more control.</p></div>
 
     <h2 id="before">Before you start</h2>
@@ -46,7 +46,7 @@
     <p>Caps: 15 MB and 12 seconds per fetched file, 200 MB of HTML and CSS per crawl, 500 hosted images and files (the rest keep pointing at the original), 256 KB per page source.</p>
 
     <h2 id="rebuild">2. Rebuild each page</h2>
-    <p>A faithful copy is not yet a Sitewright page: its classes are the old framework's and nothing in it is editable. The rebuild ports each page to native primitives without changing how it looks. Three ways to run it:</p>
+    <p>A faithful copy is not yet a SiteWright page: its classes are the old framework's and nothing in it is editable. The rebuild ports each page to native primitives without changing how it looks. Three ways to run it:</p>
     <ul>
       <li><strong>An agent, page by page.</strong> It reads <code>get_guide("import")</code>, the porting checklist, and works through each page. The MCP server also offers a <code>clone_site</code> prompt that lays out the whole loop. Recommended.</li>
       <li><strong>AI clone (beta).</strong> <code>ai_clone</code> runs the same loop on the server with the instance's AI provider, home page first, up to four rounds per page. It needs the <code>publish</code> capability and an imported project, and it does not deploy.</li>
@@ -82,7 +82,7 @@
       <li><strong>Imported pages are already published.</strong> The next deploy includes them, and deploying to the client's host replaces their live site, often the very site you cloned. Deploy only when the rebuild is done and approved.</li>
       <li><strong>Change the production URL</strong> in Settings → Website → Site before the first deploy; the import set it to the source site's address.</li>
       <li><strong>Don't start a second import</strong> while one is running; it is refused for the project anyway.</li>
-      <li><strong>Moving a Sitewright project between instances</strong> is a different feature: export the project as a zip and use <strong>Import zip</strong> in the project selector, which creates a new project (deploy targets and SMTP credentials are not included).</li>
+      <li><strong>Moving a SiteWright project between instances</strong> is a different feature: export the project as a zip and use <strong>Import zip</strong> in the project selector, which creates a new project (deploy targets and SMTP credentials are not included).</li>
     </ul>
 
     <h2 id="next">Related</h2>

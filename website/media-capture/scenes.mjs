@@ -412,7 +412,7 @@ Object.assign(scenes, {
       await shot(signin, 'feat_security_branding', { around: [card], pad: 220 });
       await context.close();
     } finally {
-      await ok(a.put('/admin/settings', { data: { platformName: 'Sitewright', brandPrimary: null, brandSecondary: null, platformLogo: null, platformBackground: null } }), 'branding back');
+      await ok(a.put('/admin/settings', { data: { platformName: 'SiteWright', brandPrimary: null, brandSecondary: null, platformLogo: null, platformBackground: null } }), 'branding back');
     }
   },
 

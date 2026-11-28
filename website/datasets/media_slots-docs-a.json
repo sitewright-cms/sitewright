@@ -123,7 +123,7 @@
         "label": "The editor: project tabs in the header, the Pages list, and the rail tabs on the screen edges",
         "kind": "image",
         "ratio": "16x10",
-        "alt": "The Sitewright editor showing the Pages tab with the page tree and the edge rail tabs",
+        "alt": "The SiteWright editor showing the Pages tab with the page tree and the edge rail tabs",
         "capture": "Editor, demo project, Pages tab with 6–8 pages incl. one child page and one draft; no drawer open so the System Library (left), File Manager (right) and bottom rail tabs are visible; 1440x900",
         "image": "/media/sitewright/bdKdXy-doc_editor_tour_layout.png"
       }

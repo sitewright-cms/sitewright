@@ -7,7 +7,7 @@
 
     <h2 id="before">Before you upgrade</h2>
     <ul>
-      <li><strong>Read the changelog</strong> for every version between yours and the new one. Sitewright is pre-1.0: a minor version may include breaking changes, and the changelog says what to do about them. <code>GET /version</code> reports the version you run.</li>
+      <li><strong>Read the changelog</strong> for every version between yours and the new one. SiteWright is pre-1.0: a minor version may include breaking changes, and the changelog says what to do about them. <code>GET /version</code> reports the version you run.</li>
       <li><strong>Back up the volume</strong> (below). The automatic snapshot covers the main database only.</li>
       <li><strong>Pin a version tag.</strong> Each release is published as <code>ghcr.io/sitewright-cms/sitewright:X.Y.Z</code>. <code>:latest</code> follows the newest stable release; release candidates never move it.</li>
     </ul>
@@ -90,7 +90,7 @@
 <span class="tk-com"># start the previous version again, with the same flags as before</span>
 <span class="tk-ok">$</span> docker run -d --name sitewright ... ghcr.io/sitewright-cms/sitewright:0.84.1</code></pre>
     </div>
-    <p>Running the helper commands from the Sitewright image keeps the files owned by the user the server runs as.</p>
+    <p>Running the helper commands from the SiteWright image keeps the files owned by the user the server runs as.</p>
 
     <h3 id="restore-full">Restore a full backup</h3>
     <div class="ws-window overflow-hidden rounded-2xl">
@@ -103,7 +103,7 @@
     <p>Start it with the same <code>SW_ENCRYPTION_KEY</code>, and with the version the backup was taken on or a newer one.</p>
 
     <h2 id="update-check">How you hear about a release</h2>
-    <p>The server asks GitHub for the latest Sitewright release and keeps the answer for six hours. When it is newer than the running version, the editor shows a banner that names it, with a link to the release notes. The banner can be dismissed. Nothing is downloaded or installed. Set <code>SW_DISABLE_UPDATE_CHECK=true</code> to turn the check off, for example on a server without internet access.</p>
+    <p>The server asks GitHub for the latest SiteWright release and keeps the answer for six hours. When it is newer than the running version, the editor shows a banner that names it, with a link to the release notes. The banner can be dismissed. Nothing is downloaded or installed. Set <code>SW_DISABLE_UPDATE_CHECK=true</code> to turn the check off, for example on a server without internet access.</p>
 
     <h2 id="next">Next</h2>
     <ul>

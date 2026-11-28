@@ -1,9 +1,9 @@
 {
   "identity": {
-    "name": "Sitewright",
-    "shortName": "Sitewright",
+    "name": "SiteWright",
+    "shortName": "SiteWright",
     "slogan": "Websites, built like software.",
-    "description": "Sitewright is an open-source, self-hosted website platform for web developers: pages in HTML, Handlebars and Tailwind, a safe in-place editor for clients, an MCP server for AI agents, and plain static output you can host anywhere.",
+    "description": "SiteWright is an open-source, self-hosted website platform for web developers: pages in HTML, Handlebars and Tailwind, a safe in-place editor for clients, an MCP server for AI agents, and plain static output you can host anywhere.",
     "logo": "/media/sitewright/uJJ9cQ-logo-mark.svg",
     "icon": "/media/sitewright/gaFj7w-favicon.svg",
     "social": [

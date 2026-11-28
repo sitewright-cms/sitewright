@@ -69,7 +69,7 @@
     -d '{"dataset":"team","status":"published","values":{"name":"Anna","role":"Designer"}}'</code></pre>
     </div>
     <p>Reads need <code>content:read</code>, writes <code>content:write</code>, deletes <code>content:delete</code>. A project token used on another project gets a 404; a missing capability gets a 403 that names it. A request may carry a session cookie or a bearer token, not both. Routes that need a person (token management, payment keys, refunds) refuse any token. Every registered route is listed in the repository's <code>contract/http-routes.json</code>.</p>
-    <div class="ws-callout"><p class="!mt-0"><strong>Pre-1.0.</strong> The routes and tool names are recorded in the repository's <code>contract/</code> snapshots so a change shows up in review, but Sitewright makes no compatibility promise before 1.0. Pin the version you script against.</p></div>
+    <div class="ws-callout"><p class="!mt-0"><strong>Pre-1.0.</strong> The routes and tool names are recorded in the repository's <code>contract/</code> snapshots so a change shows up in review, but SiteWright makes no compatibility promise before 1.0. Pin the version you script against.</p></div>
 
     <h2 id="mcp">4. Use it with an agent</h2>
     <p>Pass the token as a header when adding the MCP server; see <a href="{{sw-url '/docs/guides/ai-agents'}}#headless">Connect an AI agent</a>. With a member token, the agent calls <code>list_projects</code> first and names the project in every call.</p>

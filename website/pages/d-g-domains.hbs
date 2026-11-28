@@ -39,7 +39,7 @@
     reverse_proxy 127.0.0.1:8080
 }</code></pre>
     </div>
-    <p>Caddy's on-demand TLS saves editing the file for every new domain, but restrict issuance to hostnames you have actually configured: an unrestricted <code>ask</code> lets failed attempts use up your Let's Encrypt validation limits. Sitewright does not provide an <code>ask</code> endpoint, so that check is yours to supply.</p>
+    <p>Caddy's on-demand TLS saves editing the file for every new domain, but restrict issuance to hostnames you have actually configured: an unrestricted <code>ask</code> lets failed attempts use up your Let's Encrypt validation limits. SiteWright does not provide an <code>ask</code> endpoint, so that check is yours to supply.</p>
 
     <h2 id="primary">4. Pick the primary address</h2>
     <p>The first domain a project claims becomes its primary; <strong>Make primary</strong> changes it. The primary is the address <em>View live</em> shows, and every other verified hostname, the <code>&lt;slug&gt;.&lt;SW_SITES_DOMAIN&gt;</code> address and the <code>/sites/&lt;slug&gt;/</code> path answer with a 301 to it, so the site has one canonical address.</p>

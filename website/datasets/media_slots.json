@@ -79,7 +79,7 @@
         "label": "The editor: a page's code and its live preview",
         "kind": "video",
         "ratio": "16x10",
-        "alt": "The Sitewright editor showing a page's code and its live preview",
+        "alt": "The SiteWright editor showing a page's code and its live preview",
         "capture": "Editor, page home: type a heading change in CodeMirror, the preview updates; 12–15 s loop, 1440×900",
         "video": "/media/sitewright/dViyHC-hero_product.webm",
         "poster": "/media/sitewright/P2LTD9-hero_product-poster.jpg"
@@ -115,7 +115,7 @@
         "label": "Claude builds a page through MCP while the editor refreshes",
         "kind": "video",
         "ratio": "16x10",
-        "alt": "Claude Code calling Sitewright tools while the editor shows the page appear",
+        "alt": "Claude Code calling SiteWright tools while the editor shows the page appear",
         "capture": "Terminal (Claude Code) left, editor right; put_page then preview_page; 15 s"
       }
     },

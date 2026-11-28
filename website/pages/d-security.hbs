@@ -71,7 +71,7 @@
     <p>To prove the rules match, zero the counters (<code>iptables -Z DOCKER-USER</code>), try a connection from the container to a private address that is not the host, and check that the packet count of the matching rule went up (<code>iptables -L DOCKER-USER -n -v</code>). Then check that the container still reaches the internet. Add an <code>ACCEPT</code> rule for each private host you use on purpose: a single sign-on provider, an SMTP relay or SFTP server on your network, a model server at <code>SW_AI_BASE_URL</code>, or the Docker daemon for <code>SW_BUILD_WORKER</code>.</p>
 
     <h2 id="waf">Web application firewalls</h2>
-    <p><strong>A WAF in front of Sitewright is not recommended.</strong> The editor and agents send site source code on purpose: HTML, CSS, JavaScript and <code>\{{ }}</code> templates, in fields whose names authors choose. That is exactly what injection rules look for. Measured with the OWASP Core Rule Set at its defaults, a WAF refuses saves and deletes, agents' page writes and uploads, uploads over 12.5 MB, the statistics beacon, and sign-in from the CLI and from MCP clients on the user's machine. On the authoring API it adds nothing: Sitewright checks the session or access key before it reads a request body, and validates every write itself.</p>
+    <p><strong>A WAF in front of SiteWright is not recommended.</strong> The editor and agents send site source code on purpose: HTML, CSS, JavaScript and <code>\{{ }}</code> templates, in fields whose names authors choose. That is exactly what injection rules look for. Measured with the OWASP Core Rule Set at its defaults, a WAF refuses saves and deletes, agents' page writes and uploads, uploads over 12.5 MB, the statistics beacon, and sign-in from the CLI and from MCP clients on the user's machine. On the authoring API it adds nothing: SiteWright checks the session or access key before it reads a request body, and validates every write itself.</p>
     <p>If a WAF has to stay, exclude these paths and keep the rest of its protection for the public surface:</p>
     <table>
       <thead><tr><th>Path</th><th>Exclude</th></tr></thead>
@@ -115,7 +115,7 @@ location / {
     </ul>
 
     <h2 id="reports">Where vulnerability reports go</h2>
-    <p>The instance publishes <code>/.well-known/security.txt</code>. Its contact is the Sitewright project's private advisory channel until you set <code>SW_SECURITY_CONTACT</code>, which you should once you run a build you patched yourself.</p>
+    <p>The instance publishes <code>/.well-known/security.txt</code>. Its contact is the SiteWright project's private advisory channel until you set <code>SW_SECURITY_CONTACT</code>, which you should once you run a build you patched yourself.</p>
 
     <h2 id="next">Next</h2>
     <ul>

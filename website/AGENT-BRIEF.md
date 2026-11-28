@@ -1,7 +1,7 @@
-# Brief: writing pages for the Sitewright website
+# Brief: writing pages for the SiteWright website
 
-You are writing pages of the new **Sitewright website**: the product's pitch AND its documentation, built WITH Sitewright
-on the test instance (`http://dind.local:2003`, project `sitewright`, id `eEb21YIuV4qF`). Sitewright is the open-source
+You are writing pages of the new **SiteWright website**: the product's pitch AND its documentation, built WITH SiteWright
+on the test instance (`http://dind.local:2003`, project `sitewright`, id `eEb21YIuV4qF`). SiteWright is the open-source
 (Apache 2.0), self-hosted website platform in the repo `/workspace/sitewright` (read-only for you: never edit, commit or
 push anything in any repo). Audience: web developers and agencies. Voice: plain, direct, concrete, confident, no hype
 words ("revolutionary", "seamless", "next-gen", "powerful"), short sentences, US English. Every claim must be TRUE today.

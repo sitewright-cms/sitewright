@@ -80,7 +80,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "The Statistics dashboard with daily pageviews, top pages, sources and a world map of countries",
-        "capture": "Project → Statistics → Visits, 30 days, fixture data with bots and two goals; 1440×900"
+        "capture": "Project → Statistics → Visits, 30 days, fixture data with bots and two goals; 1440×900",
+        "image": "/media/sitewright/bZ6Fze-feat_stats_dashboard.png"
       }
     },
     {
@@ -100,7 +101,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "The Search rankings view listing keywords with their position, change, best position, trend line and ranking page",
-        "capture": "Statistics → Search rankings, 90 days, a fixture project with 8 keywords (mixed desktop/mobile, one featured snippet); 1440×900"
+        "capture": "Statistics → Search rankings, 90 days, a fixture project with 8 keywords (mixed desktop/mobile, one featured snippet); 1440×900",
+        "image": "/media/sitewright/JEIqy8-feat_rank_table.png"
       }
     },
     {
@@ -110,7 +112,8 @@
         "kind": "image",
         "ratio": "4x3",
         "alt": "The search performance view with clicks, impressions, click-through rate, average position and the top searches",
-        "capture": "Statistics → Search performance (Google, 28 days) with fixture data; crop to the tiles and the Top searches table"
+        "capture": "Statistics → Search performance (Google, 28 days) with fixture data; crop to the tiles and the Top searches table",
+        "image": "/media/sitewright/MOJBAk-feat_search_performance.png"
       }
     },
     {
@@ -121,7 +124,7 @@
         "ratio": "16x10",
         "alt": "The page editor with the CodeMirror strip open over the live preview, which updates after a heading is retyped",
         "capture": "Pages → home → Code Editor: hover the strip so it opens, change a heading and a Tailwind class, wait for the preview to update; 10–12 s loop at 1440×900",
-        "video": "/media/sitewright/5vA4lr-feat_editor_code.webm",
+        "video": "/media/sitewright/G7JXWv-feat_editor_code.mp4",
         "poster": "/media/sitewright/DBCU7y-feat_editor_code-poster.jpg"
       }
     },
@@ -144,7 +147,7 @@
         "ratio": "16x10",
         "alt": "A card in a dataset loop clicked on the preview, opening its entry editor; the edited name appears on the page",
         "capture": "Content Editor on a team page: click the second card, change the role in the entry editor, save, see the card update; 8–10 s",
-        "video": "/media/sitewright/jAxv9t-feat_templating_click.webm",
+        "video": "/media/sitewright/76VIIv-feat_templating_click.mp4",
         "poster": "/media/sitewright/zgwZjf-feat_templating_click-poster.jpg"
       }
     },
@@ -167,7 +170,7 @@
         "ratio": "16x10",
         "alt": "The SVG animation studio playing a draw-on effect on a logo and a morph between two shapes",
         "capture": "Library → SVG animation studio: pick draw on a line logo, replay, then switch to morph; 10–12 s",
-        "video": "/media/sitewright/qoEItg-feat_components_studio.webm",
+        "video": "/media/sitewright/naKICL-feat_components_studio.mp4",
         "poster": "/media/sitewright/IZ2i1m-feat_components_studio-poster.jpg"
       }
     },
@@ -200,7 +203,7 @@
         "ratio": "21x9",
         "alt": "A language being added, after which the pages list shows a German version of each page marked inherited",
         "capture": "Website Settings → Languages → Add language → German, then the pages list with the new /de/ pages and their inherited badges; 10 s, 1680×720",
-        "video": "/media/sitewright/ABw6ra-feat_languages_add.webm",
+        "video": "/media/sitewright/P7yfAZ-feat_languages_add.mp4",
         "poster": "/media/sitewright/yOXwSD-feat_languages_add-poster.jpg"
       }
     },
@@ -233,7 +236,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "The submissions inbox listing enquiries, one expanded to show every field, and a filtered count",
-        "capture": "Forms → contact → Show submissions with 8 fixture rows, one expanded, the filtered badge visible; 1440×900"
+        "capture": "Forms → contact → Show submissions with 8 fixture rows, one expanded, the filtered badge visible; 1440×900",
+        "image": "/media/sitewright/b3Uf1Z-feat_forms_inbox.png"
       }
     },
     {
@@ -253,7 +257,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "The Orders tab listing paid orders with their fulfilment step and one order opened with its items and emails",
-        "capture": "Orders with 6 fixture orders (paid, pending, refunded), one open showing items, buyer fields, emails and the fulfilment steps; 1440×900"
+        "capture": "Orders with 6 fixture orders (paid, pending, refunded), one open showing items, buyer fields, emails and the fulfilment steps; 1440×900",
+        "image": "/media/sitewright/iSJt3y-feat_shop_orders.png"
       }
     },
     {
@@ -273,7 +278,8 @@
         "kind": "image",
         "ratio": "16x9",
         "alt": "The Bookings tab listing upcoming bookings and one request with Accept and Decline buttons",
-        "capture": "Bookings → Requests with one paid request and three upcoming bookings; crop to the list"
+        "capture": "Bookings → Requests with one paid request and three upcoming bookings; crop to the list",
+        "image": "/media/sitewright/lnypY1-feat_booking_requests.png"
       }
     },
     {
@@ -283,7 +289,8 @@
         "kind": "image",
         "ratio": "21x9",
         "alt": "The Custom domains panel with a verified primary domain, a redirecting www alias and a domain waiting for its TXT record",
-        "capture": "Deploy targets → Local Hosting → Custom domains with three fixture domains in the three states; crop to the panel, 1680×720"
+        "capture": "Deploy targets → Local Hosting → Custom domains with three fixture domains in the three states; crop to the panel, 1680×720",
+        "image": "/media/sitewright/qJhQkR-feat_hosting_domains.png"
       }
     },
     {

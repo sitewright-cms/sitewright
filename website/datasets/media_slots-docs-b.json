@@ -81,7 +81,7 @@
         "ratio": "16x10",
         "alt": "A heading edited in place in the preview, then an image replaced from the file picker",
         "capture": "Content editor on a page with data-sw-text, data-sw-src: click heading, type, click image, pick a file; 10 s, 1440x900",
-        "video": "/media/sitewright/RaR20z-doc_client_editing.webm",
+        "video": "/media/sitewright/WfWmF1-doc_client_editing.mp4",
         "poster": "/media/sitewright/piHs8a-doc_client_editing-poster.jpg"
       }
     },
@@ -103,7 +103,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "The new deploy target form with SFTP chosen, a passed connection test and the Demo copy switch",
-        "capture": "Deploy targets, New target: SFTP selected, host and user filled (fixture server), Test connection passed, Demo copy switch visible; 1440x900"
+        "capture": "Deploy targets, New target: SFTP selected, host and user filled (fixture server), Test connection passed, Demo copy switch visible; 1440x900",
+        "image": "/media/sitewright/4YPpG0-doc_deploy_wizard.png"
       }
     },
     {
@@ -156,7 +157,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "The custom domains panel with one verified primary domain and one pending, showing the TXT record to publish",
-        "capture": "Deploy targets, Local Hosting, Custom domains: client.com verified and primary, www.client.com pending with its _sitewright TXT record and Check DNS button; 1440x900"
+        "capture": "Deploy targets, Local Hosting, Custom domains: client.com verified and primary, www.client.com pending with its _sitewright TXT record and Check DNS button; 1440x900",
+        "image": "/media/sitewright/sXVL6z-doc_custom_domains.png"
       }
     },
     {
@@ -176,7 +178,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "The search rankings view with a position chart and a keyword table",
-        "capture": "Statistics, Search rankings with fixture history: 8 keywords, chart of positions over 12 weeks, one featured snippet, one not in the top 100; 1440x900"
+        "capture": "Statistics, Search rankings with fixture history: 8 keywords, chart of positions over 12 weeks, one featured snippet, one not in the top 100; 1440x900",
+        "image": "/media/sitewright/BLXgYj-doc_rankings.png"
       }
     },
     {
@@ -208,7 +211,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "A deploy target form with the Demo copy switch on and the confirmation switch below it",
-        "capture": "Deploy targets, edit a git target (gh-pages) that was deployed before: Demo copy on, the I understand confirmation visible; 1440x900"
+        "capture": "Deploy targets, edit a git target (gh-pages) that was deployed before: Demo copy on, the I understand confirmation visible; 1440x900",
+        "image": "/media/sitewright/XLj81F-doc_demo_toggle.png"
       }
     },
     {

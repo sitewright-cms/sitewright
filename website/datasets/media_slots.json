@@ -81,7 +81,7 @@
         "ratio": "16x10",
         "alt": "The SiteWright editor showing a page's code and its live preview",
         "capture": "Editor, page home: type a heading change in CodeMirror, the preview updates; 12–15 s loop, 1440×900",
-        "video": "/media/sitewright/dViyHC-hero_product.webm",
+        "video": "/media/sitewright/7IS4fN-hero_product.mp4",
         "poster": "/media/sitewright/P2LTD9-hero_product-poster.jpg"
       }
     },
@@ -93,7 +93,7 @@
         "ratio": "16x10",
         "alt": "A page being written in the code editor while its preview updates",
         "capture": "Code tab: add a dataset loop, preview shows the cards; 10 s",
-        "video": "/media/sitewright/F9Q9in-way_developer.webm",
+        "video": "/media/sitewright/240qqG-way_developer.mp4",
         "poster": "/media/sitewright/D4Reb3-way_developer-poster.jpg"
       }
     },
@@ -105,7 +105,7 @@
         "ratio": "16x10",
         "alt": "A client clicking a heading on the live preview and retyping it",
         "capture": "Content editor as a client: click heading, retype, save; 8–10 s",
-        "video": "/media/sitewright/a0v7nH-way_client.webm",
+        "video": "/media/sitewright/ULBAjJ-way_client.mp4",
         "poster": "/media/sitewright/RVlnIQ-way_client-poster.jpg"
       }
     },
@@ -126,7 +126,8 @@
         "kind": "image",
         "ratio": "4x3",
         "alt": "The form submissions inbox listing recent enquiries",
-        "capture": "Forms → Submissions with 6 fixture rows"
+        "capture": "Forms → Submissions with 6 fixture rows",
+        "image": "/media/sitewright/6H8TPR-tile_forms.png"
       }
     },
     {
@@ -136,7 +137,8 @@
         "kind": "image",
         "ratio": "4x3",
         "alt": "The statistics dashboard: visits, sources and a country map",
-        "capture": "Statistics tab, 30 days, fixture data"
+        "capture": "Statistics tab, 30 days, fixture data",
+        "image": "/media/sitewright/1ebF9q-tile_stats.png"
       }
     },
     {
@@ -179,7 +181,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "The deploy targets list with Local Hosting, SFTP and Git targets",
-        "capture": "Publish → Deploy targets with three fixture targets, one marked demo copy"
+        "capture": "Publish → Deploy targets with three fixture targets, one marked demo copy",
+        "image": "/media/sitewright/OtU7cB-feat_publish_targets.png"
       }
     },
     {
@@ -189,7 +192,9 @@
         "kind": "video",
         "ratio": "16x10",
         "alt": "A deploy in progress, listing each uploaded file",
-        "capture": "Deploy to the SFTP fixture target; 8–10 s"
+        "capture": "Deploy to the SFTP fixture target; 8–10 s",
+        "video": "/media/sitewright/lto5GQ-feat_publish_progress.mp4",
+        "poster": "/media/sitewright/unJfRG-feat_publish_progress-poster.jpg"
       }
     }
   ]

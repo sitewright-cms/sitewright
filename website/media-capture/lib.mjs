@@ -262,7 +262,8 @@ export async function record(page, slot) {
     const path = join(OUT, `${slot}.mp4`);
     await ffmpeg(['-i', polished, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(opts.crf ?? 26), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', path]).done;
     const poster = join(OUT, `${slot}-poster.jpg`);
-    await ffmpeg([...(opts.posterAt != null ? ['-ss', String(opts.posterAt)] : ['-sseof', '-0.1']), '-i', path, '-frames:v', '1', '-q:v', '3', poster]).done;
+    // At most 1920 px wide: it only stands in until the video plays (and the platform re-encodes JPEGs wider than 2400).
+    await ffmpeg([...(opts.posterAt != null ? ['-ss', String(opts.posterAt)] : ['-sseof', '-0.1']), '-i', path, '-frames:v', '1', '-vf', "scale='min(1920,iw)':-2", '-q:v', '3', poster]).done;
     mkdirSync(join(OUT, 'review'), { recursive: true });
     const sheet = polished.replace(/\.mp4$/, '-sheet.png');
     if (existsSync(sheet)) writeFileSync(join(OUT, 'review', `${slot}-sheet.png`), readFileSync(sheet));

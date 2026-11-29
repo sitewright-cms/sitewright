@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /// <reference lib="dom" />
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { CART_JS } from '../src/cart.js';
+import { CART_CSS, CART_JS } from '../src/cart.js';
 
 /**
  * ★★ THE CHECKOUT FLOW, driven through the REAL runtime in a DOM.
@@ -20,10 +20,11 @@ let assigned: string;
 let response: { status: number; body: unknown };
 
 /** Mounts a cart with a checkout channel and adds one product through the real add path. */
-function mount(): HTMLElement {
+function mount(attrs: Record<string, string> = {}): HTMLElement {
   document.body.innerHTML = '<div data-sw-cart data-cart-key="co"></div>';
   const root = document.querySelector('[data-sw-cart]') as HTMLElement;
   root.setAttribute('data-currency-symbol', '$');
+  for (const [k, v] of Object.entries(attrs)) root.setAttribute(k, v);
   root.setAttribute('data-channels', JSON.stringify(CHANNELS));
   root.setAttribute('data-pay-label', 'Pay now');
   root.setAttribute('data-review-label', 'Confirm your order');
@@ -96,6 +97,14 @@ describe('★★ the browser sends sku and qty, and nothing that looks like a pr
   });
 });
 
+/** The review panel once the (async) quote has rendered it. */
+const reviewOf = (root: ParentNode) =>
+  vi.waitFor(() => {
+    const p = root.querySelector('[data-sw-part="review"]');
+    expect(p).toBeTruthy();
+    return p as HTMLElement;
+  });
+
 describe('★★ the review step shows the SERVER’s numbers', () => {
   it('renders the returned breakdown, not the cart’s own arithmetic', async () => {
     const root = mount();
@@ -113,6 +122,50 @@ describe('★★ the review step shows the SERVER’s numbers', () => {
     expect(text).toContain('4.99');
     expect(text).toContain('Enamel mug');
     expect(text).toContain('Confirm your order');
+  });
+
+  it('shows the server’s amounts as the cart shows money: the shop’s symbol, on its side', async () => {
+    const root = mount();
+    clickCheckout(root);
+    const panel = await reviewOf(root);
+    const cells = Array.from(panel.querySelectorAll('dt, dd')).map((el) => el.textContent);
+    expect(cells).toEqual(['1 × Enamel mug', '$19.99', 'Subtotal', '$19.99', 'Shipping', '$4.99']);
+    expect(panel.querySelector('[data-sw-part="review-total"]')?.lastElementChild?.textContent).toBe('$24.98');
+  });
+
+  it('puts the symbol after the amount when the shop says so', async () => {
+    const root = mount({ 'data-currency-pos': 'after', 'data-currency-symbol': '€' });
+    clickCheckout(root);
+    const panel = await reviewOf(root);
+    expect(panel.querySelector('[data-sw-part="review-total"]')?.lastElementChild?.textContent).toBe('24.98 €');
+  });
+
+  it('hides a zero shipping or tax row whatever the currency’s decimals', async () => {
+    response = { ...response, body: { ...(response.body as object), display: { subtotal: '19.990', shipping: '0.000', tax: '0', total: '19.990' } } };
+    const root = mount();
+    clickCheckout(root);
+    const panel = await reviewOf(root);
+    expect(Array.from(panel.querySelectorAll('dt')).map((el) => el.textContent)).toEqual(['1 × Enamel mug', 'Subtotal']);
+  });
+
+  it('lays the step out: a card, lines in two columns, the total ruled off (jsdom cascade)', async () => {
+    document.head.innerHTML = `<style>${CART_CSS}</style>`;
+    try {
+      const root = mount();
+      clickCheckout(root);
+      const panel = await reviewOf(root);
+      expect(getComputedStyle(panel).getPropertyValue('border-top-style')).toBe('solid');
+      expect(getComputedStyle(panel.querySelector('[data-sw-part="review-lines"]')!).display).toBe('grid');
+      const total = panel.querySelector('[data-sw-part="review-total"]')!;
+      expect(getComputedStyle(total).display).toBe('flex');
+      expect(getComputedStyle(total).justifyContent).toBe('space-between');
+      // Back is a quiet text button, not the browser's grey system button.
+      const back = getComputedStyle(panel.querySelector('[data-sw-part="review-cancel"]')!);
+      expect(back.getPropertyValue('border-top-style')).toBe('none');
+      expect(back.display).toBe('block');
+    } finally {
+      document.head.innerHTML = '';
+    }
   });
 
   it('does not redirect until the buyer confirms', async () => {

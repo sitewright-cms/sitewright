@@ -184,6 +184,46 @@ describe('★★ checkout sends the market and the ship-to country — and asks 
   });
 });
 
+describe('the review step in a market', () => {
+  const totalOf = (root: HTMLElement) =>
+    vi.waitFor(() => {
+      const t = root.querySelector('[data-sw-part="review-total"]');
+      expect(t).toBeTruthy();
+      return t!.lastElementChild!.textContent!;
+    });
+
+  it('shows the server’s amounts in the market’s currency, for the page’s language', async () => {
+    setLanguages('de', ['de-CH']);
+    const root = boot();
+    buttons()[0]!.click();
+    (root.querySelector('[data-sw-part="channel"]') as HTMLElement).click();
+    const total = await totalOf(root);
+    expect(total).toBe(new Intl.NumberFormat('de', { style: 'currency', currency: 'CHF' }).format(30.5));
+    expect(total).toContain('30,50');
+  });
+
+  it('keeps a zero-decimal currency’s digits: 1500 yen stays 1,500, never 1,500.00', async () => {
+    setLanguages('ja', ['ja-JP']);
+    vi.stubGlobal('fetch', async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ token: 't', redirectUrl: 'https://pay.example.test/s/1', currency: 'JPY', amounts: { totalMinor: 1500 }, display: { total: '1500' }, lines: [] }),
+    }));
+    document.body.innerHTML =
+      '<div data-sw-cart data-cart-key="jp"></div><button data-sw-cart-add data-sku="mug" data-name="Mug" data-price="1500" data-prices=\'{"jp":"1500"}\'>Add</button>';
+    const root = document.querySelector('[data-sw-cart]') as HTMLElement;
+    root.setAttribute('data-channels', JSON.stringify([{ kind: 'checkout', key: 'card', gatewayId: 'stripe' }]));
+    root.setAttribute('data-markets', JSON.stringify([{ id: 'jp', name: 'Japan', currency: 'JPY', locale: 'ja', ship: ['JP'] }]));
+    (0, eval)(CART_JS);
+    document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    buttons()[0]!.click();
+    (root.querySelector('[data-sw-part="channel"]') as HTMLElement).click();
+    const total = await totalOf(root);
+    expect(total).toBe(new Intl.NumberFormat('ja', { style: 'currency', currency: 'JPY' }).format(1500));
+    expect(total).not.toContain('.00');
+  });
+});
+
 describe('a shop without markets is exactly as before', () => {
   it('no ship-to question, no market in the request, one cart key', async () => {
     document.body.innerHTML =

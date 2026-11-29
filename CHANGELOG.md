@@ -9,6 +9,16 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Fixed
+
+- **A shop's card checkout shows its order summary properly.** After a buyer chose to pay by card, the step that
+  confirms the order showed the server's figures as bare text: lines and amounts ran together ("Total24.00"),
+  without the shop's currency symbol, above a plain grey Back button. It now shows as a card under the checkout
+  button: each line and its amount in two columns, the total ruled off, amounts with the shop's currency symbol on
+  the side the shop chose (or, in a market, that market's currency), then Pay now and a quiet Back. The progress
+  line under the checkout button ("Checking availability…") no longer leaves a gap when it is empty. A published
+  site picks this up on its next publish.
+
 ## [0.87.0] — 2026-11-29
 
 ### Changed

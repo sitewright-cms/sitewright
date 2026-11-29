@@ -1,7 +1,8 @@
 {{!--
   The header of every inner page: a link back to the parent, the title (or page.data.headline), and the page's
   description as the lead. Optional page.data.eyebrow above the title. It sits on the same Neuro Noise shader as the
-  home hero (dark in both themes, so its text is white), a little calmer.
+  home hero (dark in both themes, so its text is white), a little calmer. Under the lead sits the site search, so
+  every page under Features, Showcase and Docs has it; its results open in the hero, white on the dark shader.
     {{> page-hero parent=page.parent}}
   The parent is PASSED IN: the renderer builds page.parent only when the page's own source names it, and it does
   not look inside snippets.
@@ -15,5 +16,13 @@
     {{#if page.data.eyebrow}}<p class="ws-index mt-6 text-white/65">{{page.data.eyebrow}}</p>{{/if}}
     <h1 class="ws-display mt-4 max-w-4xl text-4xl font-bold sm:text-6xl" data-sw-animation="fade-up">{{#if page.data.headline}}{{page.data.headline}}{{else}}{{page.title}}{{/if}}</h1>
     {{#if page.description}}<p class="mt-5 max-w-3xl text-lg leading-relaxed text-white/75 sm:text-xl" data-sw-animation="fade-up" data-sw-delay="80">{{page.description}}</p>{{/if}}
+    <div class="ws-hero-search mt-8 max-w-2xl" data-sw-component="search" data-sw-limit="5" data-sw-animation="fade-up" data-sw-delay="160">
+      <label class="relative block">
+        <span class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/60">{{sw-icon "magnifying-glass:bold" "h-5 w-5"}}</span>
+        <input data-sw-part="input" type="search" autocomplete="off" class="w-full rounded-2xl border border-white/15 [color-scheme:dark] bg-white/10 py-3 pl-12 pr-4 text-base text-white placeholder:text-white/55 transition-colors focus:border-white/45 focus:bg-white/15 focus:outline-none" placeholder="Search features, showcase and docs" aria-label="Search the SiteWright website">
+      </label>
+      <div data-sw-part="results" class="mt-3"></div>
+      <p data-sw-part="empty" hidden class="mt-3 text-sm text-white/65">Nothing matched. Try fewer or different words.</p>
+    </div>
   </div>
 </section>

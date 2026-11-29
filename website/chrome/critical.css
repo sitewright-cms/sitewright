@@ -26,6 +26,15 @@
 /* Page headers sit on the dark shader in both themes: the link back to the parent takes the light brand indigo. */
 .ws-hero-link{color:#C4B8FF}
 
+/* The search in every page header: results open as compact glass cards on the shader, a title and the matching
+   passage (two lines at most). The page's description is left out: it repeats what the title says. */
+.ws-hero-search [data-sw-part="results"]{gap:.375rem}
+.ws-hero-search .sw-search-hit{padding:.625rem .875rem;border-radius:.875rem;border:1px solid rgb(255 255 255/.08);background:rgb(255 255 255/.06);transition:background-color .15s ease,border-color .15s ease}
+.ws-hero-search .sw-search-hit:hover,.ws-hero-search .sw-search-hit:focus-visible{background:rgb(255 255 255/.13);border-color:rgb(255 255 255/.2)}
+.ws-hero-search .sw-search-hit-desc{display:none}
+.ws-hero-search .sw-search-hit-snippet{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;opacity:.72}
+.ws-hero-search .sw-search-hit-snippet mark{background:rgb(20 184 166/.35);color:#fff}
+
 /* Sticky header: a hairline shadow once the page scrolls (the platform toggles html.sw-scrolled). */
 @media (prefers-reduced-motion:no-preference){#main-nav .ws-bar{transition:box-shadow .3s ease}}
 html.sw-scrolled #main-nav .ws-bar{box-shadow:0 1px 12px rgba(15,23,42,.08)}

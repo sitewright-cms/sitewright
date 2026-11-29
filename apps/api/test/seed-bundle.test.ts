@@ -35,10 +35,9 @@ afterEach(async () => {
 });
 
 describe('committed showcase bundles', () => {
-  it('ships the example bundle', async () => {
+  it('ships the SiteWright website as the ONLY bundle', async () => {
     const dirs = await listSeedBundles();
-    const names = dirs.map((d) => d.split('/').at(-1));
-    expect(names).toContain('example');
+    expect(dirs.map((d) => d.split('/').at(-1))).toEqual(['sitewright']);
   });
 
   it('every bundle parses against the CURRENT export schemas and imports cleanly (ids preserved)', async () => {
@@ -57,9 +56,9 @@ describe('committed showcase bundles', () => {
     }
   });
 
-  it('the example bundle showcases the full content model (multilingual, datasets, forms, media)', async () => {
-    const { bundle } = await loadSeedBundle(join(EXAMPLE_PROJECTS_DIR, 'example'));
-    expect(bundle.project.settings.locales.length).toBeGreaterThanOrEqual(3);
+  it('the website bundle shows the content model (datasets, entries, a form, snippets, media)', async () => {
+    const { bundle } = await loadSeedBundle(join(EXAMPLE_PROJECTS_DIR, 'sitewright'));
+    expect(bundle.snippets.length).toBeGreaterThan(0);
     expect(bundle.datasets.length).toBeGreaterThan(0);
     expect(bundle.entries.length).toBeGreaterThan(0);
     expect(bundle.forms.length).toBeGreaterThan(0);

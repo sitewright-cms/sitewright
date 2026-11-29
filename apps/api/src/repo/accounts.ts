@@ -586,7 +586,7 @@ export async function setPlatformRole(db: Database, targetUserId: string, role: 
 
 /**
  * Grants `userId` a membership on `projectId` (idempotent — updates the role if a row already
- * exists). Used when a user creates a project (→ `owner`) and when seeding the Example Project. The
+ * exists). Used when a user creates a project (→ `owner`) and when seeding the example project. The
  * route gates WHO may add members; this is the raw write.
  */
 export async function addProjectMember(

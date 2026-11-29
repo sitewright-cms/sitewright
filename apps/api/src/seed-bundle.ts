@@ -19,8 +19,8 @@ import { rewriteMediaSlug } from './import/rewrite-slug.js';
  */
 export const EXAMPLE_PROJECTS_DIR = fileURLToPath(new URL('../example_projects', import.meta.url));
 
-/** The bundle directories under `root`, sorted by name (deterministic seed order — "example" first
- *  alphabetically is a happy accident; name a bundle dir to order it). Missing root → empty. */
+/** The bundle directories under `root`, sorted by name (deterministic seed order; name a bundle dir to
+ *  order it). Missing root → empty. */
 export async function listSeedBundles(root: string = EXAMPLE_PROJECTS_DIR): Promise<string[]> {
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
   return entries
@@ -80,7 +80,7 @@ export async function importSeedBundle(opts: ImportSeedBundleOptions): Promise<I
   const project = await projects.create({ name: bundle.project.name, slug }, userId);
   const ctx = { userId, projectId: project.id, role: 'owner' as const };
   // The bundle's media URLs are keyed under manifest.mediaSlug — identical to the project slug for a
-  // bundle exported from the canonical "example" project, but rewrite anyway so a bundle exported
+  // bundle exported from the canonical project, but rewrite anyway so a bundle exported
   // from a differently-named working copy still imports cleanly.
   const rewritten = manifest.mediaSlug === slug ? bundle : rewriteMediaSlug(bundle, manifest.mediaSlug, slug);
   await contentRepo.importBundle(ctx, project, rewritten);

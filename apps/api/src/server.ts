@@ -363,8 +363,8 @@ const app = await createApp({
     (existsSync(dir) ? dir : undefined))(process.env.EDITOR_DIST ?? DEFAULT_EDITOR_DIST),
 });
 
-// First-boot bootstrap: seed the super-admin + showcase "Example Project" when the instance is
-// empty. Registration is invite-only, so this is the only path to the first admin. The identity
+// First-boot bootstrap: seed the super-admin + the example project (the SiteWright website) when the
+// instance is empty. Registration is invite-only, so this is the only path to the first admin. The identity
 // defaults to the well-known admin@sitewright.example / 123456 (SW_ADMIN_EMAIL/SW_ADMIN_PASSWORD
 // override; the seed warns when the default password is in use). The seed is a convenience, NOT a
 // correctness invariant — a transient failure (DB blip, etc.) must not crash the container into a

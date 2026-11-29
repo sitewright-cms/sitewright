@@ -9,6 +9,17 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Changed
+
+- **New installations come with the SiteWright website as their example project.** The first start used to import
+  "Example Project", the Northwind Web Studio demo. It now imports "SiteWright", the platform's own site: its pitch,
+  16 feature pages, 16 live component showcases and 34 pages of documentation, with screenshots and screen videos
+  of the editor. It stays a project like any other, to open, study, publish to Local Hosting or delete. Its
+  Production URL is the official site, so a published copy names sitewright-cms.github.io as its canonical address;
+  change it in Website Settings to publish the project as a site of your own. It is the only example project, and
+  the image grows by about 29 MB, mostly the videos. Existing installations are unaffected, as the seed only runs
+  on an empty instance.
+
 ## [0.88.0] — 2026-11-29
 
 ### Added

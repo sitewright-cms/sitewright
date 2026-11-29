@@ -8,6 +8,9 @@
 //       Export a LIVE project (the normal maintenance loop: edit the showcase in the editor or via
 //       an MCP agent on any instance, then re-export). The token needs content:read on the project.
 //       The bundle lands under example_projects/<project slug>/.
+//   node scripts/export-example.mjs --from-zip <export.zip>
+//       Unpack a zip downloaded from the editor (settings menu → "Export project (.zip)") — the same export route,
+//       signed in as yourself, so no access token has to be minted for a refresh.
 //   node scripts/export-example.mjs --from-seed
 //       Bootstrap a throwaway in-process instance (temp DB + temp media root) and re-export EVERY
 //       project its seed produces — i.e. round-trip the committed bundles through import→export
@@ -40,8 +43,8 @@ function confinedDest(outDir, assetId, rel) {
 }
 
 const mode = process.argv[2];
-if (mode !== '--from-instance' && mode !== '--from-seed') {
-  console.error('usage: export-example.mjs --from-instance <baseUrl> <apiToken> <projectId> | --from-seed');
+if (mode !== '--from-instance' && mode !== '--from-zip' && mode !== '--from-seed') {
+  console.error('usage: export-example.mjs --from-instance <baseUrl> <apiToken> <projectId> | --from-zip <export.zip> | --from-seed');
   process.exit(2);
 }
 
@@ -50,19 +53,43 @@ async function writeBundleDir({ manifest, bundle, mediaFiles }) {
   const slug = bundle.project.slug;
   if (!SLUG_RE.test(slug)) throw new Error(`refusing to write bundle for unsafe project slug "${slug}"`);
   const out = join(OUT_ROOT, slug);
+  // Every media path is checked BEFORE the committed bundle is removed: a bad entry must leave it intact.
+  const targets = mediaFiles.map((file) => ({ ...file, dest: confinedDest(out, file.assetId, file.rel) }));
   await rm(out, { recursive: true, force: true });
   await mkdir(join(out, 'media'), { recursive: true });
   // Pretty-printed so PR diffs to a showcase stay reviewable (import parses either form).
   await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   await writeFile(join(out, 'bundle.json'), JSON.stringify(bundle, null, 2) + '\n');
   let files = 0;
-  for (const { assetId, rel, read } of mediaFiles) {
-    const dest = confinedDest(out, assetId, rel);
+  for (const { read, dest } of targets) {
     await mkdir(dirname(dest), { recursive: true });
     await read(dest);
     files++;
   }
   console.log(`wrote ${out}: ${Object.entries(manifest.counts).map(([k, v]) => `${k}=${v}`).join(' ')}, ${files} media files`);
+}
+
+/** An export zip (from the export route) as the manifest, bundle and media files {@link writeBundleDir} writes. */
+async function unpackExportZip(buf) {
+  const { default: JSZip } = await import(join(API, 'node_modules/jszip/lib/index.js'));
+  const zip = await JSZip.loadAsync(buf);
+  // Schema-validate the remote documents (same schemas the first-boot loader applies) — a tampered
+  // export must fail here, before anything touches the filesystem.
+  const { ExportManifestSchema, ProjectExportBundleSchema } = await import(join(ROOT, 'packages/schema/dist/index.js'));
+  const document = (name) => {
+    const entry = zip.file(name);
+    if (!entry) throw new Error(`not a SiteWright project export: the zip has no ${name}`);
+    return entry.async('string');
+  };
+  const manifest = ExportManifestSchema.parse(JSON.parse(await document('manifest.json')));
+  const bundle = ProjectExportBundleSchema.parse(JSON.parse(await document('bundle.json')));
+  const mediaFiles = [];
+  zip.forEach((path, entry) => {
+    const m = /^media\/([^/]+)\/(.+)$/.exec(path);
+    if (!m || entry.dir) return;
+    mediaFiles.push({ assetId: m[1], rel: m[2], read: async (dest) => writeFile(dest, await entry.async('nodebuffer')) });
+  });
+  return { manifest, bundle, mediaFiles };
 }
 
 if (mode === '--from-instance') {
@@ -82,21 +109,14 @@ if (mode === '--from-instance') {
     console.error(`export failed: HTTP ${res.status} ${await res.text().catch(() => '')}`);
     process.exit(1);
   }
-  const buf = Buffer.from(await res.arrayBuffer());
-  const { default: JSZip } = await import(join(API, 'node_modules/jszip/lib/index.js'));
-  const zip = await JSZip.loadAsync(buf);
-  // Schema-validate the remote documents (same schemas the first-boot loader applies) — a tampered
-  // export must fail here, before anything touches the filesystem.
-  const { ExportManifestSchema, ProjectExportBundleSchema } = await import(join(ROOT, 'packages/schema/dist/index.js'));
-  const manifest = ExportManifestSchema.parse(JSON.parse(await zip.file('manifest.json').async('string')));
-  const bundle = ProjectExportBundleSchema.parse(JSON.parse(await zip.file('bundle.json').async('string')));
-  const mediaFiles = [];
-  zip.forEach((path, entry) => {
-    const m = /^media\/([^/]+)\/(.+)$/.exec(path);
-    if (!m || entry.dir) return;
-    mediaFiles.push({ assetId: m[1], rel: m[2], read: async (dest) => writeFile(dest, await entry.async('nodebuffer')) });
-  });
-  await writeBundleDir({ manifest, bundle, mediaFiles });
+  await writeBundleDir(await unpackExportZip(Buffer.from(await res.arrayBuffer())));
+} else if (mode === '--from-zip') {
+  const [zipPath] = process.argv.slice(3);
+  if (!zipPath) {
+    console.error('usage: export-example.mjs --from-zip <export.zip>');
+    process.exit(2);
+  }
+  await writeBundleDir(await unpackExportZip(await readFile(zipPath)));
 } else {
   // --from-seed: throwaway in-process instance via seedInstance — which itself imports the
   // currently-committed bundles — re-exported with the same helpers the export route composes

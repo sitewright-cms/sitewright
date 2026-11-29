@@ -13,19 +13,19 @@ import { users, projects, content } from '../src/db/schema.js';
 describe('seedInstance — first-boot bootstrap', { timeout: 30_000 }, () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('seeds the admin + the Example Project from its committed bundle, is idempotent, and the admin can log in', async () => {
+  it('seeds the admin + the SiteWright website from its committed bundle, is idempotent, and the admin can log in', async () => {
     const db = await makeTestDb();
     const log: string[] = [];
     await seedInstance({ db, adminEmail: 'admin@sitewright.example', adminPassword: 'Pw-secret-1', log: (m) => log.push(m) });
 
     // The super-admin and the committed showcase bundle exist.
     expect((await db.select().from(users)).map((u) => u.email)).toEqual(['admin@sitewright.example']);
-    expect((await db.select().from(projects)).map((p) => p.name)).toEqual(['Example Project']);
-    expect(log.join('\n')).toMatch(/imported "Example Project" from its bundled export/);
+    expect((await db.select().from(projects)).map((p) => p.name)).toEqual(['SiteWright']);
+    expect(log.join('\n')).toMatch(/imported "SiteWright" from its bundled export/);
 
-    // The bundle import actually produced content: the example project holds its pages and got the
+    // The bundle import actually produced content: the website project holds its pages and got the
     // seeded Local Hosting deploy target (the export deliberately omits deploy targets).
-    const example = (await db.select().from(projects)).find((p) => p.slug === 'example')!;
+    const example = (await db.select().from(projects)).find((p) => p.slug === 'sitewright')!;
     const pages = await db
       .select({ id: content.entityId })
       .from(content)

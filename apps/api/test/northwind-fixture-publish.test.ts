@@ -2,26 +2,28 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { makeHarness, type Harness, type TestClient } from './harness.js';
-import { EXAMPLE_PROJECTS_DIR, loadSeedBundle } from '../src/seed-bundle.js';
+import { loadSeedBundle } from '../src/seed-bundle.js';
 import { MediaStorage } from '../src/media/storage.js';
 
-// The demo content now ships as the committed export bundle the first-boot seed imports — this
-// suite pushes that exact bundle through the real import + publish pipeline (the render smoke for
-// the bundle). Image URLs are baked into the export; the bundle's media binaries are restored into
-// the harness media root so the published site is complete.
-const BUNDLE_DIR = join(EXAMPLE_PROJECTS_DIR, 'example');
+// The Northwind Web Studio project, the built-in example until the SiteWright website replaced it, kept as
+// a TEST FIXTURE (an unpacked export, not shipped in the image): the one trilingual project with localized
+// datasets, forms, slugs, a blog and a shop. This suite pushes it through the real import + publish
+// pipeline. Image URLs are baked into the export; the bundle's media binaries are restored into the
+// harness media root so the published site is complete.
+const BUNDLE_DIR = fileURLToPath(new URL('./fixtures/northwind-bundle', import.meta.url));
 const { bundle } = await loadSeedBundle(BUNDLE_DIR);
 
 /**
- * End-to-end guard for the SEEDED flagship showcase: pushes the real demo content through the
- * actual publish pipeline ONCE (a single import + publish — the seed is large now) and asserts
+ * End-to-end guard for the multilingual publish pipeline: pushes the Northwind fixture through the
+ * actual publish pipeline ONCE (a single import + publish — the fixture is large) and asserts
  * the exported site carries the multilingual story it exists to demonstrate — inherit-mode
  * German pages (shared code, translated data), localized slugs/datasets/forms/chrome, hreflang,
  * the flag switcher — plus the feature showcases (carousel/tabs/lightbox/modal/
  * data-sw-animation/form embed) and the sitemap/noindex behavior of the legal pages.
  */
-describe('seeded demo — flagship multilingual showcase publishes correctly', () => {
+describe('the Northwind fixture — a multilingual project publishes correctly', () => {
   let harness: Harness;
   let client: TestClient;
   let projectId: string;

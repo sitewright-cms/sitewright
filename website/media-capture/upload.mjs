@@ -22,7 +22,7 @@ const ALIAS = { doc_inline_editing: 'doc_client_editing' };
 
 async function send(path, method, file) {
   const form = new FormData();
-  const type = file.endsWith('.png') ? 'image/png' : file.endsWith('.jpg') ? 'image/jpeg' : 'video/webm';
+  const type = file.endsWith('.png') ? 'image/png' : file.endsWith('.jpg') ? 'image/jpeg' : file.endsWith('.mp4') ? 'video/mp4' : 'video/webm';
   form.append('file', new Blob([readFileSync(file)], { type }), basename(file));
   const res = await fetch(`${BASE}${path}`, { method, headers: { cookie, origin: BASE }, body: form });
   const text = await res.text();
@@ -54,8 +54,10 @@ for (const file of files) {
     if (only.size && !only.has(entry.id)) continue;
     const src = ALIAS[entry.id] ?? entry.id;
     const v = entry.values;
-    if (v.kind === 'video' && existsSync(join(OUT, `${src}.webm`))) {
-      v.video = await put(join(OUT, `${src}.webm`));
+    // A video is the OpenScreen MP4 (lib.mjs); the older WebM captures are a fallback.
+    const video = [`${src}.mp4`, `${src}.webm`].map((f) => join(OUT, f)).find((f) => existsSync(f));
+    if (v.kind === 'video' && video) {
+      v.video = await put(video);
       if (existsSync(join(OUT, `${src}-poster.jpg`))) v.poster = await put(join(OUT, `${src}-poster.jpg`));
       filled++;
     } else if (v.kind === 'image' && existsSync(join(OUT, `${src}.png`))) {

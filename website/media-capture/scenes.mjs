@@ -4,17 +4,19 @@
 //
 // Every scene starts from a fresh, signed-in browser context and saves nothing it changes in the editor, so the
 // scenes are independent and can be re-run in any order. Editor scenes run at 1600×1000 CSS px (the main tab bar
-// wraps at 1440); screenshots at 1.5× (2400×1500), videos at 1600×1000.
-import { launch, signedIn, withCursor, glide, tap, typeSlowly, shot, record, api, ok, BASE, SITES_DOMAIN } from './lib.mjs';
+// wraps at 1440), at 1.5× (2400×1500), so a zoomed-in video stays sharp.
+import { launch, signedIn, glide, tap, typeSlowly, shot, record, zoomOn, fastForward, api, ok, BASE, SITES_DOMAIN } from './lib.mjs';
 import { ADMIN } from './admin.mjs';
 
 const EDITOR = { width: 1600, height: 1000 };
+// Videos: the editor in its own no-GPU look (no backdrop blur, lib/render-mode.ts), which keeps headless Chrome painting
+// at full speed. Stills keep the frosted glass a normal machine shows.
+const VIDEO = { render: 'software' };
 const browser = await launch();
 
 /** A signed-in editor page, the Example Project open. */
 async function editor(opts = {}) {
-  const context = await signedIn(browser, ADMIN.email, ADMIN.password, { ...EDITOR, scale: opts.scale ?? 1.5, reducedMotion: opts.reducedMotion ?? 'reduce' });
-  await withCursor(context);
+  const context = await signedIn(browser, ADMIN.email, ADMIN.password, { ...EDITOR, scale: opts.scale ?? 1.5, reducedMotion: opts.reducedMotion ?? 'reduce', render: opts.render });
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log(`  ! page error: ${e.message}`));
   await page.goto('/');
@@ -47,26 +49,53 @@ async function selectInCode(page, text) {
   if (found < 0) throw new Error(`"${text}" is not in the page source`);
 }
 
+/**
+ * Where `text` (its first match) sits in the CodeMirror view, in CSS px: from its start, `width` px wide (what is about
+ * to be typed runs on to the right), `lines` lines tall.
+ */
+async function codeBox(page, text, { lines = 1, width = 560 } = {}) {
+  const box = await page.evaluate(([needle, n, w]) => {
+    const el = document.querySelector('.cm-content');
+    const view = el?.cmView?.view ?? el?.cmTile?.view;
+    const at = view.state.doc.toString().indexOf(needle);
+    if (at < 0) return null;
+    const a = view.coordsAtPos(at);
+    const line = view.state.doc.lineAt(at);
+    const last = view.state.doc.line(Math.min(view.state.doc.lines, line.number + n - 1));
+    const b = view.coordsAtPos(last.from) ?? a;
+    return a && { x: a.left - 40, y: a.top, width: w, height: Math.max(b.bottom, a.bottom) - a.top };
+  }, [text, lines, width]);
+  if (!box) throw new Error(`"${text}" is not in the page source`);
+  return box;
+}
+
 const scenes = {
   // The hero: change the headline in the code, see the page change.
   async hero_product() {
-    const page = await editor({ scale: 1 });
+    const page = await editor(VIDEO);
     await openCode(page);
     await glide(page, { x: 1000, y: 700 }, 10);
-    const stop = await record(page, 'hero_product', EDITOR);
+    const stop = await record(page, 'hero_product');
     await page.waitForTimeout(1500);
     await glide(page, page.locator('.cm-scroller'), 800);
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(400);
     await selectInCode(page, 'win you more business.');
+    // In on the headline's line while it is retyped…
+    const typing = await zoomOn(await codeBox(page, 'win you more business.'), 3);
     await page.waitForTimeout(900);
     await typeSlowly(page, 'ship in days, not months.', 70);
     await page.waitForTimeout(700);
-    // Back into the preview: the strip folds away and the new headline is in view. (By way of the device rail: the
+    typing();
+    // …then back into the preview: the strip folds away and the new headline is in view. (By way of the device rail: the
     // strip folds when the pointer is over the preview's wrapper, and moving straight into the iframe never is.)
     await glide(page, { x: 1494, y: 700 }, 700);
     await page.waitForTimeout(150);
     await glide(page, { x: 1180, y: 880 }, 700);
-    await page.waitForTimeout(3200);
+    await page.waitForTimeout(700);
+    const shown = await zoomOn(page.frameLocator('iframe[title="Preview"]').locator('h1').first(), 1);
+    await page.waitForTimeout(2600);
+    shown();
+    await page.waitForTimeout(900);
     await stop({ hold: 300 });
     await page.context().close();
   },
@@ -120,7 +149,8 @@ Object.assign(scenes, {
     await page.mouse.wheel(0, box.y - 196);
     await page.waitForTimeout(700);
     await park(page);
-    await shot(page, 'doc_chrome_skeleton');
+    // The Document section alone: the skeleton map and the chrome settings beside it.
+    await shot(page, 'doc_chrome_skeleton', { around: [head, page.getByText('scripts', { exact: true }).first(), page.getByText('Default theme', { exact: false }).first()], pad: 28 });
     await page.context().close();
   },
 
@@ -243,7 +273,8 @@ Object.assign(scenes, {
     await page.getByRole('button', { name: /schema/ }).first().click();
     await page.waitForTimeout(900);
     await park(page);
-    await shot(page, 'doc_dataset_schema');
+    // The datasets list, the schema and the entries under it; not the dimmed page behind.
+    await shot(page, 'doc_dataset_schema', { around: [page.getByRole('button', { name: /New Dataset/ }).first(), page.getByRole('button', { name: 'Save schema' }), page.getByText('Studio Tee').first()], pad: 24 });
     await page.context().close();
   },
 
@@ -255,7 +286,8 @@ Object.assign(scenes, {
     await page.getByText('Builders & Studios', { exact: false }).first().waitFor();
     await page.waitForTimeout(900);
     await park(page);
-    await shot(page, 'feat_editor_library');
+    // The rail, and as much of the editor beside it as the slot's shape takes.
+    await shot(page, 'feat_editor_library', { around: [page.getByText('Template reference').first(), page.getByText('Builders & Studios', { exact: false }).first()], pad: 24 });
     await page.context().close();
   },
 
@@ -280,7 +312,7 @@ Object.assign(scenes, {
     await page.locator('figure button:visible').nth(1).click({ timeout: 8000 }).catch(async () => { await page.locator('figure button:visible').nth(1).click({ force: true }); });
     await page.waitForTimeout(1200);
     await park(page);
-    await shot(page, 'feat_media_library');
+    await shot(page, 'feat_media_library', { around: [page.getByRole('dialog').last()], pad: 24 });
     await page.context().close();
   },
 
@@ -293,7 +325,7 @@ Object.assign(scenes, {
     await dialog.waitFor();
     await page.waitForTimeout(900);
     await park(page);
-    await shot(page, 'doc_languages');
+    await shot(page, 'doc_languages', { around: [dialog], pad: 32 });
     await page.context().close();
   },
 
@@ -306,7 +338,7 @@ Object.assign(scenes, {
     await dialog.waitFor();
     await page.waitForTimeout(1200);
     await park(page);
-    await shot(page, 'feat_languages_coverage');
+    await shot(page, 'feat_languages_coverage', { around: [dialog], pad: 16 });
     await page.context().close();
   },
 
@@ -436,19 +468,21 @@ Object.assign(scenes, {
 
   // The code view: retype the eyebrow and tint the headline with a Tailwind class; the page follows.
   async feat_editor_code() {
-    const page = await editor({ scale: 1 });
+    const page = await editor(VIDEO);
     await openCode(page);
     await glide(page, { x: 1100, y: 760 }, 10);
-    const stop = await record(page, 'feat_editor_code', EDITOR);
+    const stop = await record(page, 'feat_editor_code');
     await page.waitForTimeout(1200);
     await glide(page, page.locator('.cm-scroller'), 700);
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(400);
     await selectInCode(page, 'Boutique web studio · San Francisco');
-    await page.waitForTimeout(600);
+    // In on each edit (the two are close, so OpenScreen pans from one to the other)…
+    let zoom = await zoomOn(await codeBox(page, 'Boutique web studio · San Francisco'), 4);
+    await page.waitForTimeout(900);
     await typeSlowly(page, 'Now booking autumn projects', 55);
     await page.waitForTimeout(500);
+    zoom();
     await selectInCode(page, 'tracking-tight sm:text-6xl');
-    await page.keyboard.press('End');
     await page.evaluate(() => {
       const el = document.querySelector('.cm-content');
       const view = el?.cmView?.view ?? el?.cmTile?.view;
@@ -456,23 +490,30 @@ Object.assign(scenes, {
       const at = doc.indexOf('tracking-tight sm:text-6xl') + 'tracking-tight'.length;
       view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
     });
-    await page.waitForTimeout(400);
+    zoom = await zoomOn(await codeBox(page, 'tracking-tight sm:text-6xl'), 4);
+    await page.waitForTimeout(700);
     await typeSlowly(page, ' text-amber-200', 70);
     await page.waitForTimeout(600);
+    zoom();
+    // …then out, into the preview, and in on the hero it changed.
     await glide(page, { x: 1494, y: 700 }, 700);
     await page.waitForTimeout(150);
     await glide(page, { x: 1180, y: 880 }, 700);
-    await page.waitForTimeout(3000);
+    await page.waitForTimeout(700);
+    zoom = await zoomOn(page.frameLocator('iframe[title="Preview"]').locator('h1').first(), 2);
+    await page.waitForTimeout(2600);
+    zoom();
+    await page.waitForTimeout(800);
     await stop({ hold: 300 });
     await page.context().close();
   },
 
   // A developer's loop: one {{#each}} over the team dataset, and the page shows a card per person.
   async way_developer() {
-    const page = await editor({ scale: 1 });
+    const page = await editor(VIDEO);
     await openCode(page, /^FAQ/);
     await glide(page, { x: 1100, y: 760 }, 10);
-    const stop = await record(page, 'way_developer', EDITOR);
+    const stop = await record(page, 'way_developer');
     await page.waitForTimeout(1000);
     await glide(page, page.locator('.cm-scroller'), 700);
     await page.evaluate(() => {
@@ -481,7 +522,10 @@ Object.assign(scenes, {
       view.dispatch({ selection: { anchor: 0 }, scrollIntoView: true });
       view.focus();
     });
-    await page.waitForTimeout(400);
+    // In on the top of the strip, where the loop is written: nine lines, from the gutter.
+    const strip = await page.locator('.cm-scroller').boundingBox();
+    const zoom = await zoomOn({ x: strip.x, y: strip.y, width: 760, height: Math.min(strip.height, 260) }, 3);
+    await page.waitForTimeout(800);
     const chunks = [
       '<section class="mx-auto grid max-w-6xl gap-6 px-6 pt-16 sm:grid-cols-4">\n',
       '  {{#each dataset.team}}\n',
@@ -495,20 +539,26 @@ Object.assign(scenes, {
     ];
     for (const c of chunks) {
       await page.keyboard.insertText(c);
-      await page.waitForTimeout(380);
+      await page.waitForTimeout(420);
     }
     await page.waitForTimeout(700);
+    zoom();
     await glide(page, { x: 1494, y: 700 }, 700);
     await page.waitForTimeout(150);
     await glide(page, { x: 1150, y: 860 }, 700);
-    await page.waitForTimeout(3200);
+    await page.waitForTimeout(700);
+    // The cards the loop made, one per person.
+    const cards = await zoomOn(page.frameLocator('iframe[title="Preview"]').locator('section').first(), 1);
+    await page.waitForTimeout(2600);
+    cards();
+    await page.waitForTimeout(600);
     await stop({ hold: 300 });
     await page.context().close();
   },
 
   // A client edits in place: hover the heading, click, retype it, save.
   async way_client() {
-    const page = await editor({ scale: 1 });
+    const page = await editor(VIDEO);
     await page.getByRole('button', { name: /^About/ }).first().click();
     await page.getByRole('button', { name: 'Content Editor', exact: true }).click();
     const preview = page.frameLocator('iframe[title="Preview"]');
@@ -516,15 +566,17 @@ Object.assign(scenes, {
     await heading.waitFor();
     await page.waitForTimeout(2000);
     await glide(page, { x: 1200, y: 800 }, 10);
-    const stop = await record(page, 'way_client', EDITOR);
+    const stop = await record(page, 'way_client');
     await page.waitForTimeout(1000);
     await glide(page, heading, 900);
     await page.waitForTimeout(800);
     await tap(page, heading, { ms: 200 });
+    const typing = await zoomOn(heading, 2);
     await page.keyboard.press('ControlOrMeta+a');
     await page.waitForTimeout(300);
     await typeSlowly(page, 'Five people. Every one senior.', 65);
     await page.waitForTimeout(700);
+    typing();
     await tap(page, page.getByRole('button', { name: 'Save', exact: true }), { ms: 800 });
     await page.waitForTimeout(2200);
     await stop({ hold: 300 });
@@ -534,7 +586,7 @@ Object.assign(scenes, {
   // A client in the content view: the heading's outline and name badge, retype it; then swap the photo from the media
   // library. (Serves doc_client_editing and doc_inline_editing.)
   async doc_client_editing() {
-    const page = await editor({ scale: 1 });
+    const page = await editor(VIDEO);
     await page.waitForTimeout(1200);
     await page.getByRole('button', { name: 'Case study: Alpine Outfitters /case-study/' }).click();
     await page.getByRole('dialog', { name: /Case study/ }).waitFor();
@@ -545,15 +597,17 @@ Object.assign(scenes, {
     await heading.waitFor();
     await page.waitForTimeout(2500);
     await glide(page, { x: 1300, y: 900 }, 10);
-    const stop = await record(page, 'doc_client_editing', EDITOR);
+    const stop = await record(page, 'doc_client_editing');
     await page.waitForTimeout(900);
     await glide(page, heading, 900);
     await page.waitForTimeout(900);
     await tap(page, heading, { ms: 200 });
+    const typing = await zoomOn(heading, 2);
     await page.keyboard.press('ControlOrMeta+a');
     await page.waitForTimeout(250);
     await typeSlowly(page, 'Alpine Outfitters, live in six weeks', 55);
     await page.waitForTimeout(600);
+    typing();
     await tap(page, image, { ms: 800 });
     const picker = page.getByRole('dialog', { name: 'Replace image' });
     await picker.waitFor();
@@ -568,7 +622,7 @@ Object.assign(scenes, {
 
   // Templating: a card is a dataset entry. Click it, change the role, save, and the card shows it.
   async feat_templating_click() {
-    const page = await editor({ scale: 1 });
+    const page = await editor(VIDEO);
     await page.waitForTimeout(1200);
     await page.getByRole('button', { name: 'Case study: Alpine Outfitters /case-study/' }).click();
     await page.getByRole('dialog', { name: /Case study/ }).waitFor();
@@ -581,7 +635,7 @@ Object.assign(scenes, {
     await card.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(2000);
     await glide(page, { x: 1300, y: 900 }, 10);
-    const stop = await record(page, 'feat_templating_click', EDITOR);
+    const stop = await record(page, 'feat_templating_click');
     await page.waitForTimeout(900);
     await glide(page, card, 900);
     await page.waitForTimeout(700);
@@ -606,7 +660,7 @@ Object.assign(scenes, {
 
   // The SVG animation studio: an example plays, an element is picked to show its animation, and it plays again.
   async feat_components_studio() {
-    const page = await editor({ scale: 1, reducedMotion: 'no-preference' });
+    const page = await editor({ ...VIDEO, reducedMotion: 'no-preference' });
     await page.getByRole('button', { name: /System Library/i }).first().click();
     await page.getByRole('button', { name: /^SVG animation studio/ }).click();
     await page.getByRole('button', { name: 'View Orbit mark in the studio' }).click();
@@ -614,7 +668,7 @@ Object.assign(scenes, {
     await play.waitFor();
     await page.waitForTimeout(1500);
     await glide(page, { x: 1100, y: 760 }, 10);
-    const stop = await record(page, 'feat_components_studio', EDITOR);
+    const stop = await record(page, 'feat_components_studio');
     await page.waitForTimeout(700);
     await tap(page, play, { ms: 800 });
     await page.waitForTimeout(3800);
@@ -635,8 +689,7 @@ Object.assign(scenes, {
     const { projects } = await ok(a.get('/projects'), 'projects');
     const pid = projects.find((p) => p.slug === 'example').id;
     await a.delete(`/projects/${pid}/locales/fr`);
-    const context = await signedIn(browser, ADMIN.email, ADMIN.password, { ...size, scale: 1, reducedMotion: 'reduce' });
-    await withCursor(context);
+    const context = await signedIn(browser, ADMIN.email, ADMIN.password, { ...size, scale: 1.5, reducedMotion: 'reduce', ...VIDEO });
     const page = await context.newPage();
     await page.goto('/');
     await page.getByRole('button', { name: /Example Project/ }).first().click();
@@ -646,7 +699,7 @@ Object.assign(scenes, {
     await tile.scrollIntoViewIfNeeded();
     await page.waitForTimeout(800);
     await glide(page, { x: 1300, y: 600 }, 10);
-    const stop = await record(page, 'feat_languages_add', size);
+    const stop = await record(page, 'feat_languages_add');
     await page.waitForTimeout(700);
     await tap(page, tile, { ms: 800 });
     const dialog = page.getByRole('dialog', { name: 'Languages' });

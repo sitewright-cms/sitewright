@@ -1,13 +1,15 @@
-// Shared helpers for the media capture: the browser, screenshots, and screen videos with a visible cursor.
+// Shared helpers for the media capture: the browser, screenshots, and polished screen videos.
 //
-// Videos are Chrome's screencast frames (JPEG, with timestamps), resampled to a constant 25 fps and encoded to VP9
-// WebM by the ffmpeg Playwright ships (it has libvpx-vp9 and an MJPEG decoder, which is all this needs). Headless
-// Chrome draws no pointer, so a cursor is painted into the page and moved by `glide()`, together with the real mouse.
+// Videos are Chrome's screencast frames (JPEG, with timestamps), resampled to a constant frame rate into a near-lossless
+// H.264 source, then finished by OpenScreen (openscreen.mjs): the cursor drawn from the pointer log, zooms on the clicks
+// and on the spans a scene marks, sped-up waits. The result is an MP4 (H.264), re-encoded for the web, with a poster.
+// Needs ffmpeg with libx264 on the PATH (Debian `ffmpeg`).
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { polish } from './openscreen.mjs';
 
 const require = createRequire('/workspace/sitewright/apps/editor/package.json');
 const { chromium, request } = require('@playwright/test');
@@ -18,7 +20,7 @@ export const SITES_DOMAIN = new URL(BASE).hostname;
 export const OUT = process.env.CAPTURE_OUT ?? join(here, 'out');
 export const W = 1440;
 export const H = 900;
-const FFMPEG = `${process.env.HOME}/.cache/ms-playwright/ffmpeg-1013/ffmpeg-linux`;
+const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
 const CHROME = `${process.env.HOME}/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome`;
 
 mkdirSync(OUT, { recursive: true });
@@ -42,6 +44,9 @@ export async function signedIn(browser, email, password, opts = {}) {
     colorScheme: opts.colorScheme ?? 'light',
     reducedMotion: opts.reducedMotion ?? 'no-preference',
   });
+  // Headless Chromium has no GPU, so the editor would drop its frosted glass by itself (lib/render-mode.ts). Stills show
+  // the product as it looks on a normal machine; `record()` switches the blur off for videos, where it costs ~25 fps.
+  await context.addInitScript((m) => { try { localStorage.setItem('sw:render', m); } catch {} }, opts.render ?? 'gpu');
   const res = await context.request.post('/auth/login', { data: { email, password } });
   if (res.status() !== 200) throw new Error(`login ${email}: ${res.status()} ${await res.text()}`);
   return context;
@@ -63,40 +68,19 @@ export async function ok(resPromise, what, expected = [200, 201, 204]) {
   return type.includes('json') ? res.json() : res.text();
 }
 
-// ── the cursor ───────────────────────────────────────────────────────────────────────────────────
-// The cursor and its click ripple are POPOVERS, so they live in the browser's top layer: the editor's modals are
-// `<dialog>`s, which paint above any z-index. A newer dialog stacks above an older popover, so `raise()` re-shows
-// them before each move to put them back on top.
-const CURSOR_JS = `(() => {
-  if (window !== window.top || document.getElementById('__cap_cursor')) return;
-  const base = 'position:fixed;inset:auto;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none;';
-  const add = () => {
-    const c = document.createElement('div');
-    c.id = '__cap_cursor';
-    c.setAttribute('popover', 'manual');
-    c.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 2l14 9-6.2 1.4L15.6 20l-3 1.4-3.7-7.6L4 18z" fill="#0F172A" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-    c.style.cssText = base + 'left:-40px;top:-40px;width:22px;height:22px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))';
-    const r = document.createElement('div');
-    r.id = '__cap_ripple';
-    r.setAttribute('popover', 'manual');
-    r.style.cssText = base + 'left:-60px;top:-60px;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:rgba(79,45,216,.35);opacity:0;transform:scale(.4);transition:opacity .35s, transform .35s';
-    document.body.append(r, c);
-    window.__capRaise = () => { for (const el of [r, c]) { try { el.hidePopover(); } catch {} try { el.showPopover(); } catch {} } };
-    window.__capRaise();
-  };
-  if (document.body) add(); else document.addEventListener('DOMContentLoaded', add);
-})();`;
+// ── the pointer ──────────────────────────────────────────────────────────────────────────────────
+// Headless Chrome draws no pointer, and none is painted into the page: OpenScreen draws it in the finished video from
+// the log kept here (where the pointer was, and when it clicked), gliding between the points as a hand would. The real
+// mouse still moves, in a few steps, so hover effects fire on the way.
+let pointer = { x: W / 2, y: H / 2 };
+let take = null; // the recording in progress: { t0, viewport, events, zooms, speeds }
 
-export async function withCursor(context) {
-  await context.addInitScript(CURSOR_JS);
+function log(x, y, click) {
+  if (!take) return;
+  take.events.push({ at: Date.now() - take.t0, x: Math.min(1, Math.max(0, x / take.viewport.width)), y: Math.min(1, Math.max(0, y / take.viewport.height)), ...(click ? { click: true } : {}) });
 }
 
-let pointer = { x: W / 2, y: H / 2 };
-
-/**
- * Moves the painted cursor (animated in the page, on animation frames) and the real mouse (a few steps, so hover
- * effects fire along the way) together, eased, to a point or to the middle of a locator.
- */
+/** Moves the mouse, eased, to a point or to the middle of a locator. */
 export async function glide(page, target, ms = 650) {
   let x, y;
   if (typeof target === 'object' && 'boundingBox' in target) {
@@ -109,50 +93,50 @@ export async function glide(page, target, ms = 650) {
     ({ x, y } = target);
   }
   const from = { ...pointer };
-  await page.evaluate(() => window.__capRaise?.()).catch(() => {});
-  const painted = page
-    .evaluate(
-      ([fx, fy, tx, ty, dur]) =>
-        new Promise((resolve) => {
-          const c = document.getElementById('__cap_cursor');
-          if (!c) return resolve();
-          const t0 = performance.now();
-          const step = (now) => {
-            const t = Math.min(1, (now - t0) / dur);
-            const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-            c.style.left = `${fx + (tx - fx) * e - 3}px`;
-            c.style.top = `${fy + (ty - fy) * e - 2}px`;
-            if (t < 1) requestAnimationFrame(step);
-            else resolve();
-          };
-          requestAnimationFrame(step);
-        }),
-      [from.x, from.y, x, y, ms],
-    )
-    .catch(() => {});
-  const steps = Math.max(6, Math.round(ms / 45));
+  log(from.x, from.y);
+  const steps = Math.max(2, Math.round(ms / 45));
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
     await page.mouse.move(from.x + (x - from.x) * e, from.y + (y - from.y) * e);
     await page.waitForTimeout(ms / steps);
   }
-  await painted;
   pointer = { x, y };
+  log(x, y);
   return { x, y };
 }
 
-/** Glides to the target and clicks it, with a ripple. */
+/** Glides to the target and clicks it. */
 export async function tap(page, target, opts = {}) {
   const at = await glide(page, target, opts.ms);
-  await page.evaluate(([px, py]) => {
-    const r = document.getElementById('__cap_ripple');
-    if (!r) return;
-    r.style.transition = 'none'; r.style.left = `${px}px`; r.style.top = `${py}px`; r.style.opacity = '1'; r.style.transform = 'scale(.4)';
-    requestAnimationFrame(() => { r.style.transition = 'opacity .45s, transform .45s'; r.style.opacity = '0'; r.style.transform = 'scale(1.6)'; });
-  }, [at.x, at.y]).catch(() => {});
+  log(at.x, at.y, true);
   await page.mouse.click(at.x, at.y);
   await page.waitForTimeout(opts.after ?? 350);
+}
+
+/**
+ * Zooms the video in on a locator (or a box, in CSS px) from now until the returned function is called. `depth` is
+ * OpenScreen's: 1 = 1.25×, 2 = 1.5×, 3 = 1.8×, 4 = 2.2×.
+ */
+export async function zoomOn(target, depth = 2) {
+  if (!take) return () => {};
+  const b = typeof target === 'object' && 'boundingBox' in target ? await target.boundingBox() : target;
+  if (!b) throw new Error('zoomOn: the target has no box');
+  const zoom = {
+    startSec: (Date.now() - take.t0) / 1000,
+    depth,
+    focus: { cx: (b.x + b.width / 2) / take.viewport.width, cy: (b.y + b.height / 2) / take.viewport.height },
+  };
+  const t = take;
+  return () => { zoom.endSec = (Date.now() - t.t0) / 1000; t.zooms.push(zoom); };
+}
+
+/** Plays the video `speed` times faster from now until the returned function is called (a wait, a build). */
+export function fastForward(speed = 4) {
+  if (!take) return () => {};
+  const t = take;
+  const startSec = (Date.now() - t.t0) / 1000;
+  return () => t.speeds.push({ startSec, endSec: (Date.now() - t.t0) / 1000, speed });
 }
 
 /** Types like a person: a steady pace with a little jitter. */
@@ -208,60 +192,82 @@ export async function shot(page, slot, opts = {}) {
     if (!boxes.length) throw new Error(`${slot}: nothing to frame`);
     opts = { ...opts, clip: frameAround(boxes, ratioOf(slot), opts.pad ?? 24, page.viewportSize()) };
   }
-  await page.evaluate(() => { const c = document.getElementById('__cap_cursor'); if (c) c.style.display = 'none'; }).catch(() => {});
   const path = join(OUT, `${slot}.png`);
   await page.screenshot({ path, type: 'png', ...(opts.clip ? { clip: opts.clip } : {}), ...(opts.fullPage ? { fullPage: true } : {}) });
-  await page.evaluate(() => { const c = document.getElementById('__cap_cursor'); if (c) c.style.display = ''; }).catch(() => {});
   console.log(`  ✓ ${slot}.png`);
   return path;
 }
 
 // ── screen videos ────────────────────────────────────────────────────────────────────────────────
-/**
- * Starts recording the page. Returns `stop()`, which encodes OUT/<slot>.webm (25 fps, VP9) and OUT/<slot>-poster.jpg.
- * `size` is the frame size in px; frames are taken at the viewport's CSS size, scaled to it.
- */
-// While recording, the editor's frosted-glass BACKDROP blur is switched off. Without a GPU, Chrome re-blurs the whole
-// screen on every frame in which anything changes (typing, a preview update), which caps the editor at ~4 fps; without
-// the blur it runs at ~38. Stills keep the real look; in a video only the dimmed margins around a modal differ.
-const NO_BACKDROP_BLUR = '*,*::before,*::after,::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}';
+/** Runs ffmpeg; rejects with its exit code. `input`, when given, is written to its stdin by the caller. */
+function ffmpeg(args, input = false) {
+  const ff = spawn(FFMPEG, ['-y', '-loglevel', 'error', ...args], { stdio: [input ? 'pipe' : 'ignore', 'inherit', 'inherit'] });
+  const done = new Promise((resolve, reject) => ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exit ${code}`)))));
+  return { stdin: ff.stdin, done };
+}
 
-export async function record(page, slot, size = { width: W, height: H }) {
-  await page.addStyleTag({ content: NO_BACKDROP_BLUR }).catch(() => {});
+/**
+ * Starts recording the page: the viewport, at its device pixels. Returns `stop(opts)`, which writes OUT/<slot>.mp4 and
+ * OUT/<slot>-poster.jpg, plus OUT/review/<slot>-sheet.png (a contact sheet to look at before uploading).
+ *   opts.hold        ms to hold the last frame, so the loop's seam is not an abrupt cut (default 600)
+ *   opts.clickZooms  zoom on the clicks as well as on the zoomOn() spans (default true)
+ *   opts.posterAt    the poster's time in the finished video, in seconds (default: its last frame)
+ *   opts.look        OpenScreen settings over openscreen.mjs's LOOK
+ */
+export async function record(page, slot) {
   const cdp = await page.context().newCDPSession(page);
+  const viewport = page.viewportSize();
+  const scale = await page.evaluate(() => devicePixelRatio);
   const frames = [];
   cdp.on('Page.screencastFrame', async ({ data, metadata, sessionId }) => {
     frames.push({ t: metadata.timestamp, data: Buffer.from(data, 'base64') });
     await cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
   });
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 95, maxWidth: size.width, maxHeight: size.height, everyNthFrame: 1 });
-  const started = Date.now() / 1000;
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: Math.round(viewport.width * scale), maxHeight: Math.round(viewport.height * scale), everyNthFrame: 1 });
+  // The first frame arrives a moment after the start; the take's clock starts with it, so the log and the video agree.
+  for (let i = 0; i < 100 && frames.length === 0; i++) await page.waitForTimeout(20);
+  if (frames.length === 0) throw new Error(`${slot}: no frames`);
+  const t0 = frames[0].t;
+  take = { t0: t0 * 1000, viewport, events: [], zooms: [], speeds: [] };
+  log(pointer.x, pointer.y);
   return async function stop(opts = {}) {
-    // Hold the last frame a moment, so the loop's seam is not an abrupt cut.
     await page.waitForTimeout(opts.hold ?? 600);
+    log(pointer.x, pointer.y);
+    const t1 = Date.now() / 1000;
+    const done = take;
+    take = null;
     await cdp.send('Page.stopScreencast').catch(() => {});
     await cdp.detach().catch(() => {});
-    if (frames.length === 0) throw new Error(`${slot}: no frames`);
-    const t0 = Math.max(started, frames[0].t);
-    const t1 = Date.now() / 1000;
-    const fps = 25;
-    const path = join(OUT, `${slot}.webm`);
-    const ff = spawn(FFMPEG, [
-      '-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0',
-      '-vf', `scale=${size.width}:${size.height}:flags=lanczos,format=yuv420p`,
-      '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', String(opts.crf ?? 31), '-row-mt', '1', '-deadline', 'good', '-cpu-used', '2', '-an', path,
-    ], { stdio: ['pipe', 'inherit', 'inherit'] });
-    const done = new Promise((resolve, reject) => ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exit ${code}`)))));
+    // A constant 30 fps, each tick showing the newest frame Chrome had painted by then. Near-lossless: OpenScreen zooms
+    // into it, so its detail is what a zoom shows.
+    const fps = 30;
+    const work = join(OUT, 'work');
+    mkdirSync(work, { recursive: true });
+    const source = join(work, `${slot}-source.mp4`);
+    const w = Math.round(viewport.width * scale / 2) * 2;
+    const h = Math.round(viewport.height * scale / 2) * 2;
+    const enc = ffmpeg(['-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0',
+      '-vf', `scale=${w}:${h}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'medium', '-crf', '10', '-an', source], true);
     let i = 0;
     for (let t = t0; t <= t1; t += 1 / fps) {
       while (i + 1 < frames.length && frames[i + 1].t <= t) i++;
-      if (!ff.stdin.write(frames[i].data)) await new Promise((r) => ff.stdin.once('drain', r));
+      if (!enc.stdin.write(frames[i].data)) await new Promise((r) => enc.stdin.once('drain', r));
     }
-    ff.stdin.end();
-    await done;
+    enc.stdin.end();
+    await enc.done;
+    console.log(`  · ${slot}: ${(t1 - t0).toFixed(1)} s, ${frames.length} frames (${(frames.length / (t1 - t0)).toFixed(1)} fps painted), ${done.events.length} pointer events, ${done.zooms.length} zooms`);
+    // OpenScreen's export, then the web encode: H.264 for every browser, moov first so it starts while it loads.
+    const polished = join(work, `${slot}-openscreen.mp4`);
+    const result = await polish({ source, title: slot, events: done.events, zooms: done.zooms, speeds: done.speeds, clickZooms: opts.clickZooms ?? true, look: opts.look, out: polished, fps: 60 });
+    const path = join(OUT, `${slot}.mp4`);
+    await ffmpeg(['-i', polished, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(opts.crf ?? 26), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', path]).done;
     const poster = join(OUT, `${slot}-poster.jpg`);
-    writeFileSync(poster, frames[Math.min(frames.length - 1, opts.posterFrame ?? frames.length - 1)].data);
-    console.log(`  ✓ ${slot}.webm  ${(t1 - t0).toFixed(1)} s, ${frames.length} frames`);
+    await ffmpeg([...(opts.posterAt != null ? ['-ss', String(opts.posterAt)] : ['-sseof', '-0.1']), '-i', path, '-frames:v', '1', '-q:v', '3', poster]).done;
+    mkdirSync(join(OUT, 'review'), { recursive: true });
+    const sheet = polished.replace(/\.mp4$/, '-sheet.png');
+    if (existsSync(sheet)) writeFileSync(join(OUT, 'review', `${slot}-sheet.png`), readFileSync(sheet));
+    rmSync(polished, { force: true });
+    console.log(`  ✓ ${slot}.mp4  ${result.autoZooms} click zooms`);
     return { path, poster };
   };
 }

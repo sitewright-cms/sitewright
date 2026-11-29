@@ -205,7 +205,7 @@ describe('the cart', () => {
       (root.querySelector('[data-sw-part="channel"]') as HTMLElement).click();
       await until(() => expect(root.querySelector('[data-sw-part="review"]')).not.toBeNull());
       const review = root.querySelector('[data-sw-part="review"]') as HTMLElement;
-      expect(review.textContent).toContain('2 x Enamel mug');
+      expect(review.textContent).toContain('2 × Enamel mug');
       expect(review.textContent).toContain('39.98');
       (review.querySelector('[data-sw-part="review-pay"]') as HTMLElement).click();
       expect(assigned).toMatch(/^https:\/\/shop\.test\/thank-you\/\?t=demo-[a-z0-9]{12}$/);

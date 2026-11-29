@@ -16,6 +16,14 @@ describe('cart stylesheet', () => {
     expect(CART_CSS).toContain('font-family:var(--sw-font-heading)');
     expect(CART_CSS).not.toContain('[data-sw-part="head"] h2');
   });
+  // A part the runtime builds with no rule of its own renders with the browser's defaults: the checkout's
+  // review step shipped that way (a bare definition list, "Total24.00", a grey system button).
+  it('styles every part the runtime builds', () => {
+    const built = new Set([...CART_JS.matchAll(/part\('[a-z]+','([a-z-]+)'/g)].map((m) => m[1]!));
+    expect(built.size).toBeGreaterThan(20); // presence guard: the pattern still finds the runtime's parts
+    expect(built).toContain('review');
+    expect([...built].filter((p) => !CART_CSS.includes(`[data-sw-part="${p}"]`))).toEqual([]);
+  });
   it('hides the cart until the runtime marks it enhanced (PE: no inert UI pre-JS)', () => {
     expect(CART_CSS).toContain('[data-sw-cart]{display:none}');
     expect(CART_CSS).toContain('[data-sw-cart][data-sw-enhanced="true"]{display:block}');

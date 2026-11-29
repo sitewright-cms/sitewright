@@ -314,6 +314,20 @@ export const CART_CSS = [
   '[data-sw-cart] [data-sw-part="channel-submit"]{margin-top:.25rem}',
   '[data-sw-cart] [data-sw-part="channel-status"]{margin:.4rem 0 0;font-size:.8125rem;color:#b00020}',
   '[data-sw-cart] [data-sw-part="sent-msg"]{padding:1.5rem 1.25rem;text-align:center;color:var(--sw-color-primary,#0a7a5a);font-weight:600}',
+  // A checkout's progress line ("Checking availability…", a refusal): neutral, since it carries both. Empty
+  // between steps, when it takes no room.
+  '[data-sw-cart] [data-sw-part="checkout-status"]{margin:.5rem 0 0;font-size:.8125rem}',
+  '[data-sw-cart] [data-sw-part="checkout-status"]:empty{display:none}',
+  // The review step: the server's breakdown as a card under the checkout button, lines in two columns
+  // (what, how much), the total ruled off, then Pay and a quiet Back.
+  '[data-sw-cart] [data-sw-part="review"]{margin-top:.75rem;padding:.875rem 1rem;border:1px solid var(--sw-color-base-300,#e5e7eb);border-radius:.75rem;background:var(--sw-color-base-200,#f9fafb)}',
+  '[data-sw-cart] [data-sw-part="review-title"]{margin-bottom:.5rem;font-weight:700}',
+  '[data-sw-cart] [data-sw-part="review-lines"]{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.25rem 1rem;margin:0;font-size:.875rem}',
+  '[data-sw-cart] [data-sw-part="review-lines"] dt{margin:0;min-width:0;overflow-wrap:anywhere}',
+  '[data-sw-cart] [data-sw-part="review-lines"] dd{margin:0;text-align:end;font-variant-numeric:tabular-nums}',
+  '[data-sw-cart] [data-sw-part="review-total"]{display:flex;justify-content:space-between;gap:1rem;margin:.5rem 0 .75rem;padding-top:.5rem;border-top:1px solid var(--sw-color-base-300,#e5e7eb);font-weight:700;font-variant-numeric:tabular-nums}',
+  '[data-sw-cart] [data-sw-part="review-pay"]{margin-top:0}',
+  '[data-sw-cart] [data-sw-part="review-cancel"]{display:block;width:100%;margin-top:.5rem;border:0;background:none;color:color-mix(in oklab,var(--sw-color-base-content,#1f2937) 58%,transparent);font:inherit;font-size:.875rem;cursor:pointer}',
   // The "added" pulse on an add-to-cart button (runtime toggles data-sw-added briefly).
   '[data-sw-cart-add][data-sw-added="true"]{opacity:.7}',
   // A brief "bump" on the cart tab when an item is added — the non-interrupting add feedback. It animates
@@ -851,17 +865,33 @@ ${SPAM_GUARD_JS}
       var dd=document.createElement('dd');dd.textContent=value;
       rows.appendChild(dt);rows.appendChild(dd);
     }
+    // A server amount, presented as the rest of the cart presents money: the shop's symbol on its chosen side,
+    // or, in a market, that market's currency for the page's language (as money() does). Presentation only:
+    // the digits are the server's (the thank-you page does the same). Where Intl cannot format a market's
+    // currency, the server's string stands as it is, never re-rounded to the shop's display decimals.
+    function shown(v){
+      var s=String(v==null?'':v);
+      if(!s){return s;}
+      if(cfg.market&&cfg.market.currency){
+        try{if(typeof Intl!=='undefined'&&Intl.NumberFormat&&isFinite(Number(s))){return new Intl.NumberFormat(document.documentElement.getAttribute('lang')||undefined,{style:'currency',currency:String(cfg.market.currency)}).format(Number(s));}}catch(e){}
+        return s;
+      }
+      return cfg.pos==='after'?(s+(cfg.symbol?(' '+cfg.symbol):'')):((cfg.symbol||'')+s);
+    }
+    // A zero amount is a row the buyer need not read, whatever the currency's decimals ("0", "0.00", "0.000").
+    function nonZero(v){return v!==undefined&&v!==null&&String(v)!==''&&Number(v)!==0;}
     var lines=(data&&data.lines)||[];
     // Every value here came from the server already formatted; the panel adds no arithmetic of its own.
-    for(var i=0;i<lines.length;i++){row(lines[i].qty+' x '+lines[i].name,String(lines[i].amount||''));}
+    // (\\u00d7 keeps the shipped runtime ASCII: it is the multiplication sign.)
+    for(var i=0;i<lines.length;i++){row(lines[i].qty+' \\u00d7 '+lines[i].name,shown(lines[i].amount||''));}
     var d=(data&&data.display)||{};
-    if(d.subtotal!==undefined){row(cfg.subtotalLabel||'Subtotal',d.subtotal);}
-    if(d.shipping!==undefined&&d.shipping!=='0.00'&&d.shipping!=='0'){row(cfg.shippingLabel||'Shipping',d.shipping);}
-    if(d.tax!==undefined&&d.tax!=='0.00'&&d.tax!=='0'){row(cfg.taxLabel||'Tax',d.tax);}
+    if(d.subtotal!==undefined){row(cfg.subtotalLabel||'Subtotal',shown(d.subtotal));}
+    if(nonZero(d.shipping)){row(cfg.shippingLabel||'Shipping',shown(d.shipping));}
+    if(nonZero(d.tax)){row(cfg.taxLabel||'Tax',shown(d.tax));}
     panel.appendChild(rows);
     var totalRow=part('div','review-total');
     totalRow.appendChild(mk('span',null,cfg.totalLabel));
-    totalRow.appendChild(mk('span',null,String(d.total!==undefined?d.total:'')));
+    totalRow.appendChild(mk('span',null,shown(d.total!==undefined?d.total:'')));
     panel.appendChild(totalRow);
     var pay=part('button','review-pay',cfg.payLabel||'Pay now');pay.type='button';pay.className='btn btn-primary btn-block';ripple(pay,true);
     pay.addEventListener('click',onConfirm);

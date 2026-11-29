@@ -76,11 +76,11 @@
     {
       "id": "hero_product",
       "values": {
-        "label": "The editor: a page's code and its live preview",
+        "label": "A tour of SiteWright: sign in, a page edited three ways, deploy, settings, forms, statistics and the sidebars",
         "kind": "video",
         "ratio": "16x10",
-        "alt": "The SiteWright editor showing a page's code and its live preview",
-        "capture": "Editor, page home: type a heading change in CodeMirror, the preview updates; 12–15 s loop, 1440×900",
+        "alt": "A walkthrough of the SiteWright editor: signing in, picking a project, editing a page’s text, image, dataset entry and code, a Lighthouse audit, a deploy over SFTP, the settings, form inbox, statistics, library, datasets and file manager",
+        "capture": "Walkthrough, ~78 s at 30 fps: sign in → project picker → Case study page: Content Editor (heading, image, team entry), Code Editor (heading), Page Audit (Lighthouse, sped up) → Deploy to the SFTP server (sped up) → Corporate Identity → Website Settings → Forms inbox → Statistics → System Library, Datasets, File Manager. Scene hero_walkthrough.",
         "video": "/media/sitewright/7IS4fN-hero_product.mp4",
         "poster": "/media/sitewright/P2LTD9-hero_product-poster.jpg"
       }

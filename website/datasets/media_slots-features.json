@@ -339,7 +339,9 @@
         "kind": "video",
         "ratio": "16x10",
         "alt": "The site preview with the AI Assistant panel open while it adds a testimonials section to the page",
-        "capture": "Preview → AI Assistant: ask for a testimonials section from a dataset; show tool calls streaming and the page updating; 15 s"
+        "capture": "Preview → AI Assistant: ask for a testimonials section from a dataset; show tool calls streaming and the page updating; 15 s",
+        "video": "/media/sitewright/9i6FHH-feat_agents_assistant.mp4",
+        "poster": "/media/sitewright/YR47Ag-feat_agents_assistant-poster.jpg"
       }
     },
     {

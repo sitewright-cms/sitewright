@@ -213,6 +213,8 @@ function ffmpeg(args, input = false) {
  *   opts.clickZooms  zoom on the clicks as well as on the zoomOn() spans (default true)
  *   opts.posterAt    the poster's time in the finished video, in seconds (default: its last frame)
  *   opts.look        OpenScreen settings over openscreen.mjs's LOOK
+ *   opts.fps         the finished frame rate, 24, 30 or 60 (default 60; a long video is lighter at 30)
+ *   opts.crf         the web encode's quality, x264 CRF (default 26)
  */
 export async function record(page, slot) {
   const cdp = await page.context().newCDPSession(page);
@@ -257,7 +259,7 @@ export async function record(page, slot) {
     await enc.done;
     console.log(`  · ${slot}: ${(t1 - t0).toFixed(1)} s, ${frames.length} frames (${(frames.length / (t1 - t0)).toFixed(1)} fps painted), ${done.events.length} pointer events, ${done.zooms.length} zooms`);
     // The take, kept beside its source: `node refinish.mjs <slot>` finishes it again (a new look) without re-recording.
-    const saved = { events: done.events, zooms: done.zooms, speeds: done.speeds, opts: { clickZooms: opts.clickZooms, look: opts.look, crf: opts.crf, posterAt: opts.posterAt } };
+    const saved = { events: done.events, zooms: done.zooms, speeds: done.speeds, opts: { clickZooms: opts.clickZooms, look: opts.look, crf: opts.crf, fps: opts.fps, posterAt: opts.posterAt } };
     writeFileSync(join(work, `${slot}-take.json`), `${JSON.stringify(saved)}\n`);
     return finish(slot, saved);
   };
@@ -269,7 +271,7 @@ export async function finish(slot, take) {
   const source = join(work, `${slot}-source.mp4`);
   const opts = take.opts ?? {};
   const polished = join(work, `${slot}-openscreen.mp4`);
-  const result = await polish({ source, title: slot, events: take.events, zooms: take.zooms, speeds: take.speeds, clickZooms: opts.clickZooms ?? true, look: opts.look, out: polished, fps: 60 });
+  const result = await polish({ source, title: slot, events: take.events, zooms: take.zooms, speeds: take.speeds, clickZooms: opts.clickZooms ?? true, look: opts.look, out: polished, fps: opts.fps ?? 60 });
   const path = join(OUT, `${slot}.mp4`);
   await ffmpeg(['-i', polished, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(opts.crf ?? 26), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', path]).done;
   const poster = join(OUT, `${slot}-poster.jpg`);

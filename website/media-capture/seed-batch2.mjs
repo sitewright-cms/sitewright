@@ -6,7 +6,7 @@
 //   CAPTURE_BASE=http://dind.local:<port> node seed-batch2.mjs [section…]    (sections: stats ranks orders forms bookings domains targets)
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { api, ok, BASE } from './lib.mjs';
+import { api, ok, BASE, launch } from './lib.mjs';
 import { ADMIN } from './admin.mjs';
 
 const port = new URL(BASE).port;
@@ -351,7 +351,71 @@ async function demo() {
   console.log(`demo: deployed a demo copy to ${target.host}${target.remoteDir}`);
 }
 
-const sections = { stats, ranks, forms, orders, bookings, targets, domains, audit, demo };
+// ── a complete agency account: the studio's own identity filled in, and more client projects ──────────────
+/** Renders small brand images in the browser (transparent PNGs): [{ name, html }] → { name: Buffer }. */
+async function renderMarks(items) {
+  const browser = await launch();
+  const page = await browser.newPage({ deviceScaleFactor: 2 });
+  const out = {};
+  for (const { name, html } of items) {
+    await page.setContent(`<!doctype html><body style="margin:0;background:transparent">${html}</body>`);
+    out[name] = await page.locator('body > *').first().screenshot({ omitBackground: true });
+  }
+  await browser.close();
+  return out;
+}
+async function uploadTo(projectId, folder, name, buffer) {
+  const item = (await ok(a.post(`/projects/${projectId}/media?folder=${folder}`, { multipart: { file: { name, mimeType: 'image/png', buffer } } }), `upload ${name}`)).item;
+  return item.url ?? item.path;
+}
+const monogram = (letter, color) => `<div style="width:128px;height:128px;border-radius:30px;background:${color};display:grid;place-items:center;color:#fff;font:700 64px/1 system-ui,sans-serif">${letter}</div>`;
+const CLIENTS = [
+  ['Alpine Outfitters', 'alpine-outfitters', 'A', '#0f766e', 'https://alpineoutfitters.com'],
+  ['Feld Coffee Roasters', 'feld-coffee', 'F', '#9a3412', 'https://feldcoffee.com'],
+  ['Lumen Health', 'lumen-health', 'L', '#0369a1', 'https://lumenhealth.io'],
+  ['Becker Legal', 'becker-legal', 'B', '#1e3a8a', 'https://becker-legal.de'],
+  ['Ortiz Fitness', 'ortiz-fitness', 'O', '#be123c', 'https://ortizfitness.com'],
+  ['Fieldnotes Podcast', 'fieldnotes', 'N', '#a16207', 'https://fieldnotes.fm'],
+];
+
+async function complete() {
+  // The studio's own project, named and addressed as the studio.
+  await ok(a.patch(`/projects/${pid}`, { data: { name: 'Northwind Web Studio' } }), 'rename');
+  const { item } = await ok(a.get(`/projects/${pid}/content/settings/settings`), 'settings');
+  const icon = item.identity.icon;
+  const iconData = icon ? Buffer.from(await (await a.get(icon)).body()).toString('base64') : '';
+  const word = (color) => `<div style="display:flex;align-items:center;gap:18px;padding:6px 10px;font:700 56px/1 system-ui,sans-serif;color:${color};letter-spacing:-.02em">${iconData ? `<img src="data:image/png;base64,${iconData}" style="width:64px;height:64px">` : ''}Northwind</div>`;
+  const marks = await renderMarks([{ name: 'light', html: word('#0f172a') }, { name: 'dark', html: word('#ffffff') }]);
+  const logoLight = await uploadTo(pid, 'Brand', 'northwind-wordmark-on-light.png', marks.light);
+  const logoDark = await uploadTo(pid, 'Brand', 'northwind-wordmark-on-dark.png', marks.dark);
+  await ok(a.put(`/projects/${pid}/content/settings/settings?merge=1`, { data: { identity: {
+    logoLight, logoDark,
+    mapUrl: 'https://maps.google.com/maps?q=548+Market+St,+San+Francisco&output=embed',
+    bookingUrl: 'https://northwindstudio.com/book/',
+    colors: { ...item.identity.colors, sand: '#f5efe6' },
+    cssTokens: { 'gradient-hero': 'linear-gradient(135deg, #4f46e5 0%, #0ea5e9 100%)', 'shadow-card': '0 24px 60px -24px rgb(15 23 42 / 0.35)' },
+  } } }), 'identity');
+  await patchWebsite({
+    siteUrl: 'https://northwindstudio.com',
+    redirects: [{ from: '/portfolio', to: '/work/', status: 301 }, { from: '/team', to: '/about/', status: 301 }],
+    security: { enabled: true, useEmail: true, expiryYears: 1 },
+  });
+  // French was added (and its catalog never translated) by the add-language video; that video adds it again itself.
+  await a.delete(`/projects/${pid}/locales/fr`);
+  await ok(a.put(`/projects/${pid}/content/page/case-study?merge=1`, { data: { id: 'case-study', description: 'How we relaunched Alpine Outfitters in six weeks: a new storefront, three languages and online fitting appointments.' } }), 'case-study description');
+  // The agency's other clients, each with its own mark and address.
+  const { projects: all } = await ok(a.get('/projects'), 'projects');
+  for (const [name, slug, letter, color, url] of CLIENTS) {
+    let project = all.find((p) => p.slug === slug);
+    if (!project) project = (await ok(a.post('/projects', { data: { name, slug } }), `project ${slug}`)).project;
+    const mark = (await renderMarks([{ name: 'm', html: monogram(letter, color) }])).m;
+    const markUrl = await uploadTo(project.id, 'Brand', `${slug}-mark.png`, mark);
+    await ok(a.put(`/projects/${project.id}/content/settings/settings?merge=1`, { data: { identity: { name, icon: markUrl, logo: markUrl }, website: { siteUrl: url } } }), `identity ${slug}`);
+  }
+  console.log(`complete: studio identity filled, ${CLIENTS.length} client projects`);
+}
+
+const sections = { stats, ranks, forms, orders, bookings, targets, domains, audit, demo, complete };
 const wanted = process.argv.slice(2);
 for (const name of wanted.length ? wanted : Object.keys(sections)) {
   if (!sections[name]) throw new Error(`no section "${name}"`);

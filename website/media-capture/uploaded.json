@@ -7,7 +7,7 @@
   "hero_product-poster.jpg": {
     "id": "P2LTD9",
     "url": "/media/sitewright/P2LTD9-hero_product-poster.jpg",
-    "sha": "c54f568f64d013a1256732cbab0504f671b5649278cd0fe305079f85b4d967dd"
+    "sha": "8ef8d9cca6d5c3308dd6c7d139b05f5b197d4849982e2ae0cf1ac370f590d35c"
   },
   "way_developer-poster.jpg": {
     "id": "D4Reb3",
@@ -177,7 +177,7 @@
   "hero_product.mp4": {
     "id": "7IS4fN",
     "url": "/media/sitewright/7IS4fN-hero_product.mp4",
-    "sha": "2e022dab27c3201fba2a8c8c826c06b8e65300e15f1edf5c7d5ee1886789a792"
+    "sha": "d4e4962d412da52f7911fc987eb137d68b0e2981de2d64f5c9df1ae7a049670e"
   },
   "way_developer.mp4": {
     "id": "240qqG",
@@ -338,5 +338,15 @@
     "id": "5vAqD2",
     "url": "/media/sitewright/5vAqD2-feat_shop_checkout-poster.jpg",
     "sha": "a1510cd9a78c8fdfdac5617da5f6b29c82791ef24d6624fd3d5aeb539c460f2e"
+  },
+  "feat_agents_assistant.mp4": {
+    "id": "9i6FHH",
+    "url": "/media/sitewright/9i6FHH-feat_agents_assistant.mp4",
+    "sha": "dce8217a0b64863fef1a5dc760009137344233f97c95036dffad20be98e2bbbc"
+  },
+  "feat_agents_assistant-poster.jpg": {
+    "id": "YR47Ag",
+    "url": "/media/sitewright/YR47Ag-feat_agents_assistant-poster.jpg",
+    "sha": "119c90d1dc3fda8db247bd99fdc31e1c0809895384376af0378ba22c77b6fe95"
   }
 }

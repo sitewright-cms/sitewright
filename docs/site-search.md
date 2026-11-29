@@ -119,6 +119,7 @@ Per page, exactly:
 | chrome slots — main nav, both sidebars, footer, bottom | **no** | shared site-wide; indexing them makes every page match every nav term |
 | `website.head`, `website.scripts` | no | not content |
 | `<script>`, `<style>`, `<svg>`, `<noscript>`, comments | no | not visible text |
+| a search box (`data-sw-component="search"`) and everything in it | no | its empty message would match on every page that has a box |
 | every other attribute — `class`, `href`, `data-*`, `aria-label` | no | markup, not content |
 
 **The corpus is the RENDERED body**, which is what makes this answer the "not everything is a dataset"

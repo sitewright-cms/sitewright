@@ -75,6 +75,57 @@ function tagAt(html: string, lt: number): { name: string; closing: boolean } | n
   return { name: html.slice(start, i).toLowerCase(), closing };
 }
 
+/** Elements with no close tag. Skipping one "to its close" would swallow the rest of the page. */
+const VOID_TAGS: ReadonlySet<string> = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr',
+]);
+
+/** Whether one start tag's text is a search box's host (`data-sw-component="search"`). */
+function isSearchBox(tagText: string): boolean {
+  return /\sdata-sw-component\s*=\s*(?:"search"|'search'|search(?=[\s/>]))/i.test(tagText);
+}
+
+/** Whether `s[i]` ends a tag name: whitespace, `>` or `/`, or the end of the input. */
+function endsTagName(s: string, i: number): boolean {
+  if (i >= s.length) return true;
+  const c = s.charCodeAt(i);
+  return c === 62 || c === 47 || c === 32 || c === 9 || c === 10 || c === 12 || c === 13;
+}
+
+/** The next `needle` (`<div` or `</div`) at or after `from` that is a whole tag name, or -1. */
+function nextTagName(lower: string, needle: string, from: number): number {
+  let at = lower.indexOf(needle, from);
+  while (at !== -1 && !endsTagName(lower, at + needle.length)) at = lower.indexOf(needle, at + 1);
+  return at;
+}
+
+/**
+ * Where the element whose start tag ends at `gt` ends: just past its matching close tag, counting the elements of the
+ * same name nested in it. The end of the input when it is never closed (as an unclosed `<script>` is read).
+ *
+ * ★ The work stays inside the element. The nested opens are counted by stepping from `<` to `<`, which cannot pass the
+ * close just found (itself a `<`). Searching ahead for the next `<name` instead ran to the end of the page whenever no
+ * such tag followed, once per search box: 17 s for 20,000 boxes of different names before a long page.
+ */
+function endOfElement(html: string, lower: string, name: string, gt: number): number {
+  const open = `<${name}`;
+  const close = `</${name}`;
+  let depth = 1;
+  let i = gt + 1;
+  for (;;) {
+    const nextClose = nextTagName(lower, close, i);
+    if (nextClose === -1) return html.length;
+    for (let lt = lower.indexOf('<', i); lt !== -1 && lt < nextClose; lt = lower.indexOf('<', lt + 1)) {
+      if (lower.startsWith(open, lt) && endsTagName(lower, lt + open.length)) depth += 1;
+    }
+    depth -= 1;
+    const closeGt = html.indexOf('>', nextClose);
+    if (closeGt === -1) return html.length;
+    i = closeGt + 1;
+    if (depth === 0) return i;
+  }
+}
+
 /** `alt="…"` out of one `<img …>` tag's text. Quoted or bare; missing → ''. */
 function altOf(tagText: string): string {
   const m = /\salt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tagText);
@@ -84,8 +135,8 @@ function altOf(tagText: string): string {
 /**
  * Reduce rendered page HTML to the plain text the index stores.
  *
- * Keeps text nodes and `<img alt>`; drops script/style/svg/noscript/template regions, comments, and
- * every other attribute. Each tag becomes a space, so `<p>alpha</p><p>beta</p>` yields two terms
+ * Keeps text nodes and `<img alt>`; drops script/style/svg/noscript/template regions, search boxes,
+ * comments, and every other attribute. Each tag becomes a space, so `<p>alpha</p><p>beta</p>` yields two terms
  * rather than the single term `alphabeta`.
  *
  * ★ A single LINEAR forward scan (`indexOf`, no backtracking), for the same reason
@@ -137,6 +188,13 @@ export function extractIndexBlocks(html: string): string[] {
       if (close === -1) break;
       const closeGt = html.indexOf('>', close);
       i = closeGt === -1 ? n : closeGt + 1;
+      continue;
+    }
+    if (!tag.closing && !VOID_TAGS.has(tag.name) && isSearchBox(html.slice(lt, gt + 1))) {
+      // ★ A search box is never page content. Its empty message ("Nothing matched…") was indexed on every page that
+      // carries one, so all of them matched a query for it, and the line ran through other results' snippets.
+      flush();
+      i = endOfElement(html, lower, tag.name, gt);
       continue;
     }
     if (!tag.closing && tag.name === 'img') {

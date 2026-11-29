@@ -86,6 +86,55 @@ describe('extractIndexText', () => {
     expect(elapsed).toBeLessThan(1000);
   });
 
+  it('drops a search box: its empty message is never page content', () => {
+    // ★ A site with a search box on every page indexed its "Nothing matched" line on every page, so every
+    // page matched a query for it and the line turned up in other results' snippets.
+    const html = [
+      '<p>keep</p>',
+      '<div class="mt-8" data-sw-component="search" data-sw-limit="5"><label><input data-sw-part="input" type="search"></label>',
+      '<div data-sw-part="results"></div><p data-sw-part="empty" hidden>Nothing matched.</p></div>',
+      '<p>after</p>',
+    ].join('');
+    expect(extractIndexBlocks(html)).toEqual(['keep', 'after']);
+  });
+
+  it('skips the WHOLE search box, past elements of the same name nested in it', () => {
+    const html =
+      "<DIV data-sw-component='search'><div><div>drop</div></div><p>drop</p></div><div>after</div>";
+    expect(extractIndexText(html)).toBe('after');
+  });
+
+  it('keeps the content of every other component', () => {
+    expect(extractIndexText('<div data-sw-component="carousel"><p>slide one</p></div>')).toBe('slide one');
+    expect(extractIndexText('<div data-sw-component="searchable"><p>keep</p></div>')).toBe('keep');
+  });
+
+  it('stays linear when search boxes are never closed', () => {
+    const hostile = '<div data-sw-component="search"><div>'.repeat(20_000);
+    const started = Date.now();
+    expect(extractIndexText(`<p>keep</p>${hostile}`)).toBe('keep');
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it('stays linear with MANY closed search boxes between distant content', () => {
+    const body = `${'<div data-sw-component="search"><p>drop</p></div>'.repeat(20_000)}<div>end</div>`;
+    const started = Date.now();
+    expect(extractIndexText(body)).toBe('end');
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it('stays linear when each search box is a DIFFERENT element, with a long page after them', () => {
+    // Counting the nested elements must look only inside the box. Looking for the next `<s123` beyond it scanned
+    // the whole rest of the page once per box.
+    const boxes = Array.from({ length: 20_000 }, (_, k) => `<s${k} data-sw-component=search>drop</s${k}>`).join('');
+    const page = `${boxes}${'<p>w</p>'.repeat(100_000)}`;
+    const started = Date.now();
+    const text = extractIndexText(page);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(text.startsWith('w w')).toBe(true);
+    expect(text).not.toContain('drop');
+  });
+
   it('stays linear on unclosed markup', () => {
     // extractHeadings avoids lazy-quantifier region regexes because they go quadratic on
     // unclosed tags; this scan must not reintroduce that. Many opens, no closes.

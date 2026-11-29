@@ -25,8 +25,8 @@ test('project invite → member edits freely; isolation holds; platform invite i
   const me = await (await admin.get('/me')).json();
   expect(me.isInstanceAdmin).toBe(true);
   expect(me.platformRole).toBe('admin');
-  // A platform admin reaches every project as owner; the seeded Example Project is visible.
-  expect((me.projects as Array<{ slug: string }>).some((p) => p.slug === 'example')).toBe(true);
+  // A platform admin reaches every project as owner; the seeded example project (the SiteWright website) is visible.
+  expect((me.projects as Array<{ slug: string }>).some((p) => p.slug === 'sitewright')).toBe(true);
 
   // ---- Admin creates a project (becomes its owner, atomically) ----
   const created = await admin.post('/projects', {
@@ -87,9 +87,9 @@ test('project invite → member edits freely; isolation holds; platform invite i
   // …and may publish the project.
   expect((await client.post(`/projects/${projectId}/publish`, { data: {} })).status()).toBe(200);
 
-  // ---- Isolation: the member cannot reach the admin's other (Example) project ----
+  // ---- Isolation: the member cannot reach the admin's other (seeded example) project ----
   const example = (me.projects as Array<{ id: string; slug: string }>).find(
-    (p) => p.slug === 'example',
+    (p) => p.slug === 'sitewright',
   );
   if (example) {
     expect((await client.get(`/projects/${example.id}/content/page`)).status()).toBe(403);

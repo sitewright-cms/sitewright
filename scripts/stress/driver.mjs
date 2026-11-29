@@ -71,7 +71,7 @@ for (let i = 0; i < (plan.sessions ?? 8); i++) sessions.push(await login());
 const S = (i) => sessions[i % sessions.length];
 let projects = json(await call(S(0), 'GET', '/projects'));
 projects = Array.isArray(projects) ? projects : projects.projects;
-const example = projects.find((p) => p.slug === 'example') ?? projects[0];
+const example = projects.find((p) => p.slug === 'sitewright') ?? projects[0];
 while (projects.length < (plan.projects ?? 8)) {
   const r = await call(S(projects.length), 'POST', `/projects/${example.id}/duplicate`, { body: {} });
   if (r.status === 201) projects.push(json(r).project);

@@ -33,8 +33,8 @@ async function api(method, path, body) {
 await api('POST', '/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
 const projects = await api('GET', '/projects');
 const list = Array.isArray(projects) ? projects : projects.projects;
-const example = list.find((p) => p.slug === 'example');
-if (!example) throw new Error('no example project');
+const example = list.find((p) => p.slug === 'sitewright');
+if (!example) throw new Error('no seeded example project (the SiteWright website)');
 // The seeded example project: real authored content, and a local-hosting target to deploy to. The
 // instance is a throwaway, so the session edits it in place.
 const projectId = example.id;
@@ -201,12 +201,12 @@ await call('import_website', { url: 'https://www.example.com/', maxPages: 1 });
 await call('get_publish_status', {});
 await call('deploy_project', {});
 
-// The largest everyday writes: the whole site settings document (on the example project ~100 KB and
+// The largest everyday writes: the whole site settings document (on the Northwind fixture ~100 KB and
 // ~1,100 values — past a default WAF's 1,000-argument limit), from the editor (session cookie, REST)
 // and from an agent (put_content full replace, inside the JSON-RPC envelope).
 const big = {};
-// A multilingual site's settings carry its translation catalog: take the example bundle's website
-// settings (SW_WAF_BUNDLE = apps/api/example_projects/example/bundle.json) when given.
+// A multilingual site's settings carry its translation catalog: take the trilingual Northwind fixture's
+// website settings (SW_WAF_BUNDLE = apps/api/test/fixtures/northwind-bundle/bundle.json) when given.
 const { item: current } = await api('GET', `/projects/${projectId}/content/settings/settings`);
 const bundlePath = process.env.SW_WAF_BUNDLE;
 const fullWebsite = bundlePath ? JSON.parse((await import('node:fs')).readFileSync(bundlePath, 'utf8')).project.website : {};

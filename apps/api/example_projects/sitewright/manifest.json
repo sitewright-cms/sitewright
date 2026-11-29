@@ -1,0 +1,35 @@
+{
+  "kind": "sitewright-project-export",
+  "exportFormat": 1,
+  "bundleFormat": 2,
+  "app": "0.88.0",
+  "exportedAt": "2026-11-29T20:33:47.100Z",
+  "source": {
+    "id": "eEb21YIuV4qF",
+    "name": "SiteWright",
+    "slug": "sitewright"
+  },
+  "mediaSlug": "sitewright",
+  "counts": {
+    "pages": 75,
+    "templates": 0,
+    "snippets": 5,
+    "datasets": 2,
+    "entries": 64,
+    "translations": 0,
+    "forms": 1,
+    "media": 80,
+    "mediaFolders": 0
+  },
+  "omitted": [
+    "custom_domains",
+    "deploy_target_credentials",
+    "project_smtp_password",
+    "project_captcha_secret",
+    "form_submissions",
+    "content_revisions",
+    "members",
+    "invites",
+    "api_keys"
+  ]
+}

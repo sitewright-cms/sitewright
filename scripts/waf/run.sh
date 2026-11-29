@@ -117,7 +117,7 @@ ensure_project() {
 # The MCP SDK the drivers speak through: the one @sitewright/mcp depends on (its package root).
 sdk="$(cd "$repo/packages/mcp" && node -e 'const p = require.resolve("@modelcontextprotocol/sdk/package.json"); const k = "@modelcontextprotocol/sdk"; console.log(p.slice(0, p.indexOf(k) + k.length))')"
 # A multilingual site's settings, for the large-settings-save check.
-export SW_WAF_BUNDLE="$repo/apps/api/example_projects/example/bundle.json"
+export SW_WAF_BUNDLE="$repo/apps/api/test/fixtures/northwind-bundle/bundle.json"
 project_info="$out/project.json"
 IFS=',' read -r -a list <<<"$suites"
 for s in "${list[@]}"; do

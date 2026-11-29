@@ -1,15 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { validateTemplate } from '@sitewright/blocks';
 import { GLOBAL_TEMPLATES, GLOBAL_SNIPPET_PARTIALS, WIDGET_PARTIALS, WIDGET_MANIFESTS } from '@sitewright/core';
 import type { Page } from '@sitewright/schema';
 import { RESERVED_TRANSLATION_GROUPS } from '@sitewright/schema';
-import { EXAMPLE_PROJECTS_DIR, loadSeedBundle } from '../src/seed-bundle.js';
+import { loadSeedBundle } from '../src/seed-bundle.js';
 
-// The demo content now lives in the COMMITTED export bundle (apps/api/example_projects/example) —
-// these guards read the bundle the seed imports, so an exported edit that breaks an invariant
-// fails here before it ships.
-const { bundle } = await loadSeedBundle(join(EXAMPLE_PROJECTS_DIR, 'example'));
+// The Northwind Web Studio project was the built-in example until the SiteWright website replaced it
+// (seed-website.test.ts guards that one). It stays as a TEST FIXTURE (test/fixtures/northwind-bundle, an
+// unpacked export, not shipped in the image) because it is the one trilingual project with localized
+// datasets, forms, slugs, a blog and a shop: these guards keep it valid against the current validator,
+// catalogs and registries, and northwind-fixture-publish.test.ts pushes it through the publish pipeline.
+const { bundle } = await loadSeedBundle(fileURLToPath(new URL('./fixtures/northwind-bundle', import.meta.url)));
 const EXAMPLE_PAGES = bundle.pages;
 const EXAMPLE_DATASETS = bundle.datasets;
 const EXAMPLE_ENTRIES = bundle.entries;
@@ -70,14 +72,12 @@ function boundKeys(source: string): { directive: string[]; attr: string[]; url: 
 }
 
 /**
- * Guards the seeded demo CONTENT: every source/slot passes the no-JS validator, every dataset
+ * Guards the fixture's CONTENT: every source/slot passes the no-JS validator, every dataset
  * binding resolves, and — the flagship i18n invariants — every locale variant is INHERIT-mode
  * with a COMPLETE translation (every key its shared code binds), the translation catalog is
- * parity-checked across locales, and every localized dataset/form twin matches its base. A future
- * re-export of the demo can't silently ship an untranslated key or a page that only blows up at
- * publish time.
+ * parity-checked across locales, and every localized dataset/form twin matches its base.
  */
-describe('seed demo content (the example bundle)', () => {
+describe('the Northwind fixture content (a trilingual project)', () => {
   it('every code-first page source passes the no-JS template validator', () => {
     for (const page of EXAMPLE_PAGES) {
       if (page.source) {

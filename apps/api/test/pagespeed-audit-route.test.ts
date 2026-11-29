@@ -48,8 +48,8 @@ async function adminClient() {
   const list = await auth({ method: 'GET', url: '/projects' });
   const parsed = list.json() as { projects?: Array<{ id: string; slug: string }> } | Array<{ id: string; slug: string }>;
   const projects = Array.isArray(parsed) ? parsed : (parsed.projects ?? []);
-  const example = projects.find((p) => p.slug === 'example');
-  if (!example) throw new Error('no example project');
+  const example = projects.find((p) => p.slug === 'sitewright');
+  if (!example) throw new Error('no seeded example project');
   return { auth, projectId: example.id };
 }
 

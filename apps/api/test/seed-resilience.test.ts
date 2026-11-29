@@ -28,14 +28,14 @@ describe('seedInstance — best-effort bundle import is resilient', { timeout: 3
 
     // Content imported from the bundle; without mediaRoot no media FILES were restored (metadata only).
     expect((await db.select().from(users)).map((u) => u.email)).toEqual(['admin@sitewright.example']);
-    expect((await db.select().from(projects)).map((p) => p.slug)).toEqual(['example']);
-    const example = (await db.select().from(projects)).find((p) => p.slug === 'example')!;
+    expect((await db.select().from(projects)).map((p) => p.slug)).toEqual(['sitewright']);
+    const example = (await db.select().from(projects)).find((p) => p.slug === 'sitewright')!;
     const pages = await db
       .select({ id: content.entityId })
       .from(content)
       .where(and(eq(content.projectId, example.id), eq(content.kind, 'page')));
     expect(pages.length).toBeGreaterThan(0);
-    expect(log.join('\n')).toMatch(/imported "Example Project" from its bundled export/);
+    expect(log.join('\n')).toMatch(/imported "SiteWright" from its bundled export/);
     expect(log.join('\n')).not.toMatch(/media files/); // the counts line appends it only when files were restored
   });
 
@@ -48,7 +48,7 @@ describe('seedInstance — best-effort bundle import is resilient', { timeout: 3
     writeFileSync(join(corrupt, 'broken-bundle', 'manifest.json'), 'not json {');
     vi.mocked(listSeedBundles).mockResolvedValueOnce([
       join(corrupt, 'broken-bundle'), // sorts/imports FIRST — its failure must not stop the next one
-      join(EXAMPLE_PROJECTS_DIR, 'example'),
+      join(EXAMPLE_PROJECTS_DIR, 'sitewright'),
     ]);
     const log: string[] = [];
     try {
@@ -59,10 +59,10 @@ describe('seedInstance — best-effort bundle import is resilient', { timeout: 3
       rmSync(corrupt, { recursive: true, force: true }); // don't leak the temp dir
     }
 
-    // The broken bundle failed, yet the bootstrap completed: admin + the example project exist,
+    // The broken bundle failed, yet the bootstrap completed: admin + the website project exist,
     // and the failure was caught + warned (not thrown).
     expect((await db.select().from(users)).map((u) => u.email)).toEqual(['admin@sitewright.example']);
-    expect((await db.select().from(projects)).map((p) => p.slug)).toEqual(['example']);
+    expect((await db.select().from(projects)).map((p) => p.slug)).toEqual(['sitewright']);
     expect(log.join('\n')).toMatch(/showcase bundle import failed for .*broken-bundle/);
     expect(log.join('\n')).toMatch(/other bundles and the admin account are unaffected/);
   });
@@ -75,8 +75,8 @@ describe('seedInstance — best-effort bundle import is resilient', { timeout: 3
     const contentOnlyCopy = (name: string): string => {
       const dir = join(work, name);
       mkdirSync(dir);
-      copyFileSync(join(EXAMPLE_PROJECTS_DIR, 'example', 'manifest.json'), join(dir, 'manifest.json'));
-      copyFileSync(join(EXAMPLE_PROJECTS_DIR, 'example', 'bundle.json'), join(dir, 'bundle.json'));
+      copyFileSync(join(EXAMPLE_PROJECTS_DIR, 'sitewright', 'manifest.json'), join(dir, 'manifest.json'));
+      copyFileSync(join(EXAMPLE_PROJECTS_DIR, 'sitewright', 'bundle.json'), join(dir, 'bundle.json'));
       return dir;
     };
     try {
@@ -84,7 +84,7 @@ describe('seedInstance — best-effort bundle import is resilient', { timeout: 3
       const db1 = await makeTestDb();
       const admin1 = await registerAccount(db1, 'edge1@test.local', 'Pw-secret-1', { platformRole: 'admin' });
       const noMedia = await importSeedBundle({ db: db1, userId: admin1.userId, dir: contentOnlyCopy('no-media'), mediaRoot: join(work, 'root1') });
-      expect(noMedia.slug).toBe('example');
+      expect(noMedia.slug).toBe('sitewright');
       expect(noMedia.mediaFiles).toBe(0);
 
       // (2) Unreadable media entries are skipped per-file (no log passed — the noop default absorbs

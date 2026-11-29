@@ -22,8 +22,8 @@ export interface SeedOptions {
   adminEmail: string;
   /** SW_ADMIN_PASSWORD; absent, empty, or whitespace-only → the FIXED default `123456` (warned about). */
   adminPassword?: string;
-  /** Media storage root (MEDIA_ROOT). When set, the bundle's media binaries (images + the self-hosted
-   *  webfont) are restored into the media library; absent (e.g. in unit tests) → the content imports
+  /** Media storage root (MEDIA_ROOT). When set, the bundle's media binaries (screenshots, screen videos and
+   *  the self-hosted webfonts) are restored into the media library; absent (e.g. in unit tests) → the content imports
    *  without binaries. */
   mediaRoot?: string;
   /** Sink for the one-time bootstrap notices (defaults to stdout via the caller). */
@@ -31,8 +31,8 @@ export interface SeedOptions {
 }
 
 /**
- * First-boot bootstrap. When the instance has NO users yet, create the super-admin and a
- * showcase "Example Project". Because public registration is invitation-only, this is the ONLY
+ * First-boot bootstrap. When the instance has NO users yet, create the super-admin and the
+ * example project: the SiteWright website (its pitch and documentation). Because public registration is invitation-only, this is the ONLY
  * way the first admin is created. The credentials default to the well-known
  * `admin@sitewright.example` / `123456` (never auto-generated); SW_ADMIN_EMAIL /
  * SW_ADMIN_PASSWORD override them.

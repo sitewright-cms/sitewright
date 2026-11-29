@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /// <reference lib="dom" />
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { SEARCH_JS, renderSearchBox } from '../src/search.js';
+import { SEARCH_CSS, SEARCH_JS, renderSearchBox } from '../src/search.js';
 import { encodeDeltas, tokenize, type SearchIndexFile, type SearchTextFile } from '../src/index.js';
 
 // Behavioral coverage for the shipped runtime: ranking, phrase filtering, snippets, duplicate
@@ -74,10 +74,16 @@ function makeFiles(pages: FixturePage[], lang = 'en'): { index: SearchIndexFile;
   };
 }
 
-function mount(files: { index: SearchIndexFile; text: SearchTextFile }, opts: { lang?: string } = {}): void {
+/** Where the publish build puts the runtime: the reserved `_assets/_sw/` directory under the site root. */
+const RUNTIME = `${SITE}_assets/_sw/c-search.js`;
+
+function mount(
+  files: { index: SearchIndexFile; text: SearchTextFile },
+  opts: { lang?: string; script?: string } = {},
+): void {
   document.documentElement.setAttribute('lang', opts.lang ?? 'en');
   // The runtime resolves URLs from its own <script src> — this is also what proves sub-folder hosting.
-  document.body.innerHTML = `<script src="${SITE}c-search.js"></script>${renderSearchBox({ limit: 10 })}`;
+  document.body.innerHTML = `<script src="${opts.script ?? RUNTIME}"></script>${renderSearchBox({ limit: 10 })}`;
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string) => {
@@ -138,6 +144,20 @@ describe('Search runtime behavior (jsdom)', () => {
     mount(makeFiles([{ u: '/', t: 'Home', body: 'welcome to the homepage' }]));
     await type('homepage');
     expect(hits()[0]?.getAttribute('href')).toBe('https://example.com/sub/');
+  });
+
+  it('links a nested page to the site, not into the runtime directory', async () => {
+    // ★ The runtime sits in `_assets/_sw/`. The index was fetched from the site root, but the results
+    // were resolved beside the SCRIPT, so every hit linked to `…/_assets/_sw/<page>/`, a 404.
+    mount(makeFiles([{ u: '/showcase/carousel/', t: 'Carousel', body: 'one slider component' }]));
+    await type('slider');
+    expect(hits()[0]?.getAttribute('href')).toBe('https://example.com/sub/showcase/carousel/');
+  });
+
+  it('still links correctly from an older build whose runtime sat at the site root', async () => {
+    mount(makeFiles([{ u: '/roofing/', t: 'Roofing', body: 'slate roofs' }]), { script: `${SITE}c-search.js` });
+    await type('slate');
+    expect(hits()[0]?.getAttribute('href')).toBe('https://example.com/sub/roofing/');
   });
 
   it('does not match a phrase that spans two blocks', async () => {
@@ -310,3 +330,14 @@ describe('the runtime lives in _assets/_sw/ but the index does not', () => {
   });
 });
 
+
+describe('the default look of a result', () => {
+  it('tints each hit from the text colour, so a site dark by its own theme toggle gets it too', () => {
+    // The hover tint used to switch on the visitor's SYSTEM colour scheme: black on a dark-themed site
+    // (invisible) whenever the visitor's system was light. A tint mixed from currentColor follows the site.
+    const rule = (selector: string): string => SEARCH_CSS.split('}').find((r) => r.startsWith(`${selector}{`)) ?? '';
+    expect(rule('.sw-search-hit')).toContain('background:color-mix(in srgb,currentColor 5%,transparent)');
+    expect(rule('.sw-search-hit:hover,.sw-search-hit:focus-visible')).toContain('background:color-mix(in srgb,currentColor 11%,transparent)');
+    expect(SEARCH_CSS).not.toContain('prefers-color-scheme');
+  });
+});

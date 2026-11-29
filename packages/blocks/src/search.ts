@@ -15,15 +15,17 @@ import { escapeAttr, escapeHtml } from './escape.js';
 export const SEARCH_CSS = [
   // :where() → zero specificity, so an author's own layout rules beat this default outright.
   ':where([data-sw-component="search"] [data-sw-part="results"]){display:flex;flex-direction:column;gap:.25rem}',
-  '.sw-search-hit{display:block;padding:.5rem .625rem;border-radius:.375rem;text-decoration:none;color:inherit}',
-  '.sw-search-hit:hover,.sw-search-hit:focus-visible{background:rgb(0 0 0/.05)}',
+  // Each hit is a faintly tinted card that deepens on hover. The tint is mixed from the TEXT colour, so it reads in
+  // light and dark alike, whichever way the site is dark: its own theme toggle or the visitor's system setting. The
+  // grey before each color-mix() is the fallback for a browser without it.
+  '.sw-search-hit{display:block;padding:.5rem .625rem;border-radius:.375rem;text-decoration:none;color:inherit;background:rgb(128 128 128/.08);background:color-mix(in srgb,currentColor 5%,transparent);transition:background-color .15s ease}',
+  '.sw-search-hit:hover,.sw-search-hit:focus-visible{background:rgb(128 128 128/.16);background:color-mix(in srgb,currentColor 11%,transparent)}',
   '.sw-search-hit-title{display:block;font-weight:600}',
   '.sw-search-hit-desc{display:block;font-size:.875em;opacity:.75}',
   '.sw-search-hit-snippet{display:block;font-size:.875em;opacity:.85;margin-top:.125rem}',
   '.sw-search-hit-snippet mark{background:rgb(255 214 0/.35);color:inherit;padding:0 .1em;border-radius:.15em}',
   // The visually-hidden live region that announces the result count.
   '[data-sw-component="search"] [data-sw-part="status"]{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}',
-  '@media (prefers-color-scheme: dark){.sw-search-hit:hover,.sw-search-hit:focus-visible{background:rgb(255 255 255/.08)}}',
 ].join('');
 
 export const SEARCH_JS = `(function(){
@@ -366,10 +368,11 @@ export const SEARCH_JS = `(function(){
           var hit = hits[i];
           var a = document.createElement('a');
           a.className = 'sw-search-hit';
-          // Resolved against the index URL, so sub-folder and /sites/<slug>/ hosting both work.
-          // '' would resolve to the SCRIPT's own URL (WHATWG: an empty reference returns the
-          // base unchanged), so every home-page result linked to c-search.js. '.' means "this directory".
-          a.href = new URL(hit.page.u.replace(/^\\//, '') || '.', here).href;
+          // Resolved against the SITE ROOT (where the index is), so sub-folder and /sites/<slug>/
+          // hosting both work. Not against 'here': the runtime sits in '_assets/_sw/', so every hit
+          // linked into that directory. '' would resolve to the base itself (WHATWG: an empty
+          // reference returns the base unchanged); '.' means "this directory", the site's home page.
+          a.href = new URL(hit.page.u.replace(/^\\//, '') || '.', root).href;
           var title = document.createElement('span');
           title.className = 'sw-search-hit-title';
           title.textContent = hit.page.t || hit.page.u;

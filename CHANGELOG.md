@@ -18,6 +18,19 @@ The running version of an instance is reported at `GET /version` (baked into the
   the side the shop chose (or, in a market, that market's currency), then Pay now and a quiet Back. The progress
   line under the checkout button ("Checking availability…") no longer leaves a gap when it is empty. A published
   site picks this up on its next publish.
+- **Site search results open the page they name.** Every result linked into the site's internal runtime folder
+  (`/_assets/_sw/features/…`), so clicking one gave a "not found" page, in the preview and on a published site
+  alike. Results now link to the page itself, whether the site is served at a domain root, in a sub-folder or under
+  `/sites/<slug>/`. A published site picks this up on its next publish.
+- **A search box is no longer indexed as page content.** On a site with a search box on many pages, its "nothing
+  matched" message was indexed on each of them: every one matched a search for those words, and the message showed
+  up inside other results' snippets. Search boxes are now left out of the index.
+
+### Changed
+
+- **Search results look like results.** Each one now sits on a faint card that deepens when it is hovered or
+  focused, in light and dark alike. The tint follows the site's own theme: the old hover colour followed the
+  visitor's system setting instead, so on a site switched to dark by its theme toggle it was invisible.
 
 ## [0.87.0] — 2026-11-29
 

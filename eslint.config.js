@@ -20,6 +20,10 @@ export default tseslint.config(
       // bleed it guards against, at a second path: linting the primary checkout reported 1389
       // errors that all belonged to `.claude/worktrees/entrymerge`.
       '.claude/**',
+      // The docs-media capture tools' downloads (a whole OpenScreen release, setup-openscreen.sh) and captures, both
+      // git-ignored: third-party code and binaries, not this repo's.
+      'scripts/docs-media/.tools/**',
+      'scripts/docs-media/out/**',
     ],
   },
   js.configs.recommended,
@@ -101,11 +105,12 @@ export default tseslint.config(
     },
   },
   {
-    // The clone-fidelity gate CLI tools are Node ESM scripts that ALSO embed browser-context functions
-    // serialized into Playwright's page.evaluate (document/window/getComputedStyle/scroll*/timers) — so
-    // they need BOTH global sets. They do trusted, operator-controlled file I/O (glob the .pnpm store,
-    // write reports) and index runtime-built arrays, same allowance as the build scripts + browser runtimes.
-    files: ['packages/site-import/tools/**/*.mjs'],
+    // The clone-fidelity gate CLI tools — and the docs-media capture scripts, which film the editor the same
+    // way — are Node ESM scripts that ALSO embed browser-context functions serialized into Playwright's
+    // page.evaluate (document/window/getComputedStyle/scroll*/timers) — so they need BOTH global sets. They
+    // do trusted, operator-controlled file I/O (glob the .pnpm store, write reports and captures) and index
+    // runtime-built arrays, same allowance as the build scripts + browser runtimes.
+    files: ['packages/site-import/tools/**/*.mjs', 'scripts/docs-media/**/*.mjs'],
     languageOptions: {
       globals: { ...globals.node, ...globals.browser },
     },

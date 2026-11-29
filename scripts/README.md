@@ -127,3 +127,9 @@ scripts/waf/run.sh --image ghcr.io/sitewright-cms/sitewright:0.81.0 --mode block
 The WAF blocks at paranoia level 1 and also LOGS level-2 matches (tagged `PL2` in the summary), so one
 run shows both. Sign-in and setup go to the API directly (port + 1000), so only the traffic under test is
 measured. Both containers and the throwaway admin are removed afterwards unless `--keep`.
+
+## `docs-media/` — the website's screenshots and screen videos
+
+Films the editor on a throwaway capture slot for the SiteWright website's 61 media slots, finishes the videos with
+OpenScreen, and uploads the results into the website project. [`docs-media/README.md`](docs-media/README.md) has the
+whole procedure, the scene list and the traps.

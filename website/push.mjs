@@ -47,6 +47,8 @@ async function pushSettings() {
       mainNav: read('chrome/mainNav.hbs'),
       footer: read('chrome/footer.hbs'),
       criticalCss: read('chrome/critical.css'),
+      // The loading animation (chrome/preloader.html) as a custom preloader on the platform's own backdrop.
+      effects: { ...current.website?.effects, ...patch.website?.effects, preloaderEffect: 'none', preloaderCode: read('chrome/preloader.html'), preloaderBackdrop: true },
     },
   };
   await api('PUT', `/projects/${PROJECT}/content/settings/settings`, next);

@@ -4,6 +4,28 @@
 .ws-link{background-image:linear-gradient(currentColor,currentColor);background-size:0% 1px;background-position:0 100%;background-repeat:no-repeat;transition:background-size .25s,color .2s}
 .ws-link:hover{background-size:100% 1px;color:var(--sw-color-primary)}
 
+/* The header's height, exactly. The platform keeps --sw-header-h free above the content; its default is sized for its
+   own taller header, which left a strip of page between this bar and every page's header. Bar and token now agree. */
+:root{--sw-header-h:4.25rem}
+#main-nav .ws-bar>.navbar{height:calc(4.25rem - 1px);min-height:0;padding-block:0}
+#main-nav .ws-mbar{height:4.25rem;min-height:0;padding-block:0}
+
+/* The mobile menu's open and close buttons: a quiet rounded square, the icon at its bold weight. */
+.ws-navbtn{display:inline-grid;place-items:center;width:2.5rem;height:2.5rem;border-radius:.8rem;border:1px solid color-mix(in oklab,var(--sw-color-base-content) 14%,transparent);background:color-mix(in oklab,var(--sw-color-base-content) 4%,transparent);color:var(--sw-color-base-content);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ws-navbtn svg{width:1.25rem;height:1.25rem}
+.ws-navbtn:hover{background:color-mix(in oklab,var(--sw-color-primary) 12%,transparent);border-color:color-mix(in oklab,var(--sw-color-primary) 40%,transparent);color:var(--sw-color-primary)}
+@media (prefers-reduced-motion:no-preference){.ws-navbtn{transition:background-color .2s,border-color .2s,color .2s,transform .15s}.ws-navbtn:active{transform:scale(.92)}}
+#sw-nav-drawer:focus-visible~.navbar-end .ws-navbtn{outline:2px solid var(--sw-color-primary);outline-offset:2px}
+
+/* The current section in the nav (desktop bar, its dropdowns and the mobile drawer): a brand-tinted pill. daisyUI 5
+   styles only .menu-active; the nav marks the current page with .active and aria-current. */
+#main-nav .menu li>a.active,#main-nav .menu summary.active{color:var(--sw-color-primary);background:color-mix(in oklab,var(--sw-color-primary) 12%,transparent);font-weight:600}
+#main-nav .menu li>a.active:hover{background:color-mix(in oklab,var(--sw-color-primary) 18%,transparent)}
+[data-sw-theme="dark"] #main-nav .menu li>a.active,[data-sw-theme="dark"] #main-nav .menu summary.active{color:#C4B8FF;background:color-mix(in oklab,#A99CFF 18%,transparent)}
+
+/* Page headers sit on the dark shader in both themes: the link back to the parent takes the light brand indigo. */
+.ws-hero-link{color:#C4B8FF}
+
 /* Sticky header: a hairline shadow once the page scrolls (the platform toggles html.sw-scrolled). */
 @media (prefers-reduced-motion:no-preference){#main-nav .ws-bar{transition:box-shadow .3s ease}}
 html.sw-scrolled #main-nav .ws-bar{box-shadow:0 1px 12px rgba(15,23,42,.08)}

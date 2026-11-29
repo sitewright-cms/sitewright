@@ -1,0 +1,24 @@
+<style>
+/* The SiteWright mark builds itself while the page loads: the L draws, the two blocks drop onto it, a thin line runs
+   underneath. Theme colours throughout, so it suits both themes; still in reduced motion. */
+.ws-pl{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none}
+.ws-pl-in{position:relative;display:flex;flex-direction:column;align-items:center;gap:1.25rem}
+.ws-pl-in::before{content:"";position:absolute;left:50%;top:56px;width:240px;height:240px;margin:-120px 0 0 -120px;border-radius:50%;background:radial-gradient(circle,color-mix(in oklab,var(--sw-color-primary,#4F2DD8) 26%,transparent) 0%,transparent 68%);filter:blur(6px);animation:ws-pl-glow 2s ease-in-out infinite}
+.ws-pl-mark{position:relative;width:112px;height:112px;color:var(--sw-color-base-content,#0F172A);overflow:visible}
+.ws-pl-mark path{fill:none;stroke:currentColor;stroke-width:7;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:104;stroke-dashoffset:104;animation:ws-pl-draw 2s cubic-bezier(.65,0,.35,1) infinite}
+.ws-pl-mark rect{transform-box:fill-box;transform-origin:50% 100%}
+.ws-pl-b1{fill:var(--sw-color-accent,#14B8A6);animation:ws-pl-b1 2s infinite}
+.ws-pl-b2{fill:var(--sw-color-primary,#4F2DD8);animation:ws-pl-b2 2s infinite}
+.ws-pl-line{position:relative;width:148px;height:3px;border-radius:3px;overflow:hidden;background:color-mix(in oklab,var(--sw-color-base-content,#0F172A) 10%,transparent)}
+.ws-pl-line::after{content:"";position:absolute;inset:0;width:40%;border-radius:3px;background:linear-gradient(90deg,var(--sw-color-primary,#4F2DD8),var(--sw-color-accent,#14B8A6));animation:ws-pl-run 1.2s cubic-bezier(.65,0,.35,1) infinite}
+@keyframes ws-pl-draw{0%{stroke-dashoffset:104;opacity:1}38%{stroke-dashoffset:0}86%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes ws-pl-b1{0%,30%{transform:translateY(-34px) scale(.9);opacity:0;animation-timing-function:cubic-bezier(.34,1.56,.64,1)}48%{transform:none;opacity:1}86%{opacity:1;transform:none}100%{opacity:0;transform:none}}
+@keyframes ws-pl-b2{0%,44%{transform:translateY(-34px) scale(.9);opacity:0;animation-timing-function:cubic-bezier(.34,1.56,.64,1)}62%{transform:none;opacity:1}86%{opacity:1;transform:none}100%{opacity:0;transform:none}}
+@keyframes ws-pl-glow{0%,100%{opacity:.55;transform:scale(.9)}50%{opacity:1;transform:scale(1.05)}}
+@keyframes ws-pl-run{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+@media (prefers-reduced-motion:reduce){.ws-pl-in::before,.ws-pl-mark path,.ws-pl-mark rect,.ws-pl-line::after{animation:none}.ws-pl-mark path{stroke-dashoffset:0}.ws-pl-line::after{width:100%}}
+</style>
+<div class="ws-pl"><div class="ws-pl-in">
+  <svg class="ws-pl-mark" viewBox="0 0 96 96" aria-hidden="true"><path d="M30 18 V72 H78" /><rect class="ws-pl-b1" x="40" y="52" width="26" height="14" rx="3" /><rect class="ws-pl-b2" x="40" y="35" width="26" height="14" rx="3" /></svg>
+  <div class="ws-pl-line"></div>
+</div></div>

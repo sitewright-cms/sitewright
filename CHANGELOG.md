@@ -9,6 +9,29 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Added
+
+- **A git deploy shows how far it has got.** Deploying to a git target (GitHub Pages and the like) showed only
+  "Pushing to gh-pages…" under a moving bar until it finished. The deploy window now follows each step: the files
+  being staged (150/317), packing, the upload as megabytes of the whole with its measured speed, and then "Waiting for
+  GitHub to receive and accept the push…". It ends on what was sent and how long the push took. Over SSH it counts
+  git's own objects, as git reports no total size.
+- **"How to deploy to GitHub Pages"**, a button on a git target's form. It opens the steps from an empty GitHub
+  account to a live site: the `<owner>.github.io` repository, a fine-grained token that can write to that repository
+  only (a link fills in most of it), this target's fields, the first deploy, GitHub's own Pages switch, and the
+  site's Production URL. Once the form holds a GitHub repository, the steps name it and link straight to its
+  settings, and they warn when the repository would serve the site in a sub-folder.
+
+### Changed
+
+- **A large git deploy is no longer cut off at a minute.** The whole push had 60 seconds (120 over SSH), so a site
+  too large to upload in that time failed partway through an upload that was still moving. A push now fails when
+  nothing moves for a minute (two over SSH), when the remote has not answered five minutes after receiving the whole
+  push, or after 15 minutes in all. Packing the site, which happens on the server, no longer counts against it.
+- **Search results look like results.** Each one now sits on a faint card that deepens when it is hovered or
+  focused, in light and dark alike. The tint follows the site's own theme: the old hover colour followed the
+  visitor's system setting instead, so on a site switched to dark by its theme toggle it was invisible.
+
 ### Fixed
 
 - **A shop's card checkout shows its order summary properly.** After a buyer chose to pay by card, the step that
@@ -25,12 +48,6 @@ The running version of an instance is reported at `GET /version` (baked into the
 - **A search box is no longer indexed as page content.** On a site with a search box on many pages, its "nothing
   matched" message was indexed on each of them: every one matched a search for those words, and the message showed
   up inside other results' snippets. Search boxes are now left out of the index.
-
-### Changed
-
-- **Search results look like results.** Each one now sits on a faint card that deepens when it is hovered or
-  focused, in light and dark alike. The tint follows the site's own theme: the old hover colour followed the
-  visitor's system setting instead, so on a site switched to dark by its theme toggle it was invisible.
 
 ## [0.87.0] — 2026-11-29
 

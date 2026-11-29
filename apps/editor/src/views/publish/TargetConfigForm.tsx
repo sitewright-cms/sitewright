@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Globe } from 'lucide-react';
+import { CircleHelp, Globe } from 'lucide-react';
 import { CustomDomainsPanel } from './CustomDomainsPanel';
 import {
   api,
@@ -12,8 +12,9 @@ import {
   type UpdateDeployTargetConfig,
 } from '../../api';
 import { ConnectionTestPanel } from './ConnectionTestPanel';
+import { GitHubPagesGuide } from './GitHubPagesGuide';
 import { Field, TextArea } from '../settings/ui';
-import { toggleInput, primaryButton, ghostButton, fieldLabel } from '../../theme';
+import { toggleInput, primaryButton, ghostButton, fieldLabel, smallGhostButton } from '../../theme';
 import { localSiteUrl } from '../../lib/local-site-url';
 
 /** The wizard protocols. `ftp` covers the FTP/FTPS family (a TLS toggle picks plain vs FTPS). */
@@ -93,6 +94,7 @@ export function TargetConfigForm({
   const [deployedSinceOpened, setDeployedSinceOpened] = useState(false);
   const demoNeedsAck = demo && !editing?.demo && (!!editing?.lastDeployedAt || deployedSinceOpened);
   const [busy, setBusy] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // FTP family — a TLS toggle selects ftp vs ftps (locked on edit; protocol is immutable).
@@ -501,6 +503,15 @@ export function TargetConfigForm({
 
       {protocol === 'git' && (
         <>
+          {/* GitHub Pages is where most git targets point, and the steps outside this form (the repository, a token
+              scoped to it, GitHub's own Pages switch) are where a first deploy gets stuck. */}
+          <div>
+            <button type="button" className={smallGhostButton} onClick={() => setGuideOpen(true)}>
+              <CircleHelp className="h-3.5 w-3.5" aria-hidden />
+              How to deploy to GitHub Pages
+            </button>
+          </div>
+          {guideOpen && <GitHubPagesGuide repoUrl={repoUrl} branch={branch} onClose={() => setGuideOpen(false)} />}
           <label className="block">
             <span className={fieldLabel}>Authentication</span>
             <select aria-label="Git auth method" className="sw-brand-focus w-full rounded-lg border border-white/60 dark:border-white/10 bg-white/70 dark:bg-slate-900/70 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 shadow-sm outline-none" value={gitAuth} onChange={(e) => setGitAuth(e.target.value as 'token' | 'key')}>

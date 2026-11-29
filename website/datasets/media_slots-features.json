@@ -249,7 +249,9 @@
         "kind": "video",
         "ratio": "16x10",
         "alt": "A product added to the cart, the cart drawer opened and a test-mode checkout completed, ending on the order status page",
-        "capture": "Fixture shop with Stripe in test mode: add two products, open the cart, check out with a test card, land on the thank-you page; 15 s"
+        "capture": "Fixture shop with Stripe in test mode: add two products, open the cart, check out with a test card, land on the thank-you page; 15 s",
+        "video": "/media/sitewright/3MWuMy-feat_shop_checkout.mp4",
+        "poster": "/media/sitewright/5vAqD2-feat_shop_checkout-poster.jpg"
       }
     },
     {

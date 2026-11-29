@@ -6,6 +6,7 @@
 // scenes are independent and can be re-run in any order. Editor scenes run at 1600×1000 CSS px (the main tab bar
 // wraps at 1440), at 1.5× (2400×1500), so a zoomed-in video stays sharp.
 import { launch, signedIn, glide, tap, typeSlowly, shot, record, zoomOn, fastForward, api, ok, BASE, SITES_DOMAIN } from './lib.mjs';
+import { readFileSync } from 'node:fs';
 import { ADMIN } from './admin.mjs';
 
 const EDITOR = { width: 1600, height: 1000 };
@@ -1003,14 +1004,20 @@ Object.assign(scenes, {
 });
 
 // ── batch 3: the DEMO COPY (seed-batch2.mjs demo, served by demo-serve.sh) ──────────────────────────────
-const DEMO = process.env.DEMO_BASE ?? 'http://127.0.0.1:8765';
+const DEMO = process.env.DEMO_BASE ?? 'https://127.0.0.1:8765';
 
 /** A page of the demo copy, consent already answered (a returning visitor), ready to film. */
 async function demoPage(path) {
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1.5, reducedMotion: 'reduce' });
+  // The local copy's certificate is a throwaway self-signed one (demo-serve.sh).
+  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1.5, reducedMotion: 'reduce', ignoreHTTPSErrors: true });
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log(`  ! page error: ${e.message}`));
+  // CAPTURE_OVERRIDE_CART=<dir with cart.js + cart.css>: films a cart fix that is merged but not yet in the slot's
+  // release (the runtime and its rules as the next release ships them; see PR #1316).
+  const override = process.env.CAPTURE_OVERRIDE_CART;
+  if (override) await page.route('**/_assets/_sw/cart.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: readFileSync(`${override}/cart.js`, 'utf8') }));
   await page.goto(`${DEMO}${path}`, { waitUntil: 'networkidle' });
+  if (override) await page.addStyleTag({ content: readFileSync(`${override}/cart.css`, 'utf8') });
   await page.getByRole('button', { name: 'Accept all' }).click({ timeout: 4000 }).catch(() => {});
   await page.waitForTimeout(1200);
   return page;
@@ -1041,6 +1048,163 @@ Object.assign(scenes, {
     await page.waitForTimeout(700);
     await stop({ hold: 300, clickZooms: false });
     await page.context().close();
+  },
+});
+
+Object.assign(scenes, {
+  // The shop on a demo copy: two products into the cart, the buyer's details, the order confirmed, paid (in the page).
+  async feat_shop_checkout() {
+    const page = await demoPage('/shop/');
+    await glide(page, { x: 800, y: 900 }, 10);
+    const stop = await record(page, 'feat_shop_checkout');
+    await page.waitForTimeout(800);
+    await tap(page, page.getByRole('button', { name: 'Add to cart' }).nth(0), { ms: 800, after: 900 });
+    await tap(page, page.getByRole('button', { name: 'Close' }).last(), { ms: 600, after: 500 });
+    await tap(page, page.getByRole('button', { name: 'Add to cart' }).nth(2), { ms: 800, after: 700 });
+    if (!(await page.getByRole('textbox', { name: /Your name/ }).isVisible())) await tap(page, page.getByRole('button', { name: /Shopping Cart/ }), { ms: 700, after: 800 });
+    // In on the drawer's lower half, where the buyer's details, the checkout button and the review are.
+    const d = await page.getByRole('dialog', { name: 'Your cart' }).boundingBox();
+    const zoom = await zoomOn({ x: d.x, y: d.y + d.height * 0.45, width: d.width, height: d.height * 0.55 }, 3);
+    await tap(page, page.getByRole('textbox', { name: /Your name/ }), { ms: 600, after: 150 });
+    await typeSlowly(page, 'Jordan Lee', 60);
+    await tap(page, page.getByRole('textbox', { name: /Email/ }), { ms: 400, after: 150 });
+    await typeSlowly(page, 'jordan@fastmail.com', 45);
+    await tap(page, page.getByRole('textbox', { name: /Delivery address/ }), { ms: 400, after: 150 });
+    await typeSlowly(page, '2140 Folsom St, San Francisco', 40);
+    await tap(page, page.getByRole('button', { name: 'Pay with card' }), { ms: 600, after: 1200 });
+    await tap(page, page.locator('[data-sw-part="review-pay"]'), { ms: 700, after: 300 });
+    zoom();
+    await page.waitForLoadState('networkidle').catch(() => {});
+    await page.waitForTimeout(2600);
+    await stop({ hold: 300, clickZooms: false });
+    await page.context().close();
+  },
+});
+
+// ── batch 3: an agent at work ───────────────────────────────────────────────────────────────────────
+// The calls are REAL MCP calls to the slot (tools/call over /mcp, with a project token made for the take and revoked
+// after it); the terminal beside the editor shows them as an agent's session would, and the editor's preview follows
+// each write live, as it does for any change made elsewhere.
+const AUTUMN = [
+  `<section class="mx-auto max-w-3xl px-6 pt-16 pb-10 text-center">
+  <span class="text-sm font-semibold uppercase tracking-[0.18em] text-primary">New season</span>
+  <h1 class="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">The autumn collection</h1>
+  <p class="mt-5 text-lg leading-relaxed opacity-70">Heavier fabrics, warmer colours, the same studio mark. In the shop from October.</p>
+</section>`,
+  `
+<section class="mx-auto max-w-5xl px-6 pb-12">
+  <h2 class="text-2xl font-bold">Made for the cold months</h2>
+  <div class="mt-6 grid gap-4 sm:grid-cols-3">
+    <div class="rounded-2xl border border-base-300 p-5"><h3 class="font-bold">Heavyweight cotton</h3><p class="mt-2 text-sm opacity-70">400 gsm, garment-dyed, made to last a decade.</p></div>
+    <div class="rounded-2xl border border-base-300 p-5"><h3 class="font-bold">Rust and moss</h3><p class="mt-2 text-sm opacity-70">Two new colours, taken from the studio walls.</p></div>
+    <div class="rounded-2xl border border-base-300 p-5"><h3 class="font-bold">Made to order</h3><p class="mt-2 text-sm opacity-70">Printed when you buy it, so nothing goes to waste.</p></div>
+  </div>
+</section>`,
+  `
+<section class="mx-auto max-w-5xl px-6 pb-20">
+  <div class="rounded-3xl bg-primary p-8 text-center text-primary-content">
+    <h2 class="text-2xl font-bold">Be first in line</h2>
+    <p class="mt-2 opacity-80">One email when the collection drops. Nothing else.</p>
+    <a class="btn mt-5" href="/shop/">Visit the shop</a>
+  </div>
+</section>`,
+];
+
+/** A terminal window drawn into the page (a top-layer popover, above the editor's dialog). */
+const TERMINAL_JS = `(() => {
+  const t = document.createElement('div');
+  t.id = '__agent_term';
+  t.setAttribute('popover', 'manual');
+  t.style.cssText = 'position:fixed;inset:auto;left:76px;top:210px;width:500px;height:500px;margin:0;padding:0;border:1px solid #1e293b;border-radius:16px;background:#0b1020;color:#e2e8f0;box-shadow:0 30px 80px rgba(2,6,23,.45);overflow:hidden;font:15px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+  const dot = (c) => '<span style="width:12px;height:12px;border-radius:50%;background:' + c + '"></span>';
+  t.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;background:#111831;border-bottom:1px solid #1e293b">' + dot('#f87171') + dot('#fbbf24') + dot('#34d399') + '<span style="margin-left:10px;color:#94a3b8;font-size:13px">claude · northwind-site</span></div><div id="__agent_body" style="padding:18px 20px;white-space:pre-wrap;overflow-wrap:anywhere"></div>';
+  document.body.append(t);
+  t.showPopover();
+})();`;
+
+/** Appends a line to the terminal: [text, colour] runs, typed in when `typed` (ms per character). */
+async function termLine(page, runs, typed = 0) {
+  const id = await page.evaluate(() => { const d = document.createElement('div'); d.style.marginTop = '8px'; d.id = 'l' + Math.random().toString(36).slice(2); document.getElementById('__agent_body').append(d); return d.id; });
+  for (const [text, color] of runs) {
+    const span = await page.evaluate(([lid, c]) => { const s = document.createElement('span'); s.style.color = c; s.id = 's' + Math.random().toString(36).slice(2); document.getElementById(lid).append(s); return s.id; }, [id, color]);
+    if (!typed) { await page.evaluate(([sid, tx]) => { document.getElementById(sid).textContent = tx; }, [span, text]); continue; }
+    for (let i = 1; i <= text.length; i++) {
+      await page.evaluate(([sid, tx]) => { document.getElementById(sid).textContent = tx; }, [span, text.slice(0, i)]);
+      await page.waitForTimeout(typed);
+    }
+  }
+}
+
+Object.assign(scenes, {
+  async way_agent() {
+    const a = await api(ADMIN.email, ADMIN.password);
+    const { projects } = await ok(a.get('/projects'), 'projects');
+    const pid = projects.find((p) => p.slug === 'example').id;
+    await ok(a.put(`/projects/${pid}/content/page/autumn`, { data: { id: 'autumn', path: 'autumn', title: 'Autumn collection', status: 'published', data: {}, source: AUTUMN[0] } }), 'autumn page');
+    const { token } = await ok(a.post(`/projects/${pid}/api-keys`, { data: { name: 'Claude Code', role: 'member', capabilities: ['content:read', 'content:write'], expiresInDays: 1 } }), 'token');
+    let rpc = 0;
+    const mcp = async (name, args) => {
+      const res = await fetch(`${BASE}/mcp`, { method: 'POST', headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: ++rpc, method: 'tools/call', params: { name, arguments: args } }) });
+      const body = await res.json();
+      if (body.error || body.result?.isError) throw new Error(`${name}: ${JSON.stringify(body.error ?? body.result).slice(0, 300)}`);
+      return body.result;
+    };
+    try {
+      const page = await editor(VIDEO);
+      await page.getByRole('button', { name: /^Autumn collection/ }).first().click();
+      await page.getByRole('button', { name: 'Content Editor', exact: true }).click();
+      const preview = page.frameLocator('iframe[title="Preview"]');
+      await preview.locator('h1').waitFor();
+      await page.getByRole('button', { name: 'Preview: Mobile' }).click();
+      await page.waitForTimeout(1500);
+      await page.evaluate(TERMINAL_JS);
+      await glide(page, { x: 1300, y: 860 }, 10);
+      const C = { prompt: '#5eead4', you: '#f8fafc', tool: '#a5b4fc', dim: '#94a3b8', ok: '#86efac', done: '#f8fafc' };
+      const stop = await record(page, 'way_agent');
+      // In on the terminal's first lines, where the prompt is typed…
+      let zoom = await zoomOn({ x: 76, y: 210, width: 500, height: 240 }, 3);
+      await page.waitForTimeout(700);
+      await termLine(page, [['> ', C.prompt], ['Add a features section and a call to action to the autumn page.', C.you]], 38);
+      await page.waitForTimeout(500);
+      zoom();
+      // Then the terminal and the preview together, while the agent works.
+      zoom = await zoomOn({ x: 76, y: 160, width: 920, height: 620 }, 2);
+      const fast = fastForward(1.6);
+      await termLine(page, [['⏺ ', C.tool], ['get_page', C.tool], ['  id: "autumn"', C.dim]]);
+      const got = await mcp('get_page', { id: 'autumn' });
+      await termLine(page, [['  ⎿ ', C.dim], [`one section · ${Math.round(JSON.parse(got.content[0].text).source.length / 100) / 10} kB`, C.dim]]);
+      await page.waitForTimeout(500);
+      await termLine(page, [['⏺ ', C.tool], ['patch_page', C.tool], ['  + features (3 cards)', C.dim]]);
+      const r1 = JSON.parse((await mcp('patch_page', { page: { id: 'autumn', source: AUTUMN[0] + AUTUMN[1] } })).content[0].text);
+      await termLine(page, [['  ⎿ ', C.dim], [`saved · changed: ${r1.changed.join(', ')}`, C.ok]]);
+      await preview.getByRole('heading', { name: 'Made for the cold months' }).waitFor();
+      await page.waitForTimeout(400);
+      await preview.getByRole('heading', { name: 'Made for the cold months' }).evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      await page.waitForTimeout(1100);
+      await termLine(page, [['⏺ ', C.tool], ['patch_page', C.tool], ['  + call to action', C.dim]]);
+      const r2 = JSON.parse((await mcp('patch_page', { page: { id: 'autumn', source: AUTUMN[0] + AUTUMN[1] + AUTUMN[2] } })).content[0].text);
+      await termLine(page, [['  ⎿ ', C.dim], [`saved · changed: ${r2.changed.join(', ')}`, C.ok]]);
+      await preview.getByRole('heading', { name: 'Be first in line' }).waitFor();
+      await page.waitForTimeout(400);
+      await preview.getByRole('heading', { name: 'Be first in line' }).evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      await page.waitForTimeout(1100);
+      await termLine(page, [['⏺ ', C.tool], ['preview_page', C.tool], ['  mobile · tablet · desktop', C.dim]]);
+      const shots = await mcp('preview_page', { page: { id: 'autumn' }, viewports: ['mobile', 'tablet', 'desktop'] });
+      const images = shots.content.filter((c) => c.type === 'image').length;
+      await termLine(page, [['  ⎿ ', C.dim], [`${images} screenshots · rendered as published`, C.ok]]);
+      fast();
+      await page.waitForTimeout(500);
+      await termLine(page, [['● ', C.prompt], ['Done: the autumn page has a features section and a call to action.', C.done]], 14);
+      await page.waitForTimeout(2200);
+      zoom();
+      await page.waitForTimeout(700);
+      // Nobody moves the mouse in this one: no cursor.
+      await stop({ hold: 300, clickZooms: false, look: { cursor: { show: false } } });
+      await page.context().close();
+    } finally {
+      for (const k of (await ok(a.get(`/projects/${pid}/api-keys`), 'keys')).items ?? []) await ok(a.delete(`/projects/${pid}/api-keys/${k.id}`), 'revoke');
+      await a.delete(`/projects/${pid}/content/page/autumn`);
+    }
   },
 });
 

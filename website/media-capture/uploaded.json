@@ -318,5 +318,25 @@
     "id": "gxXzwh",
     "url": "/media/sitewright/gxXzwh-doc_consent_banner.png",
     "sha": "ae11a927e66594679b8c96e1c769a3d41be14f719369448c612276fba28a1a36"
+  },
+  "way_agent.mp4": {
+    "id": "792LIn",
+    "url": "/media/sitewright/792LIn-way_agent.mp4",
+    "sha": "6978a59bdd0afdd9aacf2f5402a7d2ae1735d95de176b236a5a2da7f1df196da"
+  },
+  "way_agent-poster.jpg": {
+    "id": "zrdsse",
+    "url": "/media/sitewright/zrdsse-way_agent-poster.jpg",
+    "sha": "50575c769042476dd253f9cc14a45cc8417579461501f0e78960a5d03514b73a"
+  },
+  "feat_shop_checkout.mp4": {
+    "id": "3MWuMy",
+    "url": "/media/sitewright/3MWuMy-feat_shop_checkout.mp4",
+    "sha": "03332c435894fecc0b1727b2080ef7bbda2d7d7fef49ed5d2ed1d711b982872a"
+  },
+  "feat_shop_checkout-poster.jpg": {
+    "id": "5vAqD2",
+    "url": "/media/sitewright/5vAqD2-feat_shop_checkout-poster.jpg",
+    "sha": "a1510cd9a78c8fdfdac5617da5f6b29c82791ef24d6624fd3d5aeb539c460f2e"
   }
 }

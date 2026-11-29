@@ -319,10 +319,16 @@ async function audit() {
 async function demo() {
   const { item } = await ok(a.get(`/projects/${pid}/content/settings/settings`), 'settings');
   const shop = item.website.shop;
-  if (!shop.channels.some((c) => c.kind === 'checkout')) {
-    const checkout = { kind: 'checkout', key: 'card', gatewayId: GATEWAY, email: 'orders@northwindstudio.com', fields: [{ key: 'name', type: 'text', required: true }, { key: 'mail', type: 'email', required: true }, { key: 'address', type: 'textarea', required: true }] };
-    await patchWebsite({ shop: { ...shop, enabled: true, currency: { position: 'before', decimals: 2, ...shop.currency, code: 'USD' }, channels: [checkout, ...shop.channels] } });
-  }
+  // The buyer comes back to a thank-you page that reads the order (`{{sw-order-status}}`).
+  const checkout = { kind: 'checkout', key: 'card', gatewayId: GATEWAY, email: 'orders@northwindstudio.com', returnPath: '/thank-you/', fields: [{ key: 'name', type: 'text', required: true }, { key: 'mail', type: 'email', required: true }, { key: 'address', type: 'textarea', required: true }] };
+  await patchWebsite({ shop: { ...shop, enabled: true, currency: { position: 'before', decimals: 2, ...shop.currency, code: 'USD' }, channels: [checkout, ...shop.channels.filter((c) => c.kind !== 'checkout')] } });
+  const thanks = `<section class="mx-auto max-w-2xl px-6 py-20 text-center">
+  <span class="text-sm font-semibold uppercase tracking-[0.18em] text-primary">Order received</span>
+  <h1 class="mt-4 text-4xl font-bold tracking-tight">Thank you!</h1>
+  <p class="mt-4 text-lg opacity-70">Your merch is on its way to the print shop. A receipt is in your inbox.</p>
+  <div class="mt-10 rounded-3xl border border-base-300 p-6 text-left shadow-xl">{{sw-order-status}}</div>
+</section>`;
+  await ok(a.put(`/projects/${pid}/content/page/thank-you`, { data: { id: 'thank-you', path: 'thank-you', title: 'Thank you', status: 'published', data: {}, source: thanks } }), 'thank-you page');
   // The checkout button and the new field read their labels from the catalog (`shop.<key>`).
   await patchWebsite({ translations: { 'shop.card': { en: 'Pay with card', de: 'Mit Karte bezahlen', es: 'Pagar con tarjeta' }, 'shop.mail': { en: 'Email', de: 'E-Mail', es: 'Correo electrónico' } } });
   const source = `<section class="mx-auto grid max-w-6xl gap-12 px-6 py-20 lg:grid-cols-[1fr_1.2fr]">

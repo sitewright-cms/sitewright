@@ -116,7 +116,9 @@
         "kind": "video",
         "ratio": "16x10",
         "alt": "Claude Code calling SiteWright tools while the editor shows the page appear",
-        "capture": "Terminal (Claude Code) left, editor right; put_page then preview_page; 15 s"
+        "capture": "Terminal (Claude Code) left, editor right; put_page then preview_page; 15 s",
+        "video": "/media/sitewright/792LIn-way_agent.mp4",
+        "poster": "/media/sitewright/zrdsse-way_agent-poster.jpg"
       }
     },
     {

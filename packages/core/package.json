@@ -1,6 +1,6 @@
 {
   "name": "@sitewright/core",
-  "version": "0.86.1",
+  "version": "0.87.0",
   "description": "Pure domain logic for SiteWright: immutable block-tree operations, partial resolution, binding resolution, and project validation.",
   "license": "Apache-2.0",
   "type": "module",

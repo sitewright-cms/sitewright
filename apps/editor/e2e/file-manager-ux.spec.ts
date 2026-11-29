@@ -42,6 +42,11 @@ test('the upload affordance is a branded button; the native input is hidden', as
 
 test('Upload / Search stock / Search unused sit on one row', async ({ page }) => {
   const panel = await openManager(page, 'fmrow');
+  // The panel slides in from the right edge (a 300 ms `translate` transition). Measure the row once it is at rest:
+  // read mid-slide, each button is caught at a different point of the move, and the order looks reversed.
+  await expect
+    .poll(() => panel.evaluate((el) => el.getAnimations().length === 0 && el.getBoundingClientRect().right <= innerWidth))
+    .toBe(true);
   const names = ['Upload files', 'Search stock images', 'Search for unused files'];
   const boxes = [];
   for (const n of names) {

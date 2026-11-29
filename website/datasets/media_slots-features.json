@@ -91,7 +91,8 @@
         "kind": "image",
         "ratio": "16x9",
         "alt": "A site with the consent banner open on its Customize panel showing four categories",
-        "capture": "A fixture site with consent on (layout bar), click Customize; crop to the banner and a held-back YouTube placeholder"
+        "capture": "A fixture site with consent on (layout bar), click Customize; crop to the banner and a held-back YouTube placeholder",
+        "image": "/media/sitewright/n4cYLI-feat_consent_banner.png"
       }
     },
     {
@@ -192,7 +193,8 @@
         "kind": "image",
         "ratio": "16x9",
         "alt": "The Page Audit tab listing background images served larger than they display",
-        "capture": "Page editor → Page Audit on a fixture page with two oversized CSS backgrounds; crop to the oversized-images list"
+        "capture": "Page editor → Page Audit on a fixture page with two oversized CSS backgrounds; crop to the oversized-images list",
+        "image": "/media/sitewright/udAebu-feat_media_audit.png"
       }
     },
     {
@@ -268,7 +270,9 @@
         "kind": "video",
         "ratio": "16x10",
         "alt": "A visitor choosing a haircut, a day and a free time in the booking widget and confirming the booking",
-        "capture": "Fixture salon site with two people and a busy Google calendar: pick Haircut, a day, a time, fill name and email, confirm; 12 s"
+        "capture": "Fixture salon site with two people and a busy Google calendar: pick Haircut, a day, a time, fill name and email, confirm; 12 s",
+        "video": "/media/sitewright/UnpOxH-feat_booking_widget.mp4",
+        "poster": "/media/sitewright/W2c973-feat_booking_widget-poster.jpg"
       }
     },
     {

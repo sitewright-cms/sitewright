@@ -64,12 +64,15 @@ function server() {
 
 // The look on the website: the video fills the page's own browser-window frame, so no wallpaper, padding, corners or
 // shadow of OpenScreen's. A cursor about twice the system size, which reads at the ~640 px the site shows a video at.
+// No click "impact": it jolts the whole frame on each click, and with no padding that shows the backdrop at the edges
+// for a few frames. The backdrop is a quiet neutral in case anything ever does.
 export const LOOK = {
+  wallpaper: '#f1f5f9',
   padding: 0,
   borderRadius: 0,
   shadowIntensity: 0,
   motionBlurAmount: 0.25,
-  cursor: { show: true, size: 2.4, smoothing: 0.3, motionBlur: 0.3, clickBounce: 1, clickImpact: true },
+  cursor: { show: true, size: 2.4, smoothing: 0.3, motionBlur: 0.3, clickBounce: 1, clickImpact: false },
 };
 
 /**

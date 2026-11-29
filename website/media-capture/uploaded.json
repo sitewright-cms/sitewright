@@ -4,35 +4,20 @@
     "url": "/media/sitewright/1xLnzn-doc_brand_identity.png",
     "sha": "dff4f94a5e27b04f62c5de9aea2f2a41e9d58ee8ad73beeff89e36c6c7b64091"
   },
-  "hero_product.webm": {
-    "id": "dViyHC",
-    "url": "/media/sitewright/dViyHC-hero_product.webm",
-    "sha": "92d88bf1cfe16f9886d2f48f726ad944b304f82216ae078041e0217490bc68eb"
-  },
   "hero_product-poster.jpg": {
     "id": "P2LTD9",
     "url": "/media/sitewright/P2LTD9-hero_product-poster.jpg",
     "sha": "c54f568f64d013a1256732cbab0504f671b5649278cd0fe305079f85b4d967dd"
-  },
-  "way_developer.webm": {
-    "id": "F9Q9in",
-    "url": "/media/sitewright/F9Q9in-way_developer.webm",
-    "sha": "1ce48eaa7ab3c45c885f39478b18c9e7f48116726847b9b181fe35d318faf6fe"
   },
   "way_developer-poster.jpg": {
     "id": "D4Reb3",
     "url": "/media/sitewright/D4Reb3-way_developer-poster.jpg",
     "sha": "d57e79e5ffd0e83dbc1d856a18501575cb817c3444bd3181590b04d5fcf2d1e6"
   },
-  "way_client.webm": {
-    "id": "a0v7nH",
-    "url": "/media/sitewright/a0v7nH-way_client.webm",
-    "sha": "b3a7dffa9ecfb2f2d7c96154d974bc5ee05b1ee077f8e4a1f75724563dffa651"
-  },
   "way_client-poster.jpg": {
     "id": "RVlnIQ",
     "url": "/media/sitewright/RVlnIQ-way_client-poster.jpg",
-    "sha": "d230ce7d9fbc0eeeceb62d7c1e1df61a5ab282b493c7d2861a5349b3c113b44f"
+    "sha": "ea7738cce69eabe197dd4b785f8a478ea26fe2552353115d9e40c98714d50608"
   },
   "agent_mobile.png": {
     "id": "2I1uXb",
@@ -49,11 +34,6 @@
     "url": "/media/sitewright/hjqAE8-agent_desktop.png",
     "sha": "e2e6b33338a168c52326172d2f68dfaa001edd6e207473f8db455a161d5081cf"
   },
-  "feat_editor_code.webm": {
-    "id": "5vA4lr",
-    "url": "/media/sitewright/5vA4lr-feat_editor_code.webm",
-    "sha": "9cf25b2dfe2bc7d062671a747f74d5283535ba8e1e7d9778a69e83b7c48d1aad"
-  },
   "feat_editor_code-poster.jpg": {
     "id": "DBCU7y",
     "url": "/media/sitewright/DBCU7y-feat_editor_code-poster.jpg",
@@ -64,15 +44,10 @@
     "url": "/media/sitewright/v8umDp-feat_editor_library.png",
     "sha": "095f2db66d3047f9fa9664ebbf8cbee45554a535576ff6848089358416e64bd2"
   },
-  "feat_templating_click.webm": {
-    "id": "jAxv9t",
-    "url": "/media/sitewright/jAxv9t-feat_templating_click.webm",
-    "sha": "c09a488dc838cadee1486d2ff73bde191ba5c3f010b93841ae52e4f9203cf55f"
-  },
   "feat_templating_click-poster.jpg": {
     "id": "zgwZjf",
     "url": "/media/sitewright/zgwZjf-feat_templating_click-poster.jpg",
-    "sha": "4380dac290cbca0c5b95fad6180c6c9765a5ac06b4c218630627d011128357de"
+    "sha": "cf3d741796cb1ff7f8e69385584d4d54624a9654939b9d709fdab24c71280190"
   },
   "feat_templating_entry.png": {
     "id": "uyeoWL",
@@ -149,15 +124,10 @@
     "url": "/media/sitewright/YmiF9d-doc_datasets_editor.png",
     "sha": "9f0cc1d970fae0ac27bf5076b9f39badf75f95de290383f20f03649890bcfaf4"
   },
-  "doc_client_editing.webm": {
-    "id": "RaR20z",
-    "url": "/media/sitewright/RaR20z-doc_client_editing.webm",
-    "sha": "bff31e3d7d2de17f29794904680cd74cecd5aee8636eb29783b2cf19357b6f9e"
-  },
   "doc_client_editing-poster.jpg": {
     "id": "piHs8a",
     "url": "/media/sitewright/piHs8a-doc_client_editing-poster.jpg",
-    "sha": "8847d1b3ebc9487d8ef919e1a059f6947ac781e6aaf8bb6af419c91125a9c4bb"
+    "sha": "3ee51c4891a20b49ea185040c5b84f635af8fec3434a338b54637fd7c555a2af"
   },
   "doc_chrome_skeleton.png": {
     "id": "1rAnoU",
@@ -194,25 +164,15 @@
     "url": "/media/sitewright/5MOz42-doc_access_keys.png",
     "sha": "78357c02adcaeef281a307297a237dd5ec11b59c464b2e13a9f84b483a7d67c7"
   },
-  "feat_components_studio.webm": {
-    "id": "qoEItg",
-    "url": "/media/sitewright/qoEItg-feat_components_studio.webm",
-    "sha": "c69ba2cd81724bc4cbfa184629a21da4903fb55ee3b2d9506da0042abf24dacf"
-  },
   "feat_components_studio-poster.jpg": {
     "id": "IZ2i1m",
     "url": "/media/sitewright/IZ2i1m-feat_components_studio-poster.jpg",
-    "sha": "d73be4a07f8133a1e629d1c53844222708b58a734f63e14712b26b19346db698"
-  },
-  "feat_languages_add.webm": {
-    "id": "ABw6ra",
-    "url": "/media/sitewright/ABw6ra-feat_languages_add.webm",
-    "sha": "8ac0ffd58f29993b9c0a3bf07cffbfc4d439013ec1443144de48e4bfb3aed97c"
+    "sha": "fa93d30075fe135806a90f1be6be1f107c7a4b7be2379cca263db1641ac8a729"
   },
   "feat_languages_add-poster.jpg": {
     "id": "yOXwSD",
     "url": "/media/sitewright/yOXwSD-feat_languages_add-poster.jpg",
-    "sha": "9b009d8814f47ffcbad3e5877ba31b8e05ad055925f5e83fb84e9e9ac8cc4cf8"
+    "sha": "8df735ccf074f046ab35d4b34ee21326fd39c76eefb749f3835335ac07bfa44f"
   },
   "hero_product.mp4": {
     "id": "7IS4fN",
@@ -227,7 +187,7 @@
   "way_client.mp4": {
     "id": "ULBAjJ",
     "url": "/media/sitewright/ULBAjJ-way_client.mp4",
-    "sha": "0de7963198d434d5d54443e9b2a2baeb7356825f8d9f9a5c757906bf32346e7b"
+    "sha": "93c2826d07141e2e9c3858ce85cd78fd21d2eedba9b9b7e42f9353da2d1cc1be"
   },
   "tile_forms.png": {
     "id": "6H8TPR",
@@ -277,17 +237,17 @@
   "feat_templating_click.mp4": {
     "id": "76VIIv",
     "url": "/media/sitewright/76VIIv-feat_templating_click.mp4",
-    "sha": "2a7e4804d261cc3f8c562dd69ca3cc537d51517eefa818f459184f8e5f8b274d"
+    "sha": "f224b0e5b91b3c5cd7503c68b08ca7bf7857ab9689905973e0865509d826fdd0"
   },
   "feat_components_studio.mp4": {
     "id": "naKICL",
     "url": "/media/sitewright/naKICL-feat_components_studio.mp4",
-    "sha": "88e446452a0ca6feb36f61e80992aaadace0d2e276ee8737d132e1f1cc7f3456"
+    "sha": "5586075205666d97ad399cb529b5e30816ea5bb561ebd5d1cd989e3c9c3a8e40"
   },
   "feat_languages_add.mp4": {
     "id": "P7yfAZ",
     "url": "/media/sitewright/P7yfAZ-feat_languages_add.mp4",
-    "sha": "438dc780d65dec73ce5bb9129bd0f4cfb9d974f43c8e7d46f33550be5892f3cc"
+    "sha": "1a7e7ac34663ef5e9a68c030a55dd7f06e5573c82ffab91655d9068329a7a6d9"
   },
   "feat_forms_inbox.png": {
     "id": "b3Uf1Z",
@@ -312,7 +272,7 @@
   "doc_client_editing.mp4": {
     "id": "WfWmF1",
     "url": "/media/sitewright/WfWmF1-doc_client_editing.mp4",
-    "sha": "d1822e5bf5fd454d7a0aaa3f289799f346ac5b897e2c75e6ec021db331c2b150"
+    "sha": "471c04c0a0791b49c9cbbc4541dd9359229b8267cc50cbc72980b45cec0a6495"
   },
   "doc_deploy_wizard.png": {
     "id": "4YPpG0",
@@ -333,5 +293,30 @@
     "id": "XLj81F",
     "url": "/media/sitewright/XLj81F-doc_demo_toggle.png",
     "sha": "a7127471bf32e86af33f7f4950e8920842abcd33fb52e80dc41d6d37a49caa46"
+  },
+  "feat_consent_banner.png": {
+    "id": "n4cYLI",
+    "url": "/media/sitewright/n4cYLI-feat_consent_banner.png",
+    "sha": "ef642223521b16d9f656e2b0e5e7d05b4095a59305aebee124e57b12c2e97825"
+  },
+  "feat_media_audit.png": {
+    "id": "udAebu",
+    "url": "/media/sitewright/udAebu-feat_media_audit.png",
+    "sha": "fb04dc5a106a19d266aff7a0b48cc99f7ac2d5c6c10126561841448b5009f4c0"
+  },
+  "feat_booking_widget.mp4": {
+    "id": "UnpOxH",
+    "url": "/media/sitewright/UnpOxH-feat_booking_widget.mp4",
+    "sha": "91fd89bd16e1e6bcb5cb751c12e0c8367a02cd7ec221a95341409c480ed4284d"
+  },
+  "feat_booking_widget-poster.jpg": {
+    "id": "W2c973",
+    "url": "/media/sitewright/W2c973-feat_booking_widget-poster.jpg",
+    "sha": "7945341ab0d9a14d5bebc11c074c104b2c9b85052c9623adf68786fddc6f577a"
+  },
+  "doc_consent_banner.png": {
+    "id": "gxXzwh",
+    "url": "/media/sitewright/gxXzwh-doc_consent_banner.png",
+    "sha": "ae11a927e66594679b8c96e1c769a3d41be14f719369448c612276fba28a1a36"
   }
 }

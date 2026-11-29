@@ -256,19 +256,29 @@ export async function record(page, slot) {
     enc.stdin.end();
     await enc.done;
     console.log(`  · ${slot}: ${(t1 - t0).toFixed(1)} s, ${frames.length} frames (${(frames.length / (t1 - t0)).toFixed(1)} fps painted), ${done.events.length} pointer events, ${done.zooms.length} zooms`);
-    // OpenScreen's export, then the web encode: H.264 for every browser, moov first so it starts while it loads.
-    const polished = join(work, `${slot}-openscreen.mp4`);
-    const result = await polish({ source, title: slot, events: done.events, zooms: done.zooms, speeds: done.speeds, clickZooms: opts.clickZooms ?? true, look: opts.look, out: polished, fps: 60 });
-    const path = join(OUT, `${slot}.mp4`);
-    await ffmpeg(['-i', polished, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(opts.crf ?? 26), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', path]).done;
-    const poster = join(OUT, `${slot}-poster.jpg`);
-    // At most 1920 px wide: it only stands in until the video plays (and the platform re-encodes JPEGs wider than 2400).
-    await ffmpeg([...(opts.posterAt != null ? ['-ss', String(opts.posterAt)] : ['-sseof', '-0.1']), '-i', path, '-frames:v', '1', '-vf', "scale='min(1920,iw)':-2", '-q:v', '3', poster]).done;
-    mkdirSync(join(OUT, 'review'), { recursive: true });
-    const sheet = polished.replace(/\.mp4$/, '-sheet.png');
-    if (existsSync(sheet)) writeFileSync(join(OUT, 'review', `${slot}-sheet.png`), readFileSync(sheet));
-    rmSync(polished, { force: true });
-    console.log(`  ✓ ${slot}.mp4  ${result.autoZooms} click zooms`);
-    return { path, poster };
+    // The take, kept beside its source: `node refinish.mjs <slot>` finishes it again (a new look) without re-recording.
+    const saved = { events: done.events, zooms: done.zooms, speeds: done.speeds, opts: { clickZooms: opts.clickZooms, look: opts.look, crf: opts.crf, posterAt: opts.posterAt } };
+    writeFileSync(join(work, `${slot}-take.json`), `${JSON.stringify(saved)}\n`);
+    return finish(slot, saved);
   };
+}
+
+/** Finishes a recorded take (OUT/work/<slot>-source.mp4 + its take): OpenScreen, the web encode, the poster. */
+export async function finish(slot, take) {
+  const work = join(OUT, 'work');
+  const source = join(work, `${slot}-source.mp4`);
+  const opts = take.opts ?? {};
+  const polished = join(work, `${slot}-openscreen.mp4`);
+  const result = await polish({ source, title: slot, events: take.events, zooms: take.zooms, speeds: take.speeds, clickZooms: opts.clickZooms ?? true, look: opts.look, out: polished, fps: 60 });
+  const path = join(OUT, `${slot}.mp4`);
+  await ffmpeg(['-i', polished, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(opts.crf ?? 26), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', path]).done;
+  const poster = join(OUT, `${slot}-poster.jpg`);
+  // At most 1920 px wide: it only stands in until the video plays (and the platform re-encodes JPEGs wider than 2400).
+  await ffmpeg([...(opts.posterAt != null ? ['-ss', String(opts.posterAt)] : ['-sseof', '-0.1']), '-i', path, '-frames:v', '1', '-vf', "scale='min(1920,iw)':-2", '-q:v', '3', poster]).done;
+  mkdirSync(join(OUT, 'review'), { recursive: true });
+  const sheet = polished.replace(/\.mp4$/, '-sheet.png');
+  if (existsSync(sheet)) writeFileSync(join(OUT, 'review', `${slot}-sheet.png`), readFileSync(sheet));
+  rmSync(polished, { force: true });
+  console.log(`  ✓ ${slot}.mp4  ${result.autoZooms} click zooms`);
+  return { path, poster };
 }

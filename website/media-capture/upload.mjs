@@ -18,7 +18,7 @@ const cookie = readFileSync(process.env.SW2003_COOKIE ?? '/tmp/claude-1000/-work
 const MANIFEST = join(here, 'uploaded.json');
 const manifest = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, 'utf8')) : {};
 // Slots that show another slot's capture.
-const ALIAS = { doc_inline_editing: 'doc_client_editing' };
+const ALIAS = { doc_inline_editing: 'doc_client_editing', doc_booking_widget: 'feat_booking_widget' };
 
 async function send(path, method, file) {
   const form = new FormData();

@@ -294,7 +294,58 @@ async function domains() {
   console.log('domains: 2 verified, 1 pending');
 }
 
-const sections = { stats, ranks, forms, orders, bookings, targets, domains };
+// ── a page with oversized images, for the Page Audit's own image check ──────────────────────────────────
+// A CSS background and two plain <img>s without a srcset, each shown far smaller than the file: what Lighthouse
+// misses and the audit lists.
+async function audit() {
+  const source = `<section class="mx-auto max-w-5xl px-6 py-20">
+  <h1 class="text-4xl font-bold tracking-tight">Press kit</h1>
+  <p class="mt-4 max-w-2xl text-lg opacity-70">Logos, photos and a short studio profile for journalists and partners.</p>
+  <div class="mt-10 grid gap-6 sm:grid-cols-3">
+    <div class="h-40 rounded-2xl bg-[url(/media/example/0Kt7or-proj-flint.png)] bg-cover bg-center"></div>
+    <img src="/media/example/rSb3Dh-team-ines.png" alt="Inés Romero" class="h-40 w-40 rounded-2xl object-cover">
+    <img src="/media/example/l5o6Jm-brand-icon.png" alt="Northwind mark" class="h-20 w-20">
+  </div>
+</section>`;
+  await ok(a.put(`/projects/${pid}/content/page/press`, { data: { id: 'press', path: 'press', title: 'Press kit', status: 'published', data: {}, source } }), 'press page');
+  console.log('audit: press page with oversized images');
+}
+
+// ── a DEMO COPY of Northwind for the shop and booking videos ─────────────────────────────────────────
+// A demo copy answers checkout and bookings in the page (packages/blocks/src/demo-runtime.ts), so the videos show the
+// real flow with nothing sent anywhere. It keeps only checkout and order-form channels, so the shop gains a checkout
+// channel, and a "Book a call" page carries the booking widget. Deployed to the throwaway SFTP server (`targets`
+// first); `demo-serve.sh` then serves those files on this machine for the scenes.
+async function demo() {
+  const { item } = await ok(a.get(`/projects/${pid}/content/settings/settings`), 'settings');
+  const shop = item.website.shop;
+  if (!shop.channels.some((c) => c.kind === 'checkout')) {
+    const checkout = { kind: 'checkout', key: 'card', gatewayId: GATEWAY, email: 'orders@northwindstudio.com', fields: [{ key: 'name', type: 'text', required: true }, { key: 'mail', type: 'email', required: true }, { key: 'address', type: 'textarea', required: true }] };
+    await patchWebsite({ shop: { ...shop, enabled: true, currency: { position: 'before', decimals: 2, ...shop.currency, code: 'USD' }, channels: [checkout, ...shop.channels] } });
+  }
+  // The checkout button and the new field read their labels from the catalog (`shop.<key>`).
+  await patchWebsite({ translations: { 'shop.card': { en: 'Pay with card', de: 'Mit Karte bezahlen', es: 'Pagar con tarjeta' }, 'shop.mail': { en: 'Email', de: 'E-Mail', es: 'Correo electrónico' } } });
+  const source = `<section class="mx-auto grid max-w-6xl gap-12 px-6 py-20 lg:grid-cols-[1fr_1.2fr]">
+  <div>
+    <span class="text-sm font-semibold uppercase tracking-[0.18em] text-primary">Book a call</span>
+    <h1 class="mt-4 text-5xl font-bold tracking-tight">Thirty minutes, no slides.</h1>
+    <p class="mt-6 text-lg leading-relaxed opacity-70">Tell us what you are building. We will tell you how we would approach it, what it costs and how long it takes. Free, and no follow-up spam.</p>
+  </div>
+  <div class="rounded-3xl border border-base-300 p-6 shadow-xl">{{sw-booking "discovery"}}</div>
+</section>`;
+  await ok(a.put(`/projects/${pid}/content/page/book`, { data: { id: 'book', path: 'book', title: 'Book a call', status: 'published', data: {}, source } }), 'book page');
+  await ok(a.post(`/projects/${pid}/publish`, { data: {} }), 'publish');
+  const { items } = await ok(a.get(`/projects/${pid}/deploy-targets`), 'targets');
+  const target = items.find((t) => t.name === 'Studio server');
+  if (!target) throw new Error('run the `targets` section first');
+  if (!target.demo) await ok(a.put(`/projects/${pid}/deploy-targets/${target.id}`, { data: { demo: true, demoAck: true } }), 'demo on');
+  const res = await a.post(`/projects/${pid}/deploy-targets/${target.id}/deploy/stream`, { data: {}, timeout: 600_000 });
+  const text = await res.text();
+  if (!/event: done/.test(text)) throw new Error(`demo deploy: ${res.status()} ${text.slice(-400)}`);
+  console.log(`demo: deployed a demo copy to ${target.host}${target.remoteDir}`);
+}
+
+const sections = { stats, ranks, forms, orders, bookings, targets, domains, audit, demo };
 const wanted = process.argv.slice(2);
 for (const name of wanted.length ? wanted : Object.keys(sections)) {
   if (!sections[name]) throw new Error(`no section "${name}"`);

@@ -954,6 +954,96 @@ Object.assign(scenes, {
   },
 });
 
+Object.assign(scenes, {
+  // Page Audit on a page with oversized images (seed-batch2.mjs audit): the audit's own list of images served larger
+  // than they are shown, which Lighthouse does not report.
+  async media_audit() {
+    const page = await editor();
+    await page.getByRole('button', { name: /^Press kit/ }).first().click();
+    await page.getByRole('button', { name: 'Page Audit', exact: true }).click();
+    await page.getByRole('button', { name: 'Desktop', exact: true }).click();
+    await page.getByRole('button', { name: 'Run Lighthouse audit' }).click();
+    await page.getByRole('button', { name: /Run Lighthouse audit|Run again|Re-run/ }).waitFor({ timeout: 240_000 });
+    await page.waitForTimeout(1500);
+    const heading = page.getByRole('heading', { name: 'Image sizing' });
+    await heading.scrollIntoViewIfNeeded();
+    await page.mouse.move(800, 500);
+    await page.mouse.wheel(0, 260);
+    await page.waitForTimeout(800);
+    await park(page);
+    await shot(page, 'feat_media_audit', { around: [heading, page.getByText(/A background cannot use a srcset/)], pad: 28 });
+    await page.context().close();
+  },
+});
+
+// ── batch 3: the published Northwind site, as a first-time visitor sees it ──────────────────────────────
+/** A first visit to a page of the slot's published Northwind site (no consent stored yet). */
+async function visit(path, opts = {}) {
+  const context = await browser.newContext({ viewport: { width: opts.width ?? 1600, height: opts.height ?? 1000 }, deviceScaleFactor: opts.scale ?? 1.5, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => console.log(`  ! page error: ${e.message}`));
+  await page.goto(`http://example.${SITES_DOMAIN}:${new URL(BASE).port}${path}`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  return page;
+}
+
+Object.assign(scenes, {
+  // The consent bar over a page whose YouTube embed it holds back; then its per-category preferences.
+  async consent() {
+    const page = await visit('/components/consent/');
+    const embed = page.getByRole('button', { name: 'Allow once' });
+    const bar = page.getByRole('button', { name: 'Accept all' });
+    await shot(page, 'doc_consent_banner', { around: [page.getByRole('heading', { name: 'Consent manager', level: 1 }), embed, bar], pad: 40 });
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await page.getByText('Strictly necessary').waitFor();
+    await page.waitForTimeout(800);
+    await shot(page, 'feat_consent_banner', { around: [page.getByText('We value your privacy'), page.getByRole('button', { name: 'Save preferences' }), page.getByRole('heading', { name: 'A gated YouTube embed' })], pad: 32 });
+    await page.context().close();
+  },
+});
+
+// ── batch 3: the DEMO COPY (seed-batch2.mjs demo, served by demo-serve.sh) ──────────────────────────────
+const DEMO = process.env.DEMO_BASE ?? 'http://127.0.0.1:8765';
+
+/** A page of the demo copy, consent already answered (a returning visitor), ready to film. */
+async function demoPage(path) {
+  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1.5, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => console.log(`  ! page error: ${e.message}`));
+  await page.goto(`${DEMO}${path}`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Accept all' }).click({ timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  return page;
+}
+
+Object.assign(scenes, {
+  // A visitor books a discovery call: a day, a time, their name and email, booked. (A demo copy answers in the page.)
+  async feat_booking_widget() {
+    const page = await demoPage('/book/');
+    const widget = page.locator('[data-sw-booking]').first();
+    await widget.waitFor();
+    await glide(page, { x: 1150, y: 820 }, 10);
+    const stop = await record(page, 'feat_booking_widget');
+    await page.waitForTimeout(900);
+    const zoom = await zoomOn(widget, 2);
+    await page.waitForTimeout(500);
+    await tap(page, page.getByRole('button', { name: /^Tue, / }), { ms: 800, after: 700 });
+    await tap(page, page.getByRole('button', { name: /^Tue, .*, 10:30 AM/ }), { ms: 800, after: 800 });
+    await tap(page, page.getByRole('textbox', { name: 'Name' }), { ms: 600, after: 200 });
+    await typeSlowly(page, 'Maya Chen', 70);
+    await tap(page, page.getByRole('textbox', { name: 'Email' }), { ms: 500, after: 200 });
+    await typeSlowly(page, 'maya@brightloop.io', 55);
+    await page.waitForTimeout(400);
+    await tap(page, page.getByRole('button', { name: 'Book', exact: true }), { ms: 700, after: 400 });
+    await page.getByText('You are booked').waitFor();
+    await page.waitForTimeout(2400);
+    zoom();
+    await page.waitForTimeout(700);
+    await stop({ hold: 300, clickZooms: false });
+    await page.context().close();
+  },
+});
+
 const wanted = process.argv.slice(2);
 for (const name of wanted.length ? wanted : Object.keys(scenes)) {
   if (!scenes[name]) throw new Error(`no scene "${name}"`);

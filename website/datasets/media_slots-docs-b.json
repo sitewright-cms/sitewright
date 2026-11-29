@@ -147,7 +147,9 @@
         "kind": "video",
         "ratio": "16x10",
         "alt": "The booking widget: choosing a day, a time, entering a name and email, and the confirmation",
-        "capture": "Live site page with sw-booking consultation: pick next Tuesday, 10:00, fill name and email, book, confirmation shows; 12 s, 1440x900"
+        "capture": "Live site page with sw-booking consultation: pick next Tuesday, 10:00, fill name and email, book, confirmation shows; 12 s, 1440x900",
+        "video": "/media/sitewright/UnpOxH-feat_booking_widget.mp4",
+        "poster": "/media/sitewright/W2c973-feat_booking_widget-poster.jpg"
       }
     },
     {
@@ -168,7 +170,8 @@
         "kind": "image",
         "ratio": "16x10",
         "alt": "A site with the consent bar at the bottom and a video embed waiting for consent",
-        "capture": "Live demo site, private window: consent bar layout, Accept all / Reject all / Customize; a YouTube iframe below showing the Allow once / Always allow placeholder; 1440x900"
+        "capture": "Live demo site, private window: consent bar layout, Accept all / Reject all / Customize; a YouTube iframe below showing the Allow once / Always allow placeholder; 1440x900",
+        "image": "/media/sitewright/gxXzwh-doc_consent_banner.png"
       }
     },
     {

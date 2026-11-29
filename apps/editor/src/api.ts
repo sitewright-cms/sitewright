@@ -1157,14 +1157,21 @@ export interface DeployTestRequest {
   token?: string;
 }
 
-/** A streamed deploy progress event. FTP/SFTP report per-file (`connecting`/`uploading` + index/total);
- *  git reports coarse phases (`preparing`/`committing`/`pushing`) with no file count. FTP/SFTP also
- *  report the transfer diagnostics — `strategy` (per-file, or standalone rsync), `bytes`, `elapsedMs`
- *  (for throughput), and `skipped` (unchanged files served from the manifest). */
+/** A streamed deploy progress event. FTP/SFTP report per-file (`connecting`/`uploading` + index/total).
+ *  git reports `preparing` (files staged, index/total), `committing`, `packing`, `uploading` and
+ *  `confirming` (the pack is sent; the remote is checking it): over HTTPS the upload is `bytes` of
+ *  `bytesTotal`, over SSH git's own objects written (index/total) with `bytes` so far. (`pushing` is what
+ *  an older server sent instead.) FTP/SFTP also report the transfer diagnostics — `strategy` (per-file,
+ *  or standalone rsync), `bytes`, `elapsedMs` (for throughput), and `skipped` (unchanged files served
+ *  from the manifest). */
 export interface DeployProgressEvent {
-  phase: 'connecting' | 'checking' | 'uploading' | 'preparing' | 'committing' | 'pushing' | 'done';
+  phase: 'connecting' | 'checking' | 'uploading' | 'preparing' | 'committing' | 'packing' | 'pushing' | 'confirming' | 'done';
   total?: number;
   index?: number;
+  /** git over HTTPS, `uploading`/`confirming`: the size of the whole pack. */
+  bytesTotal?: number;
+  /** git `uploading`: the upload's measured speed, once it is known (not bytes over time: the first MB only fill a buffer). */
+  bytesPerSec?: number;
   file?: string;
   skipped?: number;
   removed?: number;
@@ -1179,7 +1186,8 @@ export interface DeployProgressEvent {
 }
 
 /** The `done` payload of a streamed deploy — FTP/SFTP report `files` + transfer diagnostics
- *  (`uploaded`/`skipped`/`removed`/`strategy`/`bytes`/`elapsedMs`); git reports `branch`/`commit`. */
+ *  (`uploaded`/`skipped`/`removed`/`strategy`/`bytes`/`elapsedMs`); git reports `branch`/`commit`, and
+ *  `bytes`/`elapsedMs` for what it sent. */
 export interface StreamDoneResult {
   protocol: string;
   files?: number;

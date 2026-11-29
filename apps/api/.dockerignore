@@ -2,6 +2,9 @@
 # drizzle MUST be included. Exclude only dev/source cruft.
 src
 test
+# A project export waiting to be unpacked (apps/api/example_projects/README.md): only the unpacked bundle ships.
+example_projects/*.zip
+example_projects/README.md
 e2e
 coverage
 test-results

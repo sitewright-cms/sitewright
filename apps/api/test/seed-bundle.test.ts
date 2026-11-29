@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -38,6 +38,14 @@ describe('committed showcase bundles', () => {
   it('ships the SiteWright website as the ONLY bundle', async () => {
     const dirs = await listSeedBundles();
     expect(dirs.map((d) => d.split('/').at(-1))).toEqual(['sitewright']);
+  });
+
+  it('an export zip dropped in to be unpacked (and the README) is not a bundle: only directories are', async () => {
+    const root = join(work, 'example_projects');
+    await mkdir(join(root, 'sitewright'), { recursive: true });
+    await writeFile(join(root, 'sitewright-export.zip'), 'PK');
+    await writeFile(join(root, 'README.md'), '# Example projects');
+    expect(await listSeedBundles(root)).toEqual([join(root, 'sitewright')]);
   });
 
   it('every bundle parses against the CURRENT export schemas and imports cleanly (ids preserved)', async () => {

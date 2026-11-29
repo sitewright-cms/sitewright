@@ -38,3 +38,7 @@ coverage/
 
 # Task worktrees (see CONTRIBUTING) — a full checkout of another branch, never this one's source.
 .wt/
+
+# A project export dropped in for the seed: unpacked into a bundle dir by `pnpm export-example --from-zip`,
+# never committed itself (see apps/api/example_projects/README.md).
+apps/api/example_projects/*.zip

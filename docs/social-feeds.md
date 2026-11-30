@@ -1,4 +1,7 @@
-# Social feeds
+# Data feeds (social feeds and the JSON feed)
+
+**Website settings → Data feeds** holds everything a site shows from elsewhere: the social feeds below, and the
+[JSON feed](#the-json-feed) behind `{{ website.json_data }}`.
 
 A project's latest posts from a **Facebook** page, an **Instagram** account, a **LinkedIn** company page or profile, and
 an **RSS/Atom** feed — fetched on a schedule into one dataset per channel, and shown on the site with `{{#sw-feed}}`.
@@ -13,7 +16,7 @@ Bright Data or Apify — and RSS is read directly, at no cost.
    access) and/or Apify's API token, and tick **Social feeds** under *Use it for*. A provider can serve keyword tracking,
    social feeds, or both; a use that is not ticked never reaches the account.
 2. **System Settings → Integrations → Social feeds**: the monthly budget all feeds share (default $5).
-3. **Website settings → Social feeds** (agency staff, i.e. platform admins and developers): per channel, the address,
+3. **Website settings → Data feeds** (agency staff, i.e. platform admins and developers): per channel, the address,
    the provider, the schedule, posts per fetch, posts kept and the kinds of post to keep. Clients see each feed's state,
    read only.
 
@@ -29,6 +32,22 @@ Bright Data or Apify — and RSS is read directly, at no cost.
 
 A new feed creates its dataset at once and fetches within a minute. **Fetch now** fetches outside the schedule.
 **Remove feed** deletes the dataset, its posts and the feed's media.
+
+## The JSON feed
+
+The **JSON feed** tab fetches one JSON document (public https, at most 2 MB, every redirect checked) on the same
+schedule choices, and before every publish and deploy when *Fetch on deploy* is on. The document as last fetched is
+`{{ website.json_data }}` in every template, in the preview and in the published site:
+
+```handlebars
+{{#each website.json_data.query.pages}}<h2>{{this.title}}</h2><p>{{this.extract}}</p>{{/each}}
+```
+
+It has no dataset, no posts and no public endpoint. A fetch that fails (an error status, not JSON, too large) keeps the
+last good document and shows the error on the feed. It replaces the **JSON data URL** that used to sit in the Site tile:
+a project that still has one set there keeps it (read at every publish, as before) until its JSON feed has fetched a
+first document, and the JSON feed form starts from that address. A new address drops the old address's document;
+removing the JSON feed forgets it. Clients see an RSS or JSON feed's address by its site only (it can carry a key).
 
 ## Data
 

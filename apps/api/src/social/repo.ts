@@ -2,16 +2,16 @@ import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'd
 import {
   SOCIAL_DEFAULTS,
   SOCIAL_POST_TYPES,
-  SocialChannelSchema,
+  DataFeedChannelSchema,
   SocialPostTypeSchema,
   SocialProviderIdSchema,
-  type SocialChannel,
+  type DataFeedChannel,
   type SocialPostType,
   type SocialProviderId,
   type SocialScheduleDays,
 } from '@sitewright/schema';
 import type { Database } from '../db/client.js';
-import { socialCharges, socialFeedPosts, socialFeeds, socialFeedsConfig } from '../db/schema.js';
+import { dataFeedSnapshots, socialCharges, socialFeedPosts, socialFeeds, socialFeedsConfig } from '../db/schema.js';
 import { newId } from '../id.js';
 
 /** The social feeds' monthly budget when an admin has set none. */
@@ -34,7 +34,7 @@ export interface FeedConfig {
 export interface Feed {
   id: string;
   projectId: string;
-  channel: SocialChannel;
+  channel: DataFeedChannel;
   sourceUrl: string;
   provider: SocialProviderId | null;
   enabled: boolean;
@@ -81,7 +81,7 @@ function feedOf(r: FeedRow): Feed {
   return {
     id: r.id,
     projectId: r.projectId,
-    channel: SocialChannelSchema.parse(r.channel),
+    channel: DataFeedChannelSchema.parse(r.channel),
     sourceUrl: r.sourceUrl,
     provider: provider.success ? provider.data : null,
     enabled: r.enabled,
@@ -109,10 +109,10 @@ export class SocialFeedRepository {
 
   async listForProject(projectId: string): Promise<Feed[]> {
     const rows = await this.db.select().from(socialFeeds).where(eq(socialFeeds.projectId, projectId));
-    return rows.map(feedOf).sort((a, b) => SocialChannelSchema.options.indexOf(a.channel) - SocialChannelSchema.options.indexOf(b.channel));
+    return rows.map(feedOf).sort((a, b) => DataFeedChannelSchema.options.indexOf(a.channel) - DataFeedChannelSchema.options.indexOf(b.channel));
   }
 
-  async get(projectId: string, channel: SocialChannel): Promise<Feed | null> {
+  async get(projectId: string, channel: DataFeedChannel): Promise<Feed | null> {
     const [row] = await this.db.select().from(socialFeeds).where(and(eq(socialFeeds.projectId, projectId), eq(socialFeeds.channel, channel)));
     return row ? feedOf(row) : null;
   }
@@ -128,7 +128,7 @@ export class SocialFeedRepository {
     return rows.map(feedOf);
   }
 
-  async create(input: { projectId: string; channel: SocialChannel; sourceUrl: string; provider: SocialProviderId | null; enabled: boolean; config: FeedConfig }): Promise<Feed> {
+  async create(input: { projectId: string; channel: DataFeedChannel; sourceUrl: string; provider: SocialProviderId | null; enabled: boolean; config: FeedConfig }): Promise<Feed> {
     const now = new Date();
     // 24 random characters: the id is the public endpoint's only key, so it must not be guessable.
     const id = `${newId()}${newId()}`.replace(/[^A-Za-z0-9]/g, '').slice(0, 24);
@@ -150,7 +150,56 @@ export class SocialFeedRepository {
   }
 
   async remove(id: string): Promise<void> {
-    await this.db.batch([this.db.delete(socialFeedPosts).where(eq(socialFeedPosts.feedId, id)), this.db.delete(socialFeeds).where(eq(socialFeeds.id, id))]);
+    await this.db.batch([
+      this.db.delete(socialFeedPosts).where(eq(socialFeedPosts.feedId, id)),
+      this.db.delete(dataFeedSnapshots).where(eq(dataFeedSnapshots.feedId, id)),
+      this.db.delete(socialFeeds).where(eq(socialFeeds.id, id)),
+    ]);
+  }
+
+  // ---- The JSON feed's document ----
+
+  async getSnapshot(feedId: string): Promise<{ data: unknown; bytes: number; fetchedAt: Date } | null> {
+    const [row] = await this.db.select().from(dataFeedSnapshots).where(eq(dataFeedSnapshots.feedId, feedId));
+    if (!row) return null;
+    try {
+      return { data: JSON.parse(row.data) as unknown, bytes: row.bytes, fetchedAt: row.fetchedAt };
+    } catch {
+      return null;
+    }
+  }
+
+  async snapshotBytes(feedId: string): Promise<number | null> {
+    const [row] = await this.db.select({ bytes: dataFeedSnapshots.bytes }).from(dataFeedSnapshots).where(eq(dataFeedSnapshots.feedId, feedId));
+    return row?.bytes ?? null;
+  }
+
+  /** Stores the document, only while the feed still exists (a read can end after its feed or project is gone). */
+  async putSnapshot(feedId: string, text: string, at = new Date()): Promise<boolean> {
+    const bytes = Buffer.byteLength(text, 'utf8');
+    const res = await this.db.run(sql`
+      INSERT INTO data_feed_snapshots (feed_id, data, bytes, fetched_at)
+      SELECT ${feedId}, ${text}, ${bytes}, ${at.getTime()}
+      WHERE EXISTS (SELECT 1 FROM social_feeds WHERE id = ${feedId})
+      ON CONFLICT (feed_id) DO UPDATE SET data = excluded.data, bytes = excluded.bytes, fetched_at = excluded.fetched_at`);
+    return res.rowsAffected === 1;
+  }
+
+  async deleteSnapshot(feedId: string): Promise<void> {
+    await this.db.delete(dataFeedSnapshots).where(eq(dataFeedSnapshots.feedId, feedId));
+  }
+
+  /**
+   * A project's JSON feed and when its document was fetched — one small indexed read, so the per-keystroke preview can
+   * tell whether the copy it holds is current without reading the document. null: no JSON feed.
+   */
+  async jsonSnapshotStamp(projectId: string): Promise<{ feedId: string; fetchedAt: number | null } | null> {
+    const [row] = await this.db
+      .select({ feedId: socialFeeds.id, fetchedAt: dataFeedSnapshots.fetchedAt })
+      .from(socialFeeds)
+      .leftJoin(dataFeedSnapshots, eq(dataFeedSnapshots.feedId, socialFeeds.id))
+      .where(and(eq(socialFeeds.projectId, projectId), eq(socialFeeds.channel, 'json')));
+    return row ? { feedId: row.feedId, fetchedAt: row.fetchedAt ? row.fetchedAt.getTime() : null } : null;
   }
 
   async countUsing(provider: string): Promise<number> {

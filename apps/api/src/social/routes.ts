@@ -2,12 +2,14 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   SOCIAL_DEFAULTS,
   SOCIAL_PROVIDER_IDS,
-  SocialChannelSchema,
+  DataFeedChannelSchema,
   SocialFeedInputSchema,
   SocialFeedsAdminInputSchema,
   channelNeedsProvider,
+  isPostChannel,
   normalizeSocialSource,
   type ProjectSocialFeeds,
+  type DataFeedChannel,
   type SocialChannel,
   type SocialFeedsAdminView,
   type SocialProviderChoice,
@@ -44,6 +46,8 @@ export interface SocialRouteDeps {
   content: Pick<SocialContentOps, 'ensureDataset'>;
   resolveProject: (req: FastifyRequest, access: 'content:read' | 'content:write') => Promise<{ ctx: ProjectContext; project: { id: string } }>;
   platformRoleOf: (userId: string) => Promise<'admin' | 'developer' | null>;
+  /** The website settings' JSON data URL (where it was set before data feeds), or undefined. */
+  legacyJsonDataUrl: (ctx: ProjectContext) => Promise<string | undefined>;
   requireInstanceAdmin: (req: FastifyRequest) => Promise<unknown>;
   /** The platform's public address (no trailing slash), or '' for root-relative addresses (sites it hosts itself). */
   publicBase: () => string;
@@ -54,8 +58,10 @@ export interface SocialRouteDeps {
 
 const FEED_ID_RE = /^[A-Za-z0-9]{24}$/;
 
+const isPostFeed = (feed: Feed): feed is Feed & { channel: SocialChannel } => isPostChannel(feed.channel);
+
 export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps): void {
-  const { repo, service, providers, providerStore, content, resolveProject, platformRoleOf, requireInstanceAdmin, publicBase, rl } = deps;
+  const { repo, service, providers, providerStore, content, resolveProject, platformRoleOf, legacyJsonDataUrl, requireInstanceAdmin, publicBase, rl } = deps;
 
   class Refused extends Error {
     constructor(
@@ -73,8 +79,8 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
     return ctx;
   }
 
-  const channelOf = (raw: string): SocialChannel => {
-    const parsed = SocialChannelSchema.safeParse(raw);
+  const channelOf = (raw: string): DataFeedChannel => {
+    const parsed = DataFeedChannelSchema.safeParse(raw);
     if (!parsed.success) throw new Refused(404, 'unknown channel');
     return parsed.data;
   };
@@ -100,13 +106,17 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
     return out;
   }
 
-  async function projectView(projectId: string, staffReader: boolean): Promise<ProjectSocialFeeds> {
+  async function projectView(ctx: ProjectContext, projectId: string, staffReader: boolean): Promise<ProjectSocialFeeds> {
     const feeds = await repo.listForProject(projectId);
     const endpointBase = publicBase();
+    // The JSON data URL of the website settings stays in force until a JSON feed replaces it: say so.
+    // Staff only: the address can carry a key.
+    const legacy = !staffReader || feeds.some((f) => f.channel === 'json') ? undefined : await legacyJsonDataUrl(ctx).catch(() => undefined);
     return {
       feeds: await Promise.all(feeds.map((f) => service.view(f, { staff: staffReader, endpointBase }))),
       canManage: staffReader,
       ...(staffReader ? { providers: await providerChoices() } : {}),
+      ...(legacy ? { legacyJsonDataUrl: legacy } : {}),
     };
   }
 
@@ -124,7 +134,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
     { config: rl(60) },
     handle(async (req, reply) => {
       const { ctx, project } = await resolveProject(req, 'content:read');
-      return reply.send(await projectView(project.id, (await platformRoleOf(ctx.userId)) !== null));
+      return reply.send(await projectView(ctx, project.id, (await platformRoleOf(ctx.userId)) !== null));
     }),
   );
 
@@ -172,7 +182,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
       if (!existing) {
         const feed = await repo.create({ projectId: ctx.projectId, channel, sourceUrl: source.url, provider, enabled: input.enabled ?? true, config });
         // The dataset exists from the start, so pages can be written against it before the first posts arrive.
-        await content.ensureDataset(ctx, channel);
+        if (isPostChannel(channel)) await content.ensureDataset(ctx, channel);
         return reply.code(201).send({ feed: await service.view(feed, { staff: true, endpointBase: publicBase() }) });
       }
       const sourceChanged = source.url !== existing.sourceUrl;
@@ -190,6 +200,8 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
         config,
         resetSource: sourceChanged || widened,
       });
+      // A JSON feed's document belongs to its old address: until the new one is read, the site has none from the feed.
+      if (sourceChanged && existing.channel === 'json') await repo.deleteSnapshot(existing.id);
       // A lower limit applies at once, not at the next fetch.
       const updated = (await repo.getById(existing.id))!;
       if (config.maxPosts < existing.config.maxPosts) await service.enforceRetention(updated, ctx);
@@ -278,7 +290,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
   };
 
   /** The feed's public JSON, from the cache while it is fresh. */
-  async function publicBody(feed: Feed): Promise<string> {
+  async function publicBody(feed: Feed & { channel: SocialChannel }): Promise<string> {
     const hit = cache.get(feed.id);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.body;
     const body = JSON.stringify(await service.publicFeed(feed, `${publicBase()}/feeds/${feed.id}/media`));
@@ -296,7 +308,8 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
     const m = /^([A-Za-z0-9]{24})\.json$/.exec(req.params.file);
     // A paused feed still serves its posts: pausing stops the fetching, not the site.
     const feed = m ? await repo.getById(m[1]!) : null;
-    if (!feed) return reply.code(404).header('access-control-allow-origin', '*').send({ error: 'no such feed' });
+    // The JSON feed is the site's build data, not a public stream.
+    if (!feed || !isPostFeed(feed)) return reply.code(404).header('access-control-allow-origin', '*').send({ error: 'no such feed' });
     return publicHeaders(reply).type('application/json; charset=utf-8').send(await publicBody(feed));
   });
 
@@ -310,7 +323,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
       const { feedId, file } = req.params;
       if (!serve || !FEED_ID_RE.test(feedId) || !/^[A-Za-z0-9]+-[A-Za-z0-9._-]+$/.test(file)) return reply.code(404).send({ error: 'not found' });
       const feed = await repo.getById(feedId);
-      if (!feed) return reply.code(404).send({ error: 'not found' });
+      if (!feed || !isPostFeed(feed)) return reply.code(404).send({ error: 'not found' });
       const assetId = file.slice(0, file.indexOf('-'));
       const published = (await repo.holdsMedia(feed.id, assetId)) || (await publicBody(feed)).includes(`/feeds/${feed.id}/media/${file}"`);
       if (!published) return reply.code(404).send({ error: 'not found' });

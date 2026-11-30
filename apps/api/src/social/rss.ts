@@ -18,7 +18,9 @@ const FEED_MAX_BYTES = 5 * 1024 * 1024;
 const PAGE_MAX_BYTES = 1536 * 1024;
 const TIMEOUT_MS = 15_000;
 const SUMMARY_MAX = 1200;
-const HEADERS = { accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5', 'user-agent': 'Mozilla/5.0 (compatible; SiteWright feed reader)' };
+/** How the platform names itself to a feed's server (some, like Wikipedia's API, turn away a request that does not). */
+export const FEED_USER_AGENT = 'Mozilla/5.0 (compatible; SiteWright feed reader)';
+const HEADERS = { accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5', 'user-agent': FEED_USER_AGENT };
 
 export class RssError extends Error {}
 

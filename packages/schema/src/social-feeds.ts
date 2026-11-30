@@ -27,6 +27,22 @@ export const SOCIAL_CHANNEL_LABELS: Readonly<Record<SocialChannel, string>> = {
 };
 
 /**
+ * DATA FEEDS are the social channels plus the JSON feed: a JSON document fetched on the same schedule (or before a
+ * deploy) and kept as a snapshot the build renders as `{{ website.json_data }}`. It has no posts and no dataset.
+ */
+export const DATA_FEED_CHANNELS = [...SOCIAL_CHANNELS, 'json'] as const;
+export const DataFeedChannelSchema = z.enum(DATA_FEED_CHANNELS);
+export type DataFeedChannel = z.infer<typeof DataFeedChannelSchema>;
+
+export const DATA_FEED_LABELS: Readonly<Record<DataFeedChannel, string>> = { ...SOCIAL_CHANNEL_LABELS, json: 'JSON feed' };
+
+/** Whether a data feed channel carries posts (a dataset), as every channel but the JSON feed does. */
+export const isPostChannel = (channel: DataFeedChannel): channel is SocialChannel => channel !== 'json';
+
+/** The largest JSON document a JSON feed keeps. */
+export const JSON_FEED_MAX_BYTES = 2 * 1024 * 1024;
+
+/**
  * The dataset each channel's posts go into (one per feed: a project has at most one feed per channel). ★ These names
  * are RESERVED: only the feed set-up creates, reshapes, renames or deletes such a dataset, and no other dataset may
  * take one of them. Its entries — the posts — are edited like any others.
@@ -49,7 +65,7 @@ export const SocialProviderIdSchema = z.enum(SOCIAL_PROVIDER_IDS);
 export type SocialProviderId = z.infer<typeof SocialProviderIdSchema>;
 
 /** Whether a channel is read through a provider. */
-export const channelNeedsProvider = (channel: SocialChannel): boolean => channel !== 'rss';
+export const channelNeedsProvider = (channel: DataFeedChannel): boolean => channel !== 'rss' && channel !== 'json';
 
 export const SOCIAL_POSTS_PER_FETCH_MAX = 50;
 export const SOCIAL_MAX_POSTS_MAX = 200;
@@ -113,7 +129,7 @@ export const SOCIAL_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
  * person's profile (`linkedin.com/company/<name>`, `linkedin.com/in/<name>`), RSS any public http(s) address of an RSS
  * or Atom feed.
  */
-export function normalizeSocialSource(channel: SocialChannel, raw: string): { url: string; handle: string } | { error: string } {
+export function normalizeSocialSource(channel: DataFeedChannel, raw: string): { url: string; handle: string } | { error: string } {
   const text = raw.trim();
   let u: URL;
   try {
@@ -151,6 +167,13 @@ export function normalizeSocialSource(channel: SocialChannel, raw: string): { ur
         return { error: 'a LinkedIn company page or profile address, such as https://www.linkedin.com/company/your-company/' };
       }
       return { url: `https://www.linkedin.com/${kind}/${name}/`, handle: name };
+    }
+    case 'json': {
+      // An API address: its query string is part of it. https only, and public (the platform checks where it leads).
+      if (u.protocol !== 'https:') return { error: 'an https address of a JSON document' };
+      if (text.length > 2048) return { error: 'the address is too long' };
+      u.hash = '';
+      return { url: u.toString(), handle: u.hostname };
     }
     case 'rss': {
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return { error: 'an https address of an RSS or Atom feed' };
@@ -211,8 +234,10 @@ export interface SocialFeedState {
   nextFetchAt: string | null;
   /** A fetch is under way. */
   running: boolean;
-  /** Posts in the dataset now. */
+  /** Posts in the dataset now (0 for the JSON feed). */
   posts: number;
+  /** The JSON feed: the size of the document kept, null before the first fetch. */
+  snapshotBytes?: number | null;
   newestPostAt: string | null;
   lastError: { message: string; at: string } | null;
 }
@@ -220,7 +245,7 @@ export interface SocialFeedState {
 /** `GET /projects/:id/social-feeds` — one channel's feed. */
 export interface SocialFeedView {
   id: string;
-  channel: SocialChannel;
+  channel: DataFeedChannel;
   sourceUrl: string;
   provider: SocialProviderId | null;
   enabled: boolean;
@@ -232,8 +257,8 @@ export interface SocialFeedView {
   postsPerFetch: number;
   maxPosts: number;
   postTypes: SocialPostType[];
-  /** The dataset slug the posts are in. */
-  dataset: string;
+  /** The dataset slug the posts are in; null for the JSON feed. */
+  dataset: string | null;
   /** The public JSON published sites read; null when the platform has no public address (SW_PUBLIC_URL). */
   endpointUrl: string | null;
   state: SocialFeedState;
@@ -257,6 +282,11 @@ export interface ProjectSocialFeeds {
   canManage: boolean;
   /** Staff only. */
   providers?: SocialProviderChoice[];
+  /**
+   * The JSON data URL of the website settings (where it was set before data feeds), when the project has no JSON
+   * feed (staff only: it can carry a key): it is read at every publish until a JSON feed holds a document.
+   */
+  legacyJsonDataUrl?: string;
 }
 
 /** One image or video of a post, as the public endpoint and the dataset describe it. */

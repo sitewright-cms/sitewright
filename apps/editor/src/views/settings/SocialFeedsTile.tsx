@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Rss } from 'lucide-react';
 import {
-  SOCIAL_CHANNELS,
-  SOCIAL_CHANNEL_LABELS,
+  DATA_FEED_CHANNELS,
+  DATA_FEED_LABELS,
   SOCIAL_DEFAULTS,
   SOCIAL_MAX_POSTS_MAX,
   SOCIAL_POSTS_PER_FETCH_MAX,
   SOCIAL_POST_TYPES,
   SOCIAL_POST_TYPE_LABELS,
+  type DataFeedChannel,
   type ProjectSocialFeeds,
-  type SocialChannel,
   type SocialFeedInput,
   type SocialFeedView,
   type SocialPostType,
@@ -26,17 +26,18 @@ import { PartRow, Row, RowBlock, Tile } from './board/Tile';
 import type { TileStatus } from './board/summaries';
 
 /**
- * SOCIAL FEEDS — a project's latest posts from a Facebook page, an Instagram account, a LinkedIn company or profile,
- * and an RSS feed, each fetched on a schedule into its own dataset (`social_<channel>`), and shown on the site with
- * {{#sw-feed}}. Agency staff set them up here; clients see each feed's state, read only.
+ * DATA FEEDS — what a site shows from elsewhere, fetched on a schedule and before deploys: a project's latest posts from
+ * a Facebook page, an Instagram account, a LinkedIn company or profile and an RSS feed (each into its own dataset,
+ * `social_<channel>`, shown with {{#sw-feed}}), and a JSON feed (a JSON document, rendered as {{ website.json_data }}).
+ * Agency staff set them up here; clients see each feed's state, read only.
  */
 
 const HELP =
-  'Fetches the latest posts of a Facebook page, an Instagram account, a LinkedIn company or profile, or an RSS feed into the dataset social_<channel>, with their text, link, date, images and videos. Show them with {{#sw-feed "facebook"}} (see the social-feed snippet): pages show the posts as of the last publish and add newer ones from the platform without publishing again. Agency staff set feeds up; posts can be edited like any dataset entry.';
+  'Fetches content from elsewhere on a schedule, and before deploys when asked: the latest posts of a Facebook page, an Instagram account, a LinkedIn company or profile, or an RSS feed into the dataset social_<channel>, with their text, link, date, images and videos (show them with {{#sw-feed "facebook"}} — see the social-feed snippet; pages add newer posts without publishing again), and a JSON document as {{ website.json_data }}. Agency staff set feeds up; posts can be edited like any dataset entry.';
 
 const when = (iso: string | null): string => (iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 
-export function socialFeedsStatus(view: ProjectSocialFeeds | null): TileStatus {
+export function dataFeedsStatus(view: ProjectSocialFeeds | null): TileStatus {
   const feeds = view?.feeds ?? [];
   if (feeds.length === 0) return { kind: 'default', label: 'Off' };
   if (feeds.some((f) => f.state.lastError)) return { kind: 'attention', label: 'Needs attention' };
@@ -120,7 +121,8 @@ const browserZone = (): string => {
   }
 };
 
-const PLACEHOLDER: Record<SocialChannel, string> = {
+const PLACEHOLDER: Record<DataFeedChannel, string> = {
+  json: 'https://api.example.com/data.json',
   facebook: 'https://www.facebook.com/YourPage/',
   instagram: 'https://www.instagram.com/youraccount/',
   linkedin: 'https://www.linkedin.com/company/your-company/ or /in/your-name/',
@@ -135,13 +137,22 @@ function FeedState({ feed }: { feed: SocialFeedView }) {
       <dd>{s.running ? 'Fetching now…' : when(s.lastSuccessAt)}</dd>
       <dt className="text-slate-500 dark:text-slate-400">Next fetch</dt>
       <dd>{feed.enabled ? when(s.nextFetchAt) : 'Paused'}</dd>
-      <dt className="text-slate-500 dark:text-slate-400">Posts kept</dt>
-      <dd>
-        {s.posts} of at most {feed.maxPosts}
-        {s.newestPostAt ? ` · newest ${when(s.newestPostAt)}` : ''}
-      </dd>
-      <dt className="text-slate-500 dark:text-slate-400">Dataset</dt>
-      <dd className="font-mono">{feed.dataset}</dd>
+      {feed.channel === 'json' ? (
+        <>
+          <dt className="text-slate-500 dark:text-slate-400">Document</dt>
+          <dd>{s.snapshotBytes != null ? `${(s.snapshotBytes / 1024).toFixed(1)} KB` : 'not fetched yet'}</dd>
+        </>
+      ) : (
+        <>
+          <dt className="text-slate-500 dark:text-slate-400">Posts kept</dt>
+          <dd>
+            {s.posts} of at most {feed.maxPosts}
+            {s.newestPostAt ? ` · newest ${when(s.newestPostAt)}` : ''}
+          </dd>
+          <dt className="text-slate-500 dark:text-slate-400">Dataset</dt>
+          <dd className="font-mono">{feed.dataset}</dd>
+        </>
+      )}
       {feed.spentThisMonthUsd !== undefined && (
         <>
           <dt className="text-slate-500 dark:text-slate-400">This month</dt>
@@ -176,15 +187,16 @@ function FeedForm({
   onChange,
 }: {
   projectId: string;
-  channel: SocialChannel;
+  channel: DataFeedChannel;
   feed: SocialFeedView | undefined;
   view: ProjectSocialFeeds;
   onChange: () => void;
 }) {
   const initial = presetOf(feed?.hours ?? [...SOCIAL_DEFAULTS.hours], feed?.days ?? SOCIAL_DEFAULTS.days);
-  const [sourceUrl, setSourceUrl] = useState(feed?.sourceUrl ?? '');
+  const legacy = channel === 'json' && !feed ? view.legacyJsonDataUrl : undefined;
+  const [sourceUrl, setSourceUrl] = useState(feed?.sourceUrl ?? legacy ?? '');
   const firstUsable = view.providers?.find((p) => p.usable)?.id ?? null;
-  const [provider, setProvider] = useState<SocialProviderId | null>(channel === 'rss' ? null : (feed?.provider ?? firstUsable));
+  const [provider, setProvider] = useState<SocialProviderId | null>(channel === 'rss' || channel === 'json' ? null : (feed?.provider ?? firstUsable));
   const [enabled, setEnabled] = useState(feed?.enabled ?? true);
   const [fetchOnDeploy, setFetchOnDeploy] = useState(feed?.fetchOnDeploy ?? false);
   const [weekday, setWeekday] = useState(feed?.weekday ?? SOCIAL_DEFAULTS.weekday);
@@ -234,8 +246,11 @@ function FeedForm({
 
   const remove = async (): Promise<void> => {
     const ok = await confirm({
-      title: `Remove the ${SOCIAL_CHANNEL_LABELS[channel]} feed`,
-      message: `Stop fetching, and delete the dataset ${feed?.dataset ?? ''} with every post in it and the images and videos the feed downloaded? Pages using {{#sw-feed "${channel}"}} show nothing afterwards.`,
+      title: `Remove the ${DATA_FEED_LABELS[channel]} feed`,
+      message:
+        channel === 'json'
+          ? 'Stop fetching, and forget the document? {{ website.json_data }} is empty from the next publish (or the website settings’ JSON data URL is read again, if one is stored).'
+          : `Stop fetching, and delete the dataset ${feed?.dataset ?? ''} with every post in it and the images and videos the feed downloaded? Pages using {{#sw-feed "${channel}"}} show nothing afterwards.`,
       confirmLabel: 'Remove feed',
     });
     if (ok) await run(() => api.deleteSocialFeed(projectId, channel), 'Feed removed');
@@ -246,11 +261,16 @@ function FeedForm({
     <div className="flex flex-col gap-4">
       {dialog}
       <label className={label}>
-        {channel === 'rss' ? 'Feed address' : `${SOCIAL_CHANNEL_LABELS[channel]} address`}
-        <input className={glassInput} aria-label={`${SOCIAL_CHANNEL_LABELS[channel]} address`} value={sourceUrl} placeholder={PLACEHOLDER[channel]} onChange={(e) => setSourceUrl(e.target.value)} />
+        {channel === 'rss' ? 'Feed address' : channel === 'json' ? 'JSON document address' : `${DATA_FEED_LABELS[channel]} address`}
+        <input className={glassInput} aria-label={`${DATA_FEED_LABELS[channel]} address`} value={sourceUrl} placeholder={PLACEHOLDER[channel]} onChange={(e) => setSourceUrl(e.target.value)} />
       </label>
+      {legacy && (
+        <p className="text-xs text-amber-700 dark:text-amber-300">
+          This address comes from the website settings, where it is read at every publish. The JSON feed takes over once it has fetched its first document: then it is fetched on the schedule below, and before deploys if you ask.
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {channel !== 'rss' && (
+        {channel !== 'rss' && channel !== 'json' && (
           <label className={label}>
             Provider
             <select className={glassInput} aria-label="Provider" value={provider ?? ''} onChange={(e) => setProvider((e.target.value || null) as SocialProviderId | null)}>
@@ -339,6 +359,7 @@ function FeedForm({
           })}
         </fieldset>
       )}
+      {channel !== 'json' && (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className={label}>
           Posts per fetch
@@ -351,7 +372,8 @@ function FeedForm({
           <span>Older posts are deleted, with their images and videos.</span>
         </label>
       </div>
-      {channel !== 'rss' && (
+      )}
+      {channel !== 'rss' && channel !== 'json' && (
         <fieldset className="flex flex-wrap gap-x-6 gap-y-2">
           <legend className="mb-2 text-xs text-slate-500 dark:text-slate-400">Kinds of post to keep</legend>
           {SOCIAL_POST_TYPES.map((t) => (
@@ -370,11 +392,11 @@ function FeedForm({
         </fieldset>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={`${primaryButton} px-3 py-1 text-xs`} disabled={busy || !sourceUrl.trim() || types.length === 0} onClick={() => void save()}>
+        <button type="button" className={`${primaryButton} px-3 py-1 text-xs`} disabled={busy || !sourceUrl.trim() || (channel !== 'json' && types.length === 0)} onClick={() => void save()}>
           {busy ? 'Working…' : feed ? 'Save' : 'Set up feed'}
         </button>
         {feed && (
-          <button type="button" className={`${ghostButton} px-2 py-1 text-xs`} disabled={busy || feed.state.running} onClick={() => void run(() => api.fetchSocialFeed(projectId, channel), 'Fetching: the posts arrive in a minute or two')}>
+          <button type="button" className={`${ghostButton} px-2 py-1 text-xs`} disabled={busy || feed.state.running} onClick={() => void run(() => api.fetchSocialFeed(projectId, channel), channel === 'json' ? 'Fetching: the document arrives in a few seconds' : 'Fetching: the posts arrive in a minute or two')}>
             Fetch now
           </button>
         )}
@@ -392,7 +414,15 @@ function FeedForm({
       {feed && <FeedState feed={feed} />}
       {feed && (
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          On a page: <code className="font-mono">{`{{#sw-feed "${channel}"}} … {{/sw-feed}}`}</code> — the social-feed snippet shows the whole markup.
+          {channel === 'json' ? (
+            <>
+              In a template: <code className="font-mono">{'{{ website.json_data }}'}</code> — the document as last fetched.
+            </>
+          ) : (
+            <>
+              On a page: <code className="font-mono">{`{{#sw-feed "${channel}"}} … {{/sw-feed}}`}</code> — the social-feed snippet shows the whole markup.
+            </>
+          )}
         </p>
       )}
     </div>
@@ -400,16 +430,16 @@ function FeedForm({
 }
 
 function SocialFeedsModal({ projectId, view, onChange, onClose }: { projectId: string; view: ProjectSocialFeeds; onChange: () => void; onClose: () => void }) {
-  const [channel, setChannel] = useState<SocialChannel>(view.feeds[0]?.channel ?? 'facebook');
+  const [channel, setChannel] = useState<DataFeedChannel>(view.feeds[0]?.channel ?? 'facebook');
   const feed = view.feeds.find((f) => f.channel === channel);
   return (
-    <Modal title="Social feeds" onClose={onClose} size="lg">
+    <Modal title="Data feeds" onClose={onClose} size="lg">
       <div className="flex flex-col gap-4 p-5">
         <Tabs
-          ariaLabel="Social channel"
+          ariaLabel="Data feed"
           active={channel}
           onSelect={setChannel}
-          tabs={SOCIAL_CHANNELS.map((c) => ({ id: c, label: `${SOCIAL_CHANNEL_LABELS[c]}${view.feeds.some((f) => f.channel === c) ? ' •' : ''}` }))}
+          tabs={DATA_FEED_CHANNELS.map((c) => ({ id: c, label: `${DATA_FEED_LABELS[c]}${view.feeds.some((f) => f.channel === c) ? ' •' : ''}` }))}
         />
         {view.canManage ? (
           <FeedForm key={`${channel}:${feed?.id ?? 'new'}`} projectId={projectId} channel={channel} feed={feed} view={view} onChange={onChange} />
@@ -421,7 +451,7 @@ function SocialFeedsModal({ projectId, view, onChange, onClose }: { projectId: s
             <FeedState feed={feed} />
           </div>
         ) : (
-          <p className="text-sm text-slate-500 dark:text-slate-400">No {SOCIAL_CHANNEL_LABELS[channel]} feed is set up. Your agency sets feeds up.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">No {DATA_FEED_LABELS[channel]} is set up here. Your agency sets feeds up.</p>
         )}
       </div>
     </Modal>
@@ -458,29 +488,29 @@ export function SocialFeedsTile({ projectId }: { projectId: string }) {
 
   return (
     <>
-      <Tile title="Social feeds" icon={<Rss className="h-4 w-4" />} status={socialFeedsStatus(view)} span="c6" md={6} help={HELP}>
+      <Tile title="Data feeds" icon={<Rss className="h-4 w-4" />} status={dataFeedsStatus(view)} span="c6" md={6} help={HELP}>
         <RowBlock n={4}>
           {error ? (
             <Row label="Unavailable" value={error} />
           ) : !view ? null : (
             <>
               {view.feeds.length === 0 ? (
-                <Row label="No feeds yet" value="Facebook, Instagram, LinkedIn, RSS" />
+                <Row label="No feeds yet" value="Facebook, Instagram, LinkedIn, RSS, JSON" />
               ) : (
                 view.feeds.slice(0, 3).map((f) => (
                   <Row
                     key={f.id}
-                    label={SOCIAL_CHANNEL_LABELS[f.channel]}
+                    label={DATA_FEED_LABELS[f.channel]}
                     tip={f.state.lastError?.message}
                     value={
                       <span className={f.state.lastError ? 'text-rose-700 dark:text-rose-300' : ''}>
-                        {f.state.running ? 'fetching…' : f.state.lastError ? 'error' : `${f.state.posts} posts · ${when(f.state.lastSuccessAt)}`}
+                        {f.state.running ? 'fetching…' : f.state.lastError ? 'error' : f.channel === 'json' ? `fetched ${when(f.state.lastSuccessAt)}` : `${f.state.posts} posts · ${when(f.state.lastSuccessAt)}`}
                       </span>
                     }
                   />
                 ))
               )}
-              <PartRow label={view.canManage ? 'Manage feeds' : 'View feeds'} ariaLabel={view.canManage ? 'Manage the social feeds' : 'View the social feeds'} onClick={() => setOpen(true)} />
+              <PartRow label={view.canManage ? 'Manage feeds' : 'View feeds'} ariaLabel={view.canManage ? 'Manage the data feeds' : 'View the data feeds'} onClick={() => setOpen(true)} />
             </>
           )}
         </RowBlock>

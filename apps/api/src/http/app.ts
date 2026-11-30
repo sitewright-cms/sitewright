@@ -473,6 +473,8 @@ import { SiteRegistrar } from '../webmaster/sites.js';
 import { registerRankRoutes } from '../rank/routes.js';
 import { SocialFeedRepository } from '../social/repo.js';
 import { SocialFeedService, publicSourceUrl, type SocialContentOps } from '../social/service.js';
+import { JsonSnapshotCache } from '../social/json-snapshot-cache.js';
+import { isPostChannel } from '@sitewright/schema';
 import { registerSocialRoutes } from '../social/routes.js';
 import { SOCIAL_PROVIDERS } from '../social/providers/index.js';
 import { ApiProviderStore } from '../providers/store.js';
@@ -2040,7 +2042,17 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
   const socialRepo = new SocialFeedRepository(db);
   /** A project's social feeds as a build needs them ({{#sw-feed}}): `live` lets pages refresh from the public JSON. */
   const socialBuildFeeds = async (projectId: string, live: boolean) =>
-    (await socialRepo.listForProject(projectId)).map((f) => ({ channel: f.channel, id: f.id, sourceUrl: publicSourceUrl(f.channel, f.sourceUrl), sourceName: f.sourceName, live }));
+    (await socialRepo.listForProject(projectId)).flatMap((f) => {
+      const channel = f.channel;
+      return isPostChannel(channel) ? [{ channel, id: f.id, sourceUrl: publicSourceUrl(channel, f.sourceUrl), sourceName: f.sourceName, live }] : [];
+    });
+  /**
+   * `{{ website.json_data }}` from the project's JSON feed: its stored document — or `null` when there is none (no JSON
+   * feed, or one that has not fetched yet), and then the website settings' JSON data URL, if any, is read as before.
+   * Cached in memory per fetch: the single-page preview asks on every keystroke.
+   */
+  const jsonSnapshots = new JsonSnapshotCache(socialRepo);
+  const jsonFeedData = (projectId: string): Promise<{ data: unknown } | null> => jsonSnapshots.get(projectId);
   /** Downloads a feed's image or video into the media library, and deletes the ones it no longer holds (set with media storage). */
   let feedMediaOps: import('../social/service.js').SocialMediaOps | null = null;
   /** Serves one image or video of a project, for a feed's public media route (set with media storage; null without). */
@@ -6601,7 +6613,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         // timeout per character. `snapshot()` serves what it has and revalidates in the background, so
         // the data is here for a source that has ever been read (settings save warms it) and the
         // editor never waits on somebody else's server. Publish still fetches fresh.
-        const jsonSnapshot = jsonDataCache.snapshot(project.id, website?.jsonDataUrl);
+        const jsonFeed = await jsonFeedData(project.id);
+        const jsonSnapshot = jsonFeed ?? jsonDataCache.snapshot(project.id, website?.jsonDataUrl);
         const previewLocale = localeOf(page, defaultLocale);
         const navPages = pagesInLocale(savedPages, previewLocale, defaultLocale);
         const slotNav = decorateNav({
@@ -9805,8 +9818,12 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // Publish-time JSON snapshot: fetch + parse `website.jsonDataUrl` in THIS (networked) process —
     // SSRF-guarded — then pass the parsed value into the build. A bad URL throws JsonDataError (→ 409).
     let jsonData: unknown;
-    const jsonDataUrl = bundle.project.website?.jsonDataUrl;
-    if (jsonDataUrl) jsonData = await fetchJsonData(jsonDataUrl);
+    const jsonFeed = await jsonFeedData(project.id);
+    if (jsonFeed) jsonData = jsonFeed.data; // a JSON feed: its stored document (fetched before this build when it asks)
+    else {
+      const jsonDataUrl = bundle.project.website?.jsonDataUrl;
+      if (jsonDataUrl) jsonData = await fetchJsonData(jsonDataUrl);
+    }
     // The social feeds' ids, for {{#sw-feed}}. A demo copy refreshes from nowhere: it carries no platform address.
     const socialFeeds = await socialBuildFeeds(project.id, buildOpts.liveFeeds ?? !buildOpts.demo);
     const manifest = await buildRunner.run({
@@ -10471,7 +10488,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       // the shared cache rather than fetching here — ANY content change rebuilds this whole site, so a
       // fetch per rebuild meant hammering a tenant's JSON host at the author's typing speed. `resolve`
       // awaits a cold read (this build already blocks) and coalesces with a concurrent settings save.
-      const jsonData = (await jsonDataCache.resolve(project.id, inputs.bundle.project.website?.jsonDataUrl))?.data;
+      const jsonFeed = await jsonFeedData(project.id);
+      const jsonData = jsonFeed ? jsonFeed.data : (await jsonDataCache.resolve(project.id, inputs.bundle.project.website?.jsonDataUrl))?.data;
       const previewSocialFeeds = await socialBuildFeeds(project.id, true);
       const manifest = await buildRunner.run({
         outDir: preview.dirFor(project.slug),
@@ -12177,6 +12195,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       const role = await getPlatformRole(db, userId);
       return role === 'admin' || role === 'developer' ? role : null;
     },
+    legacyJsonDataUrl: async (ctx) => ((await contentRepo.get(ctx, 'settings', SETTINGS_ENTITY_ID).catch(() => null)) as Settings | null)?.website?.jsonDataUrl,
     requireInstanceAdmin,
     publicBase: () => (opts.publicUrl ?? '').replace(/\/+$/, ''),
     serveFeedMedia: () => serveFeedMedia,

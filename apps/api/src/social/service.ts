@@ -1,13 +1,17 @@
 import { createHash } from 'node:crypto';
+import { parse as secureJsonParse } from 'secure-json-parse';
 import {
   ORDER_MAX_SCHEMA,
+  DATA_FEED_LABELS,
+  JSON_FEED_MAX_BYTES,
   SOCIAL_CHANNEL_DATASETS,
-  SOCIAL_CHANNEL_LABELS,
+  isPostChannel,
   SOCIAL_DEPLOY_WAIT_MS,
   datasetDateTimeIso,
   toDatasetDateTime,
   channelNeedsProvider,
   normalizeSocialSource,
+  type DataFeedChannel,
   type SocialChannel,
   type SocialFeedMedia,
   type SocialFeedPost,
@@ -20,7 +24,7 @@ import { NotFoundError, type ProjectContext } from '../repo/context.js';
 import type { ApiProviderStore } from '../providers/store.js';
 import { isDue } from './schedule.js';
 import type { Feed, SocialFeedRepository } from './repo.js';
-import { readRssFeed, RssError, type PinnedFetch } from './rss.js';
+import { readRssFeed, RssError, type PinnedFetch, FEED_USER_AGENT } from './rss.js';
 import { SocialProviderError, type FetchedPost, type SocialFetchRequest, type SocialProvider, type SocialProviderIo } from './providers/types.js';
 
 /**
@@ -42,8 +46,27 @@ const PUBLIC_TEXT_MAX = 5000;
  * The source address the public JSON (and a page's `source-url`) shows: a network page as it is, an RSS feed only as
  * its site's origin — a feed address can carry a private token (`?key=…`) that must not be published.
  */
-export function publicSourceUrl(channel: SocialChannel, sourceUrl: string): string {
-  if (channel !== 'rss') return sourceUrl;
+/** Resolves when `work` settles or after `ms`, whichever is first — and leaves no timer behind. */
+function settledOrAfter(work: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    work.then(done, done);
+  });
+}
+
+/** A read the platform does itself (RSS, the JSON feed), in the background: nothing to collect from a provider. */
+const isLocalJob = (provider: string): boolean => provider === 'rss' || provider === 'json';
+
+/**
+ * A feed's address as anyone but agency staff sees it: an RSS or JSON address only by its site, since either can carry a
+ * private key or token (`?key=`). A Facebook, Instagram or LinkedIn address is public anyway.
+ */
+export function publicSourceUrl(channel: DataFeedChannel, sourceUrl: string): string {
+  if (channel !== 'rss' && channel !== 'json') return sourceUrl;
   try {
     return `${new URL(sourceUrl).origin}/`;
   } catch {
@@ -187,7 +210,7 @@ export class SocialFeedService {
     try {
       if (feed.job) {
         // An RSS read runs in the background of the process that claimed it; one past the deadline was lost with it.
-        if (feed.job.provider === 'rss') {
+        if (isLocalJob(feed.job.provider)) {
           if (now - feed.job.startedAt.getTime() > READ_DEADLINE_MS && !this.reading.has(feed.id)) {
             await this.deps.repo.finish(feed, { ok: false, error: 'the fetch was interrupted' }, new Date(now));
           }
@@ -219,9 +242,11 @@ export class SocialFeedService {
   }
 
   private request(feed: Feed, since: Date | null): SocialFetchRequest | null {
-    const source = normalizeSocialSource(feed.channel, feed.sourceUrl);
-    if ('error' in source || feed.channel === 'rss') return null;
-    return { channel: feed.channel, sourceUrl: source.url, handle: source.handle, limit: feed.config.postsPerFetch, since };
+    const channel = feed.channel;
+    if (channel === 'rss' || channel === 'json') return null;
+    const source = normalizeSocialSource(channel, feed.sourceUrl);
+    if ('error' in source) return null;
+    return { channel, sourceUrl: source.url, handle: source.handle, limit: feed.config.postsPerFetch, since };
   }
 
   private async start(feed: Feed, slot: Date | null): Promise<FetchNowOutcome> {
@@ -229,13 +254,15 @@ export class SocialFeedService {
     if (!(await this.deps.ctxFor(feed.projectId))) return { started: false, error: 'the project is deleted' };
     const since = feed.newestPostAt;
     const kind = since ? 'new' : 'full';
-    if (feed.channel === 'rss') {
-      const claimed = await repo.claim(feed, { provider: 'rss', kind, since, estimateMicros: 0, slotAt: slot }, new Date(this.now()));
+    if (feed.channel === 'rss' || feed.channel === 'json') {
+      const local = feed.channel;
+      const claimed = await repo.claim(feed, { provider: local, kind, since, estimateMicros: 0, slotAt: slot }, new Date(this.now()));
       if (claimed === null || claimed === 'budget') return { started: false, error: 'a fetch is already under way' };
       // A reference of its own, so the stale-claim release leaves a long read alone (the pass never collects it).
-      await repo.setJobRef(feed.id, 'rss');
+      await repo.setJobRef(feed.id, local);
       // Read in the background: a feed and its articles' pages can take a while, and nobody should wait on them.
-      this.track(this.readRss((await repo.getById(feed.id)) ?? feed, since), feed.id);
+      const job = (await repo.getById(feed.id)) ?? feed;
+      this.track(local === 'rss' ? this.readRss(job, since) : this.readJson(job), feed.id);
       return { started: true };
     }
 
@@ -296,16 +323,50 @@ export class SocialFeedService {
     }
   }
 
+  /**
+   * Reads a JSON feed: the document at its address, through the same guarded fetch (public https only, every redirect
+   * checked, at most 2 MB), kept as the snapshot the build renders as `{{ website.json_data }}`.
+   */
+  private async readJson(job: Feed): Promise<void> {
+    const { repo } = this.deps;
+    let message: string | null = null;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20_000);
+      let res;
+      try {
+        res = await this.deps.rssFetch(job.sourceUrl, { timeoutMs: 15_000, maxBytes: JSON_FEED_MAX_BYTES, maxRedirects: 5, headers: { accept: 'application/json', 'user-agent': FEED_USER_AGENT }, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!res.ok) {
+        message = res.reason === 'status' ? `the address answered ${res.status}` : res.reason === 'oversize' ? 'the document is larger than 2 MB' : res.reason === 'blocked' || res.reason === 'redirects' ? 'the address (or where it redirects) is not a public https address' : 'the address could not be reached';
+      } else {
+        let data: unknown;
+        try {
+          data = secureJsonParse(Buffer.from(res.bytes).toString('utf8'), undefined, { protoAction: 'remove', constructorAction: 'remove' });
+        } catch {
+          message = 'the address did not answer with JSON';
+        }
+        if (message === null && !(await repo.putSnapshot(job.id, JSON.stringify(data), new Date(this.now())))) return; // the feed is gone
+      }
+    } catch (err) {
+      this.deps.log.warn({ err, feed: job.id }, 'JSON feed read failed');
+      message = 'the document could not be read';
+    }
+    await repo.finish(job, message === null ? { ok: true } : { ok: false, error: message }, new Date(this.now())).catch(() => undefined);
+  }
+
   private readonly pending = new Set<Promise<void>>();
-  /** The feeds this process is reading in the background now. */
-  private readonly reading = new Set<string>();
+  /** The feeds this process is reading in the background now, with the read (a deploy's wait awaits it). */
+  private readonly reading = new Map<string, Promise<void>>();
 
   private track(work: Promise<void>, feedId?: string): void {
     this.pending.add(work);
-    if (feedId) this.reading.add(feedId);
+    if (feedId) this.reading.set(feedId, work);
     void work.finally(() => {
       this.pending.delete(work);
-      if (feedId) this.reading.delete(feedId);
+      if (feedId && this.reading.get(feedId) === work) this.reading.delete(feedId);
     });
   }
 
@@ -343,8 +404,15 @@ export class SocialFeedService {
           for (;;) {
             const current = await this.deps.repo.getById(feed.id);
             if (!current?.job) return;
-            if (current.job.provider !== 'rss' && current.job.ref) await this.collectOnce(current);
+            if (!isLocalJob(current.job.provider) && current.job.ref) await this.collectOnce(current);
             if (!(await this.deps.repo.getById(feed.id))?.job) return;
+            // A read of our own (RSS, the JSON feed) ends when its promise does: wait for exactly that.
+            const read = this.reading.get(feed.id);
+            if (read) {
+              if (this.now() >= deadline) return;
+              await settledOrAfter(read, deadline - this.now());
+              continue;
+            }
             if (this.now() + pollMs > deadline) return;
             await new Promise((r) => setTimeout(r, pollMs));
           }
@@ -404,11 +472,13 @@ export class SocialFeedService {
    */
   async sync(feed: Feed, posts: readonly FetchedPost[]): Promise<Date | null> {
     const { repo, content } = this.deps;
+    const channel = feed.channel;
+    if (!isPostChannel(channel)) return feed.newestPostAt;
     const ctx = await this.deps.ctxFor(feed.projectId);
     // A project gone (or in the recycle bin) stores nothing — and moves nothing on, so a restore fetches them again.
     if (!ctx) return feed.newestPostAt;
-    await content.ensureDataset(ctx, feed.channel);
-    const dataset = SOCIAL_CHANNEL_DATASETS[feed.channel];
+    await content.ensureDataset(ctx, channel);
+    const dataset = SOCIAL_CHANNEL_DATASETS[channel];
     const held = new Set((await repo.posts(feed.id)).map((p) => p.postId));
     const fresh = posts
       .filter((p) => !held.has(p.id) && (!feed.newestPostAt || p.postedAt > feed.newestPostAt))
@@ -446,7 +516,7 @@ export class SocialFeedService {
   /** The entry for a post, its images and videos downloaded (their ids pushed to `mediaIds` as they land). */
   private async entryValues(ctx: ProjectContext, feed: Feed, post: FetchedPost, mediaIds: string[]): Promise<Record<string, unknown>> {
     const folder = `social/${feed.channel}`;
-    const fallbackAlt = (post.title ?? post.text).replace(/\s+/g, ' ').trim().slice(0, 120) || `${SOCIAL_CHANNEL_LABELS[feed.channel]} post`;
+    const fallbackAlt = (post.title ?? post.text).replace(/\s+/g, ' ').trim().slice(0, 120) || `${DATA_FEED_LABELS[feed.channel]} post`;
     const image = async (url: string | null, alt: string): Promise<{ id: string; url: string; width: number | null; height: number | null } | null> => {
       if (!url || !this.deps.media) return null;
       const full = fullSizeImageUrl(url);
@@ -496,9 +566,11 @@ export class SocialFeedService {
     const rows = await repo.posts(feed.id);
     const excess = rows.slice(feed.config.maxPosts);
     if (excess.length === 0) return 0;
+    const channel = feed.channel;
+    if (!isPostChannel(channel)) return 0;
     const c = ctx ?? (await this.deps.ctxFor(feed.projectId));
     if (!c) return 0;
-    const dataset = SOCIAL_CHANNEL_DATASETS[feed.channel];
+    const dataset = SOCIAL_CHANNEL_DATASETS[channel];
     // A row whose entry could not be removed stays tracked, to be tried again; a missing entry is gone already.
     const removed: typeof excess = [];
     for (const row of excess) {
@@ -523,7 +595,7 @@ export class SocialFeedService {
       const ctx = await this.deps.ctxFor(feed.projectId);
       if (ctx) {
         const media = (await repo.posts(feed.id)).flatMap((r) => r.mediaIds);
-        await content.removeDataset(ctx, SOCIAL_CHANNEL_DATASETS[feed.channel]).catch(() => undefined);
+        if (isPostChannel(feed.channel)) await content.removeDataset(ctx, SOCIAL_CHANNEL_DATASETS[feed.channel]).catch(() => undefined);
         if (media.length > 0 && this.deps.media) await this.deps.media.deleteMedia(ctx, media);
       }
     }
@@ -539,7 +611,7 @@ export class SocialFeedService {
     return {
       id: feed.id,
       channel: feed.channel,
-      sourceUrl: feed.sourceUrl,
+      sourceUrl: opts.staff ? feed.sourceUrl : publicSourceUrl(feed.channel, feed.sourceUrl),
       provider: feed.provider,
       enabled: feed.enabled,
       hours: feed.config.hours,
@@ -550,14 +622,15 @@ export class SocialFeedService {
       postsPerFetch: feed.config.postsPerFetch,
       maxPosts: feed.config.maxPosts,
       postTypes: feed.config.postTypes,
-      dataset: SOCIAL_CHANNEL_DATASETS[feed.channel],
-      endpointUrl: opts.endpointBase !== null ? `${opts.endpointBase}/feeds/${feed.id}.json` : null,
+      dataset: isPostChannel(feed.channel) ? SOCIAL_CHANNEL_DATASETS[feed.channel] : null,
+      endpointUrl: opts.endpointBase !== null && isPostChannel(feed.channel) ? `${opts.endpointBase}/feeds/${feed.id}.json` : null,
       state: {
         lastFetchAt: feed.lastFetchAt?.toISOString() ?? null,
         lastSuccessAt: feed.lastSuccessAt?.toISOString() ?? null,
         nextFetchAt: next ? new Date(next.due ? now : next.next).toISOString() : null,
         running: feed.job !== null,
         posts: await repo.countPosts(feed.id),
+        ...(feed.channel === 'json' ? { snapshotBytes: await repo.snapshotBytes(feed.id) } : {}),
         newestPostAt: feed.newestPostAt?.toISOString() ?? null,
         // Clients see THAT the last fetch failed; why (a provider's words, its balance, the budget) is for staff.
         lastError: feed.lastError ? { message: opts.staff ? feed.lastError.message : 'the last fetch did not succeed', at: feed.lastError.at.toISOString() } : null,
@@ -570,7 +643,7 @@ export class SocialFeedService {
    * The public JSON: the dataset's published posts (as edited on the site), newest first, at most the feed's limit,
    * with every media address pointing at the feed's own media route under `mediaBase`.
    */
-  async publicFeed(feed: Feed, mediaBase: string): Promise<SocialFeedPublic> {
+  async publicFeed(feed: Feed & { channel: SocialChannel }, mediaBase: string): Promise<SocialFeedPublic> {
     const ctx = await this.deps.ctxFor(feed.projectId);
     const entries = ctx ? await this.deps.content.listEntries(ctx, SOCIAL_CHANNEL_DATASETS[feed.channel]) : [];
     // Only the feed's own downloads: an address an editor typed into an entry is not served through the public JSON.

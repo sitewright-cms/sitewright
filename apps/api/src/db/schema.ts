@@ -1434,7 +1434,7 @@ export const socialFeeds = sqliteTable(
     projectId: text('project_id')
       .notNull()
       .references(() => projects.id),
-    channel: text('channel', { enum: ['facebook', 'instagram', 'linkedin', 'rss'] }).notNull(),
+    channel: text('channel', { enum: ['facebook', 'instagram', 'linkedin', 'rss', 'json'] }).notNull(),
     sourceUrl: text('source_url').notNull(),
     /** The provider that reads it (`brightdata`, `apify`); NULL for RSS. */
     provider: text('provider'),
@@ -1488,6 +1488,15 @@ export const socialFeedPosts = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.feedId, t.postId] }), index('social_feed_posts_feed_posted').on(t.feedId, t.postedAt)],
 );
+
+/** A JSON feed's document as last fetched: what the build renders as `{{ website.json_data }}`. One row per feed. */
+export const dataFeedSnapshots = sqliteTable('data_feed_snapshots', {
+  feedId: text('feed_id').primaryKey(),
+  /** The parsed document, as JSON text. */
+  data: text('data').notNull(),
+  bytes: integer('bytes').notNull(),
+  fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }).notNull(),
+});
 
 /**
  * ★ MONEY — what each paid fetch cost, kept apart from the feed (a removed feed's spending still counts for its month).

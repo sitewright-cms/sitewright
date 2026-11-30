@@ -11,8 +11,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Added
 
-- **Social feeds: a site's latest Facebook, Instagram, LinkedIn and RSS posts, kept up to date without publishing.**
-  Agency staff set a feed up per channel in Website settings → Social feeds: the page, account, company/profile or
+- **Data feeds: a site's latest Facebook, Instagram, LinkedIn and RSS posts, kept up to date without publishing.**
+  Agency staff set a feed up per channel in Website settings → Data feeds: the page, account, company/profile or
   feed address, the provider, the schedule (once a day by default), how many posts a fetch reads and how many are
   kept, and which kinds of post to keep (text, images, videos, links with their preview, shared posts). Posts land in
   the channel's own dataset (`social_facebook`, `social_instagram`, `social_linkedin`, `social_rss`), with their text,
@@ -24,12 +24,18 @@ The running version of an instance is reported at `GET /version` (baked into the
   same way, and RSS costs nothing. Clients see each feed's state. A feed's media ships in its own folder,
   `_assets/social/<channel>/`. Also available over MCP (`get_social_feeds`, `configure_social_feed`,
   `fetch_social_feed`, `remove_social_feed`); the set-up tools answer agency staff only. See docs/social-feeds.md.
+- **The JSON feed.** `{{ website.json_data }}` now comes from a JSON feed in Website settings → Data feeds, fetched on
+  the same schedules and before deploys, and kept between fetches (a failed fetch keeps the last good document). The
+  JSON data URL in the Site tile is gone from there: a project that has one keeps using it until its JSON feed has
+  fetched a first document, and the JSON feed form starts from it.
 - **API providers in System Settings.** DataForSEO, Apify and Bright Data are each set up once, and each is allowed
   only the uses an admin ticks: keyword tracking and/or social feeds. A use still in place (keyword tracking's provider,
   a feed) cannot be taken away until it is switched elsewhere.
 
 ### Changed
 
+- Website settings → Images: the thumbnail cache is cleared with a trash icon beside the upload size cap (its tooltip
+  says what it does).
 - **Keyword tracking chooses its provider among the API providers allowed for it.** Its credentials moved to the API
   providers section, and "Test saved credentials" with them (`POST /admin/rank-tracking/test` is now
   `POST /admin/api-providers/:provider/test`). Stored credentials carry over, allowed for keyword tracking.

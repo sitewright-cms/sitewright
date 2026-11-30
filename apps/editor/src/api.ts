@@ -15,7 +15,7 @@ import type {
   ApiProviderTestResult,
   ApiProvidersAdminView,
   ProjectSocialFeeds,
-  SocialChannel,
+  DataFeedChannel,
   SocialFeedInput,
   SocialFeedView,
   SocialFeedsAdminView,
@@ -2013,19 +2013,6 @@ export const api = {
       'GET',
       `/projects/${projectId}/preview-progress`,
     ),
-  /** Whether `website.jsonDataUrl` actually resolves, from the snapshot the previews render with.
-   *  A failing source and an empty source both render as nothing, so this is the only place the
-   *  difference is visible before a publish 409s. Reads the cache — free to call after a save. */
-  jsonDataStatus: (projectId: string) =>
-    request<{
-      configured: boolean;
-      url?: string;
-      awaiting?: boolean;
-      ok?: boolean;
-      bytes?: number;
-      fetchedAt?: string;
-      error?: string;
-    }>('GET', `/projects/${projectId}/json-data`),
   /** Revocable, stable SHARE links for the draft preview (viewable by UNAUTHENTICATED clients). */
   listPreviewShares: (projectId: string) =>
     request<{ defaultExpiryDays: number; items: Array<{ id: string; label: string; createdAt: number; url: string; expiresAt?: number; expired?: boolean }> }>(
@@ -2437,10 +2424,10 @@ export const api = {
   putSocialFeedsAdmin: (body: { monthlyBudgetUsd: number }) => request<SocialFeedsAdminView>('PUT', '/admin/social-feeds', body),
   /** A project's social feeds and their state (providers and spending for staff only). */
   getSocialFeeds: (projectId: string) => request<ProjectSocialFeeds>('GET', `/projects/${projectId}/social-feeds`),
-  putSocialFeed: (projectId: string, channel: SocialChannel, body: SocialFeedInput) =>
+  putSocialFeed: (projectId: string, channel: DataFeedChannel, body: SocialFeedInput) =>
     request<{ feed: SocialFeedView }>('PUT', `/projects/${projectId}/social-feeds/${channel}`, body),
-  deleteSocialFeed: (projectId: string, channel: SocialChannel) => request<{ ok: true }>('DELETE', `/projects/${projectId}/social-feeds/${channel}`),
-  fetchSocialFeed: (projectId: string, channel: SocialChannel) => request<{ feed: SocialFeedView }>('POST', `/projects/${projectId}/social-feeds/${channel}/fetch`, {}),
+  deleteSocialFeed: (projectId: string, channel: DataFeedChannel) => request<{ ok: true }>('DELETE', `/projects/${projectId}/social-feeds/${channel}`),
+  fetchSocialFeed: (projectId: string, channel: DataFeedChannel) => request<{ feed: SocialFeedView }>('POST', `/projects/${projectId}/social-feeds/${channel}/fetch`, {}),
   /** The platform's Google service account and Bing Webmaster account: who the key belongs to, never a secret. */
   getWebmasterAccounts: () => request<WebmasterAccountsView>('GET', '/admin/webmaster-accounts'),
   /** Store, replace (`{google: {keyFile}}`, `{bing: {apiKey}}`) or remove (null); a service left out is kept. */

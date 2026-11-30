@@ -33,12 +33,12 @@ beforeEach(() => {
   for (const f of Object.values(api)) f.mockReset();
 });
 
-describe('Social feeds tile', () => {
+describe('Data feeds tile', () => {
   it('staff change the schedule to once a week, switch fetching on deploy on, and keep only some kinds of post', async () => {
     api.getSocialFeeds.mockResolvedValue(staffView);
     api.putSocialFeed.mockResolvedValue({ feed });
     render(<SocialFeedsTile projectId="p1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage the social feeds' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage the data feeds' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('switch', { name: 'Fetch on schedule' })).toBeChecked();
     fireEvent.change(within(dialog).getByLabelText('How often'), { target: { value: 'weekly' } });
@@ -54,7 +54,7 @@ describe('Social feeds tile', () => {
   it('every other day is its own choice, and a stored schedule reads back as it was set', async () => {
     api.getSocialFeeds.mockResolvedValue({ ...staffView, feeds: [{ ...feed, days: 2, hours: [18] }] });
     render(<SocialFeedsTile projectId="p1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage the social feeds' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage the data feeds' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('How often')).toHaveValue('every2days');
     expect(within(dialog).getByLabelText('Starting hour')).toHaveValue('18');
@@ -63,9 +63,40 @@ describe('Social feeds tile', () => {
   it('a client sees the state only, and the time zone picker lists every zone with its offset', async () => {
     api.getSocialFeeds.mockResolvedValue({ feeds: [{ ...feed, spentThisMonthUsd: undefined }], canManage: false });
     render(<SocialFeedsTile projectId="p1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'View the social feeds' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'View the data feeds' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
     expect(within(dialog).getByText('12 of at most 30')).toBeInTheDocument();
+  });
+
+  it('the JSON feed starts from the website settings’ JSON data URL, and asks only what applies to a document', async () => {
+    api.getSocialFeeds.mockResolvedValue({ ...staffView, legacyJsonDataUrl: 'https://api.acme.test/data.json?key=1' });
+    api.putSocialFeed.mockResolvedValue({ feed });
+    render(<SocialFeedsTile projectId="p1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage the data feeds' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Data feeds' });
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'JSON feed' }));
+    expect(within(dialog).getByLabelText('JSON feed address')).toHaveValue('https://api.acme.test/data.json?key=1');
+    expect(within(dialog).getByText(/comes from the website settings/)).toBeInTheDocument();
+    // No provider, no post counts, no kinds of post: a document is not a list of posts.
+    expect(within(dialog).queryByLabelText('Posts per fetch')).toBeNull();
+    expect(within(dialog).queryByRole('switch', { name: 'Keep text' })).toBeNull();
+    expect(within(dialog).queryByText('Provider')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Fetch on deploy' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Set up feed' }));
+    await waitFor(() => expect(api.putSocialFeed).toHaveBeenCalled());
+    expect(api.putSocialFeed.mock.calls[0]![1]).toBe('json');
+    expect(api.putSocialFeed.mock.calls[0]![2]).toMatchObject({ sourceUrl: 'https://api.acme.test/data.json?key=1', fetchOnDeploy: true });
+  });
+
+  it('a JSON feed shows the size of the document it keeps, not posts', async () => {
+    const json: SocialFeedView = { ...feed, id: 'J'.repeat(24), channel: 'json', provider: null, dataset: null, endpointUrl: null, sourceUrl: 'https://api.acme.test/data.json', state: { ...feed.state, posts: 0, snapshotBytes: 2048 } };
+    api.getSocialFeeds.mockResolvedValue({ feeds: [json], canManage: false });
+    render(<SocialFeedsTile projectId="p1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'View the data feeds' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('tab', { name: /JSON feed/ }));
+    expect(within(dialog).getByText('2.0 KB')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/of at most/)).toBeNull();
   });
 });

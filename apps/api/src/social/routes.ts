@@ -151,6 +151,9 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
       }
       const base: FeedConfig = existing?.config ?? {
         hours: [...SOCIAL_DEFAULTS.hours],
+        days: SOCIAL_DEFAULTS.days,
+        weekday: SOCIAL_DEFAULTS.weekday,
+        fetchOnDeploy: SOCIAL_DEFAULTS.fetchOnDeploy,
         timeZone: SOCIAL_DEFAULTS.timeZone,
         postsPerFetch: SOCIAL_DEFAULTS.postsPerFetch,
         maxPosts: SOCIAL_DEFAULTS.maxPosts,
@@ -158,6 +161,9 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
       };
       const config: FeedConfig = {
         hours: input.hours ?? base.hours,
+        days: input.days ?? base.days,
+        weekday: input.weekday ?? base.weekday,
+        fetchOnDeploy: input.fetchOnDeploy ?? base.fetchOnDeploy,
         timeZone: input.timeZone ?? base.timeZone,
         postsPerFetch: input.postsPerFetch ?? base.postsPerFetch,
         maxPosts: input.maxPosts ?? base.maxPosts,

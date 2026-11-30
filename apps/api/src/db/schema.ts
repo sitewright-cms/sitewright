@@ -1439,9 +1439,9 @@ export const socialFeeds = sqliteTable(
     /** The provider that reads it (`brightdata`, `apify`); NULL for RSS. */
     provider: text('provider'),
     enabled: integer('enabled', { mode: 'boolean' }).notNull(),
-    /** `{ hours, timeZone, postsPerFetch, maxPosts, postTypes }` — see `SocialFeedInputSchema`. */
+    /** `{ hours, days, weekday, timeZone, fetchOnDeploy, postsPerFetch, maxPosts, postTypes }` — see `SocialFeedInputSchema`. */
     config: text('config', { mode: 'json' })
-      .$type<{ hours: number[]; timeZone: string; postsPerFetch: number; maxPosts: number; postTypes: string[] }>()
+      .$type<{ hours: number[]; days?: number; weekday?: number; timeZone: string; fetchOnDeploy?: boolean; postsPerFetch: number; maxPosts: number; postTypes: string[] }>()
       .notNull(),
     /** The page's or account's display name, as the last fetch read it. */
     sourceName: text('source_name'),

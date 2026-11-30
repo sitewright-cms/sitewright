@@ -171,7 +171,10 @@ describe('a fetch, into the dataset and the media library', () => {
     const rows = await entries('social_facebook');
     expect(rows.map((r) => r.values.post_id).sort()).toEqual(['101', '102', '103']);
     const byId = Object.fromEntries(rows.map((r) => [r.values.post_id as string, r.values]));
-    expect(byId['101']).toMatchObject({ type: 'image', text: 'New serum in store', url: 'https://www.facebook.com/NamibPharmacy/posts/1' });
+    // Listed by a label (not the post id), dated the way the editor's datetime field reads (UTC, no zone).
+    expect(byId['101']).toMatchObject({ label: 'New serum in store', posted_at: '2026-11-26T07:18:20', type: 'image', text: 'New serum in store', url: 'https://www.facebook.com/NamibPharmacy/posts/1' });
+    const dataset = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/dataset/social_facebook`, ...as(ctx.dev.t) })).json() as { item: { fields: Array<{ name: string }> } };
+    expect(dataset.item.fields[0]!.name).toBe('label');
     expect(byId['102']).toMatchObject({ type: 'video' });
     expect((byId['102']!.media as Array<{ type: string; poster: string }>)[0]).toMatchObject({ type: 'video' });
     expect(byId['103']).toMatchObject({ type: 'link', link: { url: 'https://partner.example/', title: 'Partner' } });
@@ -255,6 +258,25 @@ describe('money and failures', () => {
     expect(forClient.feeds[0]!.state.lastError!.message).toBe('the last fetch did not succeed');
     const forStaff = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/social-feeds`, ...as(ctx.dev.t) })).json() as ProjectSocialFeeds;
     expect(forStaff.feeds[0]!.state.lastError!.message).toMatch(/budget is used up/);
+  });
+});
+
+describe('fetch on deploy', () => {
+  it('a publish fetches the feeds that ask for it first, so the build has their posts', async () => {
+    await facebookFeed({ fetchOnDeploy: true, enabled: false });
+    records = POSTS;
+    const page = await app.inject({
+      method: 'PUT',
+      url: `/projects/${ctx.pid}/content/page/posts`,
+      ...as(ctx.dev.t),
+      payload: { id: 'posts', path: 'posts', title: 'Posts', status: 'published', source: '<section>{{#sw-feed "facebook" limit=5}}<p data-sw-field="text"></p>{{/sw-feed}}</section>' },
+    });
+    expect(page.statusCode, page.body).toBe(200);
+    const published = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/publish`, ...as(ctx.dev.t), payload: {} });
+    expect(published.statusCode, published.body).toBe(200);
+    expect(bdCalls.map((c) => new URL(c.url).pathname)).toContain('/datasets/v3/trigger');
+    const html = await readFile(join(base, 'sites', 'pharmacy', 'posts', 'index.html'), 'utf8');
+    expect(html).toContain('>New serum in store</p>');
   });
 });
 

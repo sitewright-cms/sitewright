@@ -75,8 +75,34 @@ export const SOCIAL_DEFAULTS = {
   postTypes: SOCIAL_POST_TYPES,
   /** Once a day, at 06:00 in the feed's time zone. */
   hours: [6],
+  /** Every day (2 = every other day, 7 = once a week, on `weekday`). */
+  days: 1,
+  /** For a weekly feed: 0 = Monday … 6 = Sunday. */
+  weekday: 0,
   timeZone: 'UTC',
+  fetchOnDeploy: false,
 } as const;
+
+/** How many days apart the fetch days are: every day, every other day, once a week. */
+export const SOCIAL_SCHEDULE_DAYS = [1, 2, 7] as const;
+export type SocialScheduleDays = (typeof SOCIAL_SCHEDULE_DAYS)[number];
+
+/** The longest a publish or deploy waits for a "fetch on deploy" read before building without it. */
+export const SOCIAL_DEPLOY_WAIT_MS = 180_000;
+
+/**
+ * A post's date as its dataset stores it: the UTC wall time `YYYY-MM-DDTHH:mm:ss` — the shape a datetime field holds
+ * (the editor's datetime input takes no zone), read back as UTC by {@link datasetDateTimeIso}.
+ */
+export const toDatasetDateTime = (d: Date): string => d.toISOString().slice(0, 19);
+
+/** A stored post date (a dataset datetime, or a full ISO time) as an ISO instant; a value without a zone is UTC. */
+export function datasetDateTimeIso(v: unknown): string | null {
+  if (typeof v !== 'string' || !v) return null;
+  const zoned = /([zZ]|[+-]\d{2}:?\d{2})$/.test(v) ? v : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v) ? `${v}Z` : /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : v;
+  const d = new Date(zoned);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
 
 /** The largest video a feed downloads; a longer one keeps its poster image and its link to the post. */
 export const SOCIAL_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
@@ -159,6 +185,12 @@ export const SocialFeedInputSchema = z.object({
   postsPerFetch: z.number().int().min(1).max(SOCIAL_POSTS_PER_FETCH_MAX).optional(),
   /** How many posts the dataset keeps: older ones are deleted with their images and videos. */
   maxPosts: z.number().int().min(1).max(SOCIAL_MAX_POSTS_MAX).optional(),
+  /** Every day (1), every other day (2) or once a week (7, on `weekday`) — at the `hours` of those days. */
+  days: z.union([z.literal(1), z.literal(2), z.literal(7)]).optional(),
+  /** The day of a weekly fetch: 0 = Monday … 6 = Sunday. */
+  weekday: z.number().int().min(0).max(6).optional(),
+  /** Fetch before every publish and deploy (waiting up to three minutes for the posts), whatever the schedule. */
+  fetchOnDeploy: z.boolean().optional(),
   /** The kinds of post the feed keeps (see {@link SOCIAL_POST_TYPES}); the others are not stored or downloaded. */
   postTypes: z
     .array(SocialPostTypeSchema)
@@ -193,7 +225,10 @@ export interface SocialFeedView {
   provider: SocialProviderId | null;
   enabled: boolean;
   hours: number[];
+  days: SocialScheduleDays;
+  weekday: number;
   timeZone: string;
+  fetchOnDeploy: boolean;
   postsPerFetch: number;
   maxPosts: number;
   postTypes: SocialPostType[];
@@ -279,14 +314,17 @@ export interface SocialFeedPublic {
   posts: SocialFeedPost[];
 }
 
-/** The dataset fields every channel's posts have (RSS uses `title`; the networks leave it empty). */
+/**
+ * The dataset fields every channel's posts have (RSS uses `title`; the networks leave it empty). `label` comes first:
+ * the first text field is what the editor lists an entry by, and a post id says nothing to a person.
+ */
 export const SOCIAL_DATASET_FIELDS: readonly FieldInput[] = [
-  { name: 'post_id', type: 'text', required: true },
+  { name: 'label', type: 'text' },
   { name: 'type', type: 'select', required: true, config: { options: [...SOCIAL_POST_TYPES] } },
-  { name: 'url', type: 'text', required: true },
   { name: 'posted_at', type: 'datetime', required: true },
   { name: 'title', type: 'text' },
   { name: 'text', type: 'text' },
+  { name: 'url', type: 'text', required: true },
   { name: 'image', type: 'image' },
   {
     name: 'media',
@@ -319,6 +357,7 @@ export const SOCIAL_DATASET_FIELDS: readonly FieldInput[] = [
       { name: 'text', type: 'text' },
     ],
   },
+  { name: 'post_id', type: 'text', required: true },
 ];
 
 /** Instance admins: the social feeds' monthly budget and what was spent. `GET /admin/social-feeds`. */

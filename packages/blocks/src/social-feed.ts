@@ -2,6 +2,7 @@ import { parseDocument } from 'htmlparser2';
 import { Text, isTag, type Element } from 'domhandler';
 import { appendChild, findAll, removeElement } from 'domutils';
 import render from 'dom-serializer';
+import { datasetDateTimeIso } from '@sitewright/schema';
 
 /**
  * THE SOCIAL FEED COMPONENT — `{{#sw-feed "facebook"}} item markup {{else}} loading markup {{/sw-feed}}`.
@@ -70,8 +71,9 @@ export function feedPostOf(raw: unknown): FeedPost | null {
   const e = raw as Record<string, unknown>;
   const v = (e.values && typeof e.values === 'object' ? e.values : e) as Record<string, unknown>;
   const id = str(v.post_id ?? v.id);
-  const postedAt = str(v.posted_at ?? v.postedAt);
-  if (!id || !postedAt || Number.isNaN(new Date(postedAt).getTime())) return null;
+  // A dataset datetime has no zone (the post's UTC wall time); the public JSON's is a full ISO instant.
+  const postedAt = datasetDateTimeIso(v.posted_at ?? v.postedAt);
+  if (!id || !postedAt) return null;
   const media = (Array.isArray(v.media) ? v.media : [])
     .map((m) => {
       const r = (m && typeof m === 'object' ? m : {}) as Record<string, unknown>;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Rss } from 'lucide-react';
 import {
   SOCIAL_CHANNELS,
@@ -14,9 +14,11 @@ import {
   type SocialFeedView,
   type SocialPostType,
   type SocialProviderId,
+  type SocialScheduleDays,
 } from '@sitewright/schema';
 import { api } from '../../api';
-import { ghostButton, glassInput, primaryButton } from '../../theme';
+import { ghostButton, glassInput, primaryButton, toggleInput } from '../../theme';
+import { SearchableSelect, type SelectOption } from '../ui/SearchableSelect';
 import { Modal } from '../ui/Modal';
 import { Tabs } from '../ui/Tabs';
 import { useDialogs } from '../ui/Dialogs';
@@ -41,40 +43,73 @@ export function socialFeedsStatus(view: ProjectSocialFeeds | null): TileStatus {
   return { kind: 'set', label: `${feeds.length} feed${feeds.length === 1 ? '' : 's'}` };
 }
 
-type Preset = 'daily' | 'twice' | 'every6' | 'every3' | 'hourly' | 'custom';
+type Preset = 'daily' | 'twice' | 'every6' | 'every3' | 'hourly' | 'every2days' | 'weekly' | 'custom';
 const PRESETS: ReadonlyArray<{ id: Preset; label: string }> = [
-  { id: 'daily', label: 'Once a day' },
-  { id: 'twice', label: 'Twice a day' },
-  { id: 'every6', label: 'Every 6 hours' },
-  { id: 'every3', label: 'Every 3 hours' },
   { id: 'hourly', label: 'Every hour' },
+  { id: 'every3', label: 'Every 3 hours' },
+  { id: 'every6', label: 'Every 6 hours' },
+  { id: 'twice', label: 'Twice a day' },
+  { id: 'daily', label: 'Once a day' },
+  { id: 'every2days', label: 'Every other day' },
+  { id: 'weekly', label: 'Once a week' },
   { id: 'custom', label: 'At chosen hours' },
 ];
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-function hoursFor(preset: Preset, start: number, custom: number[]): number[] {
+/** The hours of a fetch day, and how many days apart the fetch days are, for a preset. */
+function scheduleFor(preset: Preset, start: number, custom: number[]): { hours: number[]; days: SocialScheduleDays } {
   const every = (n: number): number[] => Array.from({ length: 24 / n }, (_, i) => (start % n) + i * n);
   switch (preset) {
     case 'daily':
-      return [start];
+      return { hours: [start], days: 1 };
+    case 'every2days':
+      return { hours: [start], days: 2 };
+    case 'weekly':
+      return { hours: [start], days: 7 };
     case 'twice':
-      return [start % 12, (start % 12) + 12];
+      return { hours: [start % 12, (start % 12) + 12], days: 1 };
     case 'every6':
-      return every(6);
+      return { hours: every(6), days: 1 };
     case 'every3':
-      return every(3);
+      return { hours: every(3), days: 1 };
     case 'hourly':
-      return every(1);
+      return { hours: every(1), days: 1 };
     case 'custom':
-      return custom.length > 0 ? [...custom].sort((a, b) => a - b) : [start];
+      return { hours: custom.length > 0 ? [...custom].sort((a, b) => a - b) : [start], days: 1 };
   }
 }
 
-function presetOf(hours: readonly number[]): { preset: Preset; start: number } {
+function presetOf(hours: readonly number[], days: number): { preset: Preset; start: number } {
   const h = [...hours].sort((a, b) => a - b);
   const start = h[0] ?? 6;
-  const same = (p: Preset): boolean => JSON.stringify(hoursFor(p, start, [])) === JSON.stringify(h);
+  if (days === 2) return { preset: 'every2days', start };
+  if (days === 7) return { preset: 'weekly', start };
+  const same = (p: Preset): boolean => JSON.stringify(scheduleFor(p, start, []).hours) === JSON.stringify(h);
   for (const p of ['daily', 'twice', 'every6', 'every3', 'hourly'] as const) if (same(p)) return { preset: p, start };
   return { preset: 'custom', start };
+}
+
+/** Every time zone the browser knows, labelled with its offset now, for the searchable picker. */
+function timeZoneOptions(current: string): SelectOption[] {
+  let zones: string[];
+  try {
+    zones = (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone');
+  } catch {
+    zones = [];
+  }
+  if (!zones.includes('UTC')) zones = ['UTC', ...zones];
+  if (current && !zones.includes(current)) zones = [current, ...zones];
+  const offset = (tz: string): string => {
+    try {
+      return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value.replace('GMT', 'UTC') || 'UTC';
+    } catch {
+      return '';
+    }
+  };
+  return zones.map((tz) => {
+    const off = offset(tz);
+    return { value: tz, label: `${tz.replace(/_/g, ' ')}${off ? ` (${off === 'UTC' ? 'UTC±00:00' : off})` : ''}`, keywords: `${tz} ${tz.split('/').pop()?.replace(/_/g, ' ') ?? ''} ${off}` };
+  });
 }
 
 const browserZone = (): string => {
@@ -146,15 +181,18 @@ function FeedForm({
   view: ProjectSocialFeeds;
   onChange: () => void;
 }) {
-  const initial = presetOf(feed?.hours ?? [...SOCIAL_DEFAULTS.hours]);
+  const initial = presetOf(feed?.hours ?? [...SOCIAL_DEFAULTS.hours], feed?.days ?? SOCIAL_DEFAULTS.days);
   const [sourceUrl, setSourceUrl] = useState(feed?.sourceUrl ?? '');
   const firstUsable = view.providers?.find((p) => p.usable)?.id ?? null;
   const [provider, setProvider] = useState<SocialProviderId | null>(channel === 'rss' ? null : (feed?.provider ?? firstUsable));
   const [enabled, setEnabled] = useState(feed?.enabled ?? true);
+  const [fetchOnDeploy, setFetchOnDeploy] = useState(feed?.fetchOnDeploy ?? false);
+  const [weekday, setWeekday] = useState(feed?.weekday ?? SOCIAL_DEFAULTS.weekday);
   const [preset, setPreset] = useState<Preset>(initial.preset);
   const [start, setStart] = useState(initial.start);
   const [custom, setCustom] = useState<number[]>(feed?.hours ?? [...SOCIAL_DEFAULTS.hours]);
   const [timeZone, setTimeZone] = useState(feed?.timeZone ?? browserZone());
+  const zones = useMemo(() => timeZoneOptions(timeZone), [timeZone]);
   const [postsPerFetch, setPostsPerFetch] = useState(String(feed?.postsPerFetch ?? SOCIAL_DEFAULTS.postsPerFetch));
   const [maxPosts, setMaxPosts] = useState(String(feed?.maxPosts ?? SOCIAL_DEFAULTS.maxPosts));
   const [types, setTypes] = useState<SocialPostType[]>(feed?.postTypes ?? [...SOCIAL_POST_TYPES]);
@@ -177,11 +215,15 @@ function FeedForm({
   }
 
   const save = (): Promise<void> => {
+    const schedule = scheduleFor(preset, start, custom);
     const body: SocialFeedInput = {
       sourceUrl: sourceUrl.trim(),
       provider,
       enabled,
-      hours: hoursFor(preset, start, custom),
+      fetchOnDeploy,
+      hours: schedule.hours,
+      days: schedule.days,
+      weekday,
       timeZone,
       postsPerFetch: Number(postsPerFetch),
       maxPosts: Number(maxPosts),
@@ -222,15 +264,27 @@ function FeedForm({
             </select>
           </label>
         )}
-        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-          <input type="checkbox" role="switch" className="toggle toggle-sm" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} aria-label="Fetch on schedule" />
-          Fetch on schedule {enabled ? '' : '(paused: the site keeps its posts)'}
+      </div>
+      <div className="flex flex-wrap gap-x-8 gap-y-3">
+        <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+          <input type="checkbox" role="switch" className={toggleInput} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} aria-label="Fetch on schedule" />
+          <span>
+            Fetch on schedule
+            {!enabled && <span className="block text-xs text-slate-500 dark:text-slate-400">Paused: the site keeps its posts</span>}
+          </span>
+        </label>
+        <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+          <input type="checkbox" role="switch" className={toggleInput} checked={fetchOnDeploy} onChange={(e) => setFetchOnDeploy(e.target.checked)} aria-label="Fetch on deploy" />
+          <span>
+            Fetch on deploy
+            <span className="block text-xs text-slate-500 dark:text-slate-400">Before each publish and deploy (adds up to 3 minutes)</span>
+          </span>
         </label>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className={label}>
           How often
-          <select className={glassInput} aria-label="How often" value={preset} onChange={(e) => setPreset(e.target.value as Preset)}>
+          <select className={glassInput} aria-label="How often" value={preset} onChange={(e) => setPreset(e.target.value as Preset)} disabled={!enabled}>
             {PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
@@ -238,10 +292,22 @@ function FeedForm({
             ))}
           </select>
         </label>
+        {preset === 'weekly' && (
+          <label className={label}>
+            On
+            <select className={glassInput} aria-label="Weekday" value={weekday} onChange={(e) => setWeekday(Number(e.target.value))} disabled={!enabled}>
+              {WEEKDAYS.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {preset !== 'custom' && preset !== 'hourly' && (
           <label className={label}>
-            {preset === 'daily' ? 'At' : 'Starting at'}
-            <select className={glassInput} aria-label="Starting hour" value={start} onChange={(e) => setStart(Number(e.target.value))}>
+            {preset === 'daily' || preset === 'every2days' || preset === 'weekly' ? 'At' : 'Starting at'}
+            <select className={glassInput} aria-label="Starting hour" value={start} onChange={(e) => setStart(Number(e.target.value))} disabled={!enabled}>
               {Array.from({ length: 24 }, (_, h) => (
                 <option key={h} value={h}>
                   {String(h).padStart(2, '0')}:00
@@ -250,12 +316,12 @@ function FeedForm({
             </select>
           </label>
         )}
-        <label className={label}>
+        <div className={label}>
           Time zone
-          <input className={glassInput} aria-label="Time zone" value={timeZone} onChange={(e) => setTimeZone(e.target.value)} />
-        </label>
+          <SearchableSelect value={timeZone} onChange={setTimeZone} options={zones} ariaLabel="Time zone" searchPlaceholder="Search a city or region…" />
+        </div>
       </div>
-      {preset === 'custom' && (
+      {preset === 'custom' && enabled && (
         <fieldset className="flex flex-wrap gap-1" aria-label="Hours of the day">
           {Array.from({ length: 24 }, (_, h) => {
             const on = custom.includes(h);
@@ -286,11 +352,18 @@ function FeedForm({
         </label>
       </div>
       {channel !== 'rss' && (
-        <fieldset className="flex flex-wrap gap-4 text-xs">
-          <legend className="mb-1 text-slate-500 dark:text-slate-400">Kinds of post to keep</legend>
+        <fieldset className="flex flex-wrap gap-x-6 gap-y-2">
+          <legend className="mb-2 text-xs text-slate-500 dark:text-slate-400">Kinds of post to keep</legend>
           {SOCIAL_POST_TYPES.map((t) => (
-            <label key={t} className="inline-flex items-center gap-1.5">
-              <input type="checkbox" className="checkbox checkbox-xs" checked={types.includes(t)} onChange={(e) => setTypes((prev) => (e.target.checked ? [...prev, t] : prev.filter((x) => x !== t)))} />
+            <label key={t} className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+              <input
+                type="checkbox"
+                role="switch"
+                className={toggleInput}
+                aria-label={`Keep ${SOCIAL_POST_TYPE_LABELS[t].toLowerCase()}`}
+                checked={types.includes(t)}
+                onChange={(e) => setTypes((prev) => (e.target.checked ? [...prev, t] : prev.filter((x) => x !== t)))}
+              />
               {SOCIAL_POST_TYPE_LABELS[t]}
             </label>
           ))}
@@ -331,7 +404,7 @@ function SocialFeedsModal({ projectId, view, onChange, onClose }: { projectId: s
   const feed = view.feeds.find((f) => f.channel === channel);
   return (
     <Modal title="Social feeds" onClose={onClose} size="lg">
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 p-5">
         <Tabs
           ariaLabel="Social channel"
           active={channel}

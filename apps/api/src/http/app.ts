@@ -9783,8 +9783,11 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // `unqueued`: skip the site-build queue. ONLY the audit: it already runs one at a time
     // (lighthouseGate) and holds a render slot and a memory reservation, which must not sit in a queue.
     // `demo`: a demo copy for a remote target, with no endpoint or receiver in it (see BuildSiteOptions.demo).
-    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; unqueued?: boolean; demo?: boolean; liveFeeds?: boolean } = {},
+    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; unqueued?: boolean; demo?: boolean; liveFeeds?: boolean; refreshFeeds?: boolean } = {},
   ): Promise<ReleaseManifest> {
+    // FETCH ON DEPLOY: the feeds that ask for it are fetched first, BEFORE the build queue (a provider takes a minute
+    // or two, and must not hold a build slot meanwhile), so the build has their newest posts.
+    if (buildOpts.refreshFeeds) await socialService.refreshForDeploy(project.id);
     if (buildOpts.unqueued) return buildToDirNow(ctx, project, outDir, buildOpts);
     return siteBuildGate.run('publish', project.id, () => withSiteBuildMemory(() => buildToDirNow(ctx, project, outDir, buildOpts)));
   }
@@ -9918,6 +9921,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       // with no reason given. The Statistics tab says why instead (`notice: 'no-public-url'`).
       const release = await buildToDir(ctx, project, dir, {
         minify: !!deployOpts.minify,
+        refreshFeeds: !deployOpts.demo,
         stats: Boolean(opts.publicUrl) && !deployOpts.demo,
         // A social feed refreshes from the platform's public address; without one, the owner's host shows the posts
         // as of this build (a root-relative `/feeds/…` would ask the owner's own server).
@@ -9976,6 +9980,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           // there enforces it) — so building without one just produces a downloadable/servable-later build.
           const hosting = await hostingState(ctx, project);
           const release = await buildToDir(ctx, project, store.dirFor(project.slug), {
+            refreshFeeds: true,
             minify: !!hosting.local?.minifyHtml,
           });
           // The DURABLE record of this publish. Kept in the database rather than read back out of the
@@ -12113,8 +12118,15 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           throw err;
         },
       );
-      if (exists) await contentRepo.reconcileDatasetFields(ctx, slug, fields);
-      else await contentRepo.put(ctx, 'dataset', slug, { id: slug, name: `${SOCIAL_CHANNEL_LABELS[channel]} posts`, slug, fields }, { system: true });
+      const want = { id: slug, name: `${SOCIAL_CHANNEL_LABELS[channel]} posts`, slug, fields };
+      if (!exists) {
+        await contentRepo.put(ctx, 'dataset', slug, want, { system: true });
+        return;
+      }
+      // The feed's dataset is the feed's to shape: bring an older one to today's fields, in today's order (the first
+      // text field is what the editor lists a post by). Entries keep every value; a field it no longer has is unused.
+      const stored = (await contentRepo.get(ctx, 'dataset', slug)) as { fields?: unknown };
+      if (JSON.stringify(stored.fields) !== JSON.stringify(fields)) await contentRepo.put(ctx, 'dataset', slug, { ...(stored as object), fields }, { system: true });
     },
     async hasEntry(ctx, dataset, entryId) {
       return contentRepo.get(ctx, 'entry', entryId, dataset).then(

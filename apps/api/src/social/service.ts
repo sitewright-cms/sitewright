@@ -3,6 +3,9 @@ import {
   ORDER_MAX_SCHEMA,
   SOCIAL_CHANNEL_DATASETS,
   SOCIAL_CHANNEL_LABELS,
+  SOCIAL_DEPLOY_WAIT_MS,
+  datasetDateTimeIso,
+  toDatasetDateTime,
   channelNeedsProvider,
   normalizeSocialSource,
   type SocialChannel,
@@ -15,7 +18,7 @@ import {
 } from '@sitewright/schema';
 import { NotFoundError, type ProjectContext } from '../repo/context.js';
 import type { ApiProviderStore } from '../providers/store.js';
-import { isDue, slotsAround } from './schedule.js';
+import { isDue } from './schedule.js';
 import type { Feed, SocialFeedRepository } from './repo.js';
 import { readRssFeed, RssError, type PinnedFetch } from './rss.js';
 import { SocialProviderError, type FetchedPost, type SocialFetchRequest, type SocialProvider, type SocialProviderIo } from './providers/types.js';
@@ -110,6 +113,27 @@ export function entryIdFor(postId: string): string {
   return /^\d{1,50}$/.test(postId) ? `post_${postId}` : `post_${createHash('sha256').update(postId).digest('hex').slice(0, 24)}`;
 }
 
+const TYPE_WORDS: Record<SocialPostType, string> = { text: 'Post', image: 'Photo', video: 'Video', link: 'Link', share: 'Shared post' };
+
+/**
+ * What the editor lists a post by (its first text field): an article's title, else the first line of the text, else
+ * what it shares or links to, else its kind and date — never a post id, which says nothing to a person.
+ */
+export function postLabel(post: Pick<FetchedPost, 'title' | 'text' | 'shared' | 'link' | 'postedAt'>, type: SocialPostType): string {
+  const clip = (t: string): string => {
+    const line = t.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '';
+    return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
+  };
+  const date = post.postedAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return (
+    clip(post.title ?? '') ||
+    clip(post.text) ||
+    (post.shared ? clip(`Shared from ${post.shared.author ?? 'another page'}: ${post.shared.text}`) : '') ||
+    (post.link ? clip(post.link.title ?? post.link.url) : '') ||
+    `${TYPE_WORDS[type]} · ${date}`
+  );
+}
+
 /** Newest first: the entry list's ascending `order` sorts by date without anyone dragging. */
 const orderFor = (postedAt: Date): number => Math.max(0, ORDER_MAX_SCHEMA - Math.floor(postedAt.getTime() / 1000));
 
@@ -169,13 +193,13 @@ export class SocialFeedService {
           }
           return;
         }
-        if (feed.job.ref) await this.collect(feed);
+        if (feed.job.ref) await this.collectOnce(feed);
         return;
       }
       if (!feed.enabled) return;
       // A project in the recycle bin fetches nothing (and pays nothing) until it is restored.
       if (!(await this.deps.ctxFor(feed.projectId))) return;
-      const due = isDue(now, feed.config.hours, feed.config.timeZone, feed.lastSlotAt?.getTime() ?? null);
+      const due = isDue(now, feed.config, feed.lastSlotAt?.getTime() ?? null);
       if (!due.due || due.slot === null) return;
       // After a failure the slot is tried again, but not at every pass: a provider having a bad hour is left alone.
       if (feed.lastError && feed.lastFetchAt && now - feed.lastFetchAt.getTime() < RETRY_AFTER_MS && feed.lastError.at.getTime() === feed.lastFetchAt.getTime()) return;
@@ -288,6 +312,47 @@ export class SocialFeedService {
   /** Waits for the reads running in the background (tests, and a clean shutdown). */
   async settle(): Promise<void> {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+  }
+
+  /** The feeds whose read this process is collecting now: a pass and a deploy's wait never process one read twice. */
+  private readonly collecting = new Set<string>();
+
+  private async collectOnce(feed: Feed): Promise<void> {
+    if (this.collecting.has(feed.id)) return;
+    this.collecting.add(feed.id);
+    try {
+      await this.collect(feed);
+    } finally {
+      this.collecting.delete(feed.id);
+    }
+  }
+
+  /**
+   * FETCH ON DEPLOY: before a publish or deploy builds the site, fetch every feed of the project that asks for it, and
+   * wait — up to `maxWaitMs` — for the posts to be stored, so the build has them. A feed whose read is already under
+   * way is waited for, not read twice. Whatever does not finish in time is left to finish on its own: the build goes
+   * ahead with the posts there are.
+   */
+  async refreshForDeploy(projectId: string, maxWaitMs = SOCIAL_DEPLOY_WAIT_MS, pollMs = 5_000): Promise<void> {
+    const feeds = (await this.deps.repo.listForProject(projectId)).filter((f) => f.config.fetchOnDeploy);
+    const deadline = this.now() + maxWaitMs;
+    await Promise.all(
+      feeds.map(async (feed) => {
+        try {
+          if (!feed.job && !(await this.fetchNow(feed)).started) return;
+          for (;;) {
+            const current = await this.deps.repo.getById(feed.id);
+            if (!current?.job) return;
+            if (current.job.provider !== 'rss' && current.job.ref) await this.collectOnce(current);
+            if (!(await this.deps.repo.getById(feed.id))?.job) return;
+            if (this.now() + pollMs > deadline) return;
+            await new Promise((r) => setTimeout(r, pollMs));
+          }
+        } catch (err) {
+          this.deps.log.warn({ err, feed: feed.id }, 'a social feed could not be fetched before the deploy');
+        }
+      }),
+    );
   }
 
   private async collect(feed: Feed): Promise<void> {
@@ -409,11 +474,13 @@ export class SocialFeedService {
     }
     const linkImage = post.link ? await image(post.link.imageUrl, post.link.title ?? fallbackAlt) : null;
     const cover = items.find((m) => m.type === 'image')?.src ?? items.find((m) => m.type === 'video')?.poster ?? linkImage?.url ?? '';
+    const type = classifyPost({ media: items.map((m) => ({ type: m.type, url: m.src, posterUrl: m.poster, width: m.width, height: m.height, alt: m.alt })), link: post.link, shared: post.shared });
     return {
+      label: postLabel(post, type),
       post_id: post.id,
-      type: classifyPost({ media: items.map((m) => ({ type: m.type, url: m.src, posterUrl: m.poster, width: m.width, height: m.height, alt: m.alt })), link: post.link, shared: post.shared }),
+      type,
       url: post.url,
-      posted_at: post.postedAt.toISOString(),
+      posted_at: toDatasetDateTime(post.postedAt),
       title: post.title ?? '',
       text: post.text,
       image: cover,
@@ -468,7 +535,7 @@ export class SocialFeedService {
   async view(feed: Feed, opts: { staff: boolean; endpointBase: string | null }): Promise<SocialFeedView> {
     const { repo } = this.deps;
     const now = this.now();
-    const next = feed.enabled ? (feed.job ? null : isDue(now, feed.config.hours, feed.config.timeZone, feed.lastSlotAt?.getTime() ?? null)) : null;
+    const next = feed.enabled ? (feed.job ? null : isDue(now, feed.config, feed.lastSlotAt?.getTime() ?? null)) : null;
     return {
       id: feed.id,
       channel: feed.channel,
@@ -476,7 +543,10 @@ export class SocialFeedService {
       provider: feed.provider,
       enabled: feed.enabled,
       hours: feed.config.hours,
+      days: feed.config.days,
+      weekday: feed.config.weekday,
       timeZone: feed.config.timeZone,
+      fetchOnDeploy: feed.config.fetchOnDeploy,
       postsPerFetch: feed.config.postsPerFetch,
       maxPosts: feed.config.maxPosts,
       postTypes: feed.config.postTypes,
@@ -520,8 +590,9 @@ export class SocialFeedService {
     const str = (v: unknown): string => (typeof v === 'string' ? v : '');
     const posts: SocialFeedPost[] = [];
     for (const e of entries) {
-      const postedAt = new Date(str(e.posted_at));
-      if (Number.isNaN(postedAt.getTime()) || !str(e.post_id)) continue;
+      const iso = datasetDateTimeIso(e.posted_at);
+      if (!iso || !str(e.post_id)) continue;
+      const postedAt = new Date(iso);
       const media = (Array.isArray(e.media) ? e.media : []).map(mediaOf).filter((m): m is SocialFeedMedia => m !== null);
       const link = e.link && typeof e.link === 'object' ? (e.link as Record<string, unknown>) : null;
       const shared = e.shared && typeof e.shared === 'object' ? (e.shared as Record<string, unknown>) : null;
@@ -547,11 +618,6 @@ export class SocialFeedService {
       fetchedAt: feed.lastSuccessAt?.toISOString() ?? null,
       posts: posts.slice(0, feed.config.maxPosts),
     };
-  }
-
-  /** When the next scheduled fetch is due (for a feed set up just now). */
-  nextSlot(hours: readonly number[], timeZone: string): Date {
-    return new Date(slotsAround(this.now(), hours, timeZone).next);
   }
 
   /** Whether `provider` reads this channel (every social provider reads every network; RSS needs none). */

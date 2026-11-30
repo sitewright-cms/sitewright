@@ -1713,13 +1713,16 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'configure_social_feed',
     {
       description:
-        `Set a project's social feed up, or change it (one feed per channel). ${STAFF_ONLY} A new feed needs \`sourceUrl\` (a Facebook page, an Instagram account, a LinkedIn company or profile, or an https RSS/Atom feed) and — for every channel but rss — \`provider\` (one get_social_feeds lists as usable). It creates the dataset \`social_<channel>\` and fetches within a minute, then on the schedule. Every field left out keeps its value (or the default: once a day at 06:00, 10 posts per fetch, 30 kept, every post type). Fetches through a provider cost money against the instance's monthly social-feeds budget.`,
+        `Set a project's social feed up, or change it (one feed per channel). ${STAFF_ONLY} A new feed needs \`sourceUrl\` (a Facebook page, an Instagram account, a LinkedIn company or profile, or an https RSS/Atom feed) and — for every channel but rss — \`provider\` (one get_social_feeds lists as usable). It creates the dataset \`social_<channel>\` and fetches within a minute, then on the schedule. Every field left out keeps its value (or the default: once a day at 06:00, 10 posts per fetch, 30 kept, every post type, no fetch on deploy). Fetches through a provider cost money against the instance's monthly social-feeds budget.`,
       inputSchema: {
         channel: SocialChannelArg,
         sourceUrl: z.string().max(500).optional().describe('The page, account, company/profile or feed address.'),
         provider: z.enum(['brightdata', 'apify']).nullable().optional().describe('Who reads it (not for rss).'),
         enabled: z.boolean().optional().describe('false pauses fetching; the site keeps its posts.'),
-        hours: z.array(z.number().int().min(0).max(23)).min(1).max(24).optional().describe('Hours of the day (0–23, in timeZone) a fetch is due: [6] = daily at 06:00, [0,6,12,18] = every 6 hours.'),
+        hours: z.array(z.number().int().min(0).max(23)).min(1).max(24).optional().describe('Hours of the day (0–23, in timeZone) a fetch is due on a fetch day: [6] = at 06:00, [0,6,12,18] = every 6 hours.'),
+        days: z.union([z.literal(1), z.literal(2), z.literal(7)]).optional().describe('Fetch days: 1 = every day, 2 = every other day, 7 = once a week (on weekday).'),
+        weekday: z.number().int().min(0).max(6).optional().describe('For a weekly feed: 0 = Monday … 6 = Sunday.'),
+        fetchOnDeploy: z.boolean().optional().describe('Also fetch before every publish and deploy (they wait up to three minutes for the posts).'),
         timeZone: z.string().max(60).optional().describe('IANA time zone for hours, e.g. Africa/Windhoek.'),
         postsPerFetch: z.number().int().min(1).max(50).optional(),
         maxPosts: z.number().int().min(1).max(200).optional().describe('Posts kept; older ones are deleted with their images and videos.'),

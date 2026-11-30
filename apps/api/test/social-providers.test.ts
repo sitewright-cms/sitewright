@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { brightDataSocial, readBrightDataRecord } from '../src/social/providers/brightdata.js';
 import { apifySocial, readApifyItem } from '../src/social/providers/apify.js';
-import { SocialFeedService, classifyPost, entryIdFor, fullSizeImageUrl } from '../src/social/service.js';
+import { SocialFeedService, classifyPost, entryIdFor, fullSizeImageUrl, postLabel } from '../src/social/service.js';
 import type { Feed } from '../src/social/repo.js';
 import type { FetchedPost } from '../src/social/providers/types.js';
 import { isDue, slotsAround } from '../src/social/schedule.js';
@@ -273,6 +273,16 @@ describe('Apify: run, wait, read the dataset', () => {
 });
 
 describe('the pieces around the providers', () => {
+  it('a post is listed by its title, its first line, what it shares or links, else its kind and date', () => {
+    const base = { title: null, text: '', shared: null, link: null, postedAt: new Date('2026-11-26T07:18:20Z') };
+    expect(postLabel({ ...base, title: 'Westair wins an award' }, 'image')).toBe('Westair wins an award');
+    expect(postLabel({ ...base, text: '\n  New serum in store!\nMore text' }, 'image')).toBe('New serum in store!');
+    expect(postLabel({ ...base, shared: { author: 'Gulf News', url: null, text: 'A bug' } }, 'share')).toBe('Shared from Gulf News: A bug');
+    expect(postLabel({ ...base, link: { url: 'https://x.example/', title: 'Partner', description: null, imageUrl: null } }, 'link')).toBe('Partner');
+    expect(postLabel(base, 'image')).toBe('Photo · 26 Nov 2026');
+    expect(postLabel({ ...base, text: 'x'.repeat(200) }, 'text')).toHaveLength(80);
+  });
+
   it('an entry id is a valid, stable identifier for any post id', () => {
     expect(entryIdFor('1688563409726093')).toBe('post_1688563409726093');
     expect(entryIdFor('DgYGeiJvX-U')).toMatch(/^post_[0-9a-f]{24}$/);
@@ -287,11 +297,22 @@ describe('the pieces around the providers', () => {
 
   it('a schedule slot runs once; a server down over several runs once on its return', () => {
     const at = (iso: string): number => new Date(iso).getTime();
+    const daily = { hours: [6], timeZone: 'Africa/Windhoek' };
     // Daily at 06:00 in Windhoek (UTC+2) = 04:00 UTC.
-    expect(slotsAround(at('2026-11-30T05:00:00Z'), [6], 'Africa/Windhoek')).toEqual({ current: at('2026-11-30T04:00:00Z'), next: at('2026-12-01T04:00:00Z') });
-    expect(isDue(at('2026-11-30T05:00:00Z'), [6], 'Africa/Windhoek', null).due).toBe(true);
-    expect(isDue(at('2026-11-30T05:00:00Z'), [6], 'Africa/Windhoek', at('2026-11-30T04:00:00Z')).due).toBe(false);
-    expect(isDue(at('2026-12-03T05:00:00Z'), [6], 'Africa/Windhoek', at('2026-11-30T04:00:00Z'))).toMatchObject({ due: true, slot: at('2026-12-03T04:00:00Z') });
+    expect(slotsAround(at('2026-11-30T05:00:00Z'), daily)).toEqual({ current: at('2026-11-30T04:00:00Z'), next: at('2026-12-01T04:00:00Z') });
+    expect(isDue(at('2026-11-30T05:00:00Z'), daily, null).due).toBe(true);
+    expect(isDue(at('2026-11-30T05:00:00Z'), daily, at('2026-11-30T04:00:00Z')).due).toBe(false);
+    expect(isDue(at('2026-12-03T05:00:00Z'), daily, at('2026-11-30T04:00:00Z'))).toMatchObject({ due: true, slot: at('2026-12-03T04:00:00Z') });
+  });
+
+  it('every other day and once a week', () => {
+    const at = (iso: string): number => new Date(iso).getTime();
+    // Every other day: the even days since 1970 — 29 Nov, 1 Dec, 3 Dec 2026 (30 Nov and 2 Dec are odd).
+    const alternate = slotsAround(at('2026-12-02T12:00:00Z'), { hours: [6], timeZone: 'UTC', days: 2 });
+    expect(alternate).toEqual({ current: at('2026-12-01T06:00:00Z'), next: at('2026-12-03T06:00:00Z') });
+    // Once a week, on Fridays (weekday 4) at 09:00 Windhoek: 2026-11-27 and 2026-12-04.
+    const weekly = slotsAround(at('2026-11-30T12:00:00Z'), { hours: [9], timeZone: 'Africa/Windhoek', days: 7, weekday: 4 });
+    expect(weekly).toEqual({ current: at('2026-11-27T07:00:00Z'), next: at('2026-12-04T07:00:00Z') });
   });
 });
 
@@ -325,7 +346,7 @@ describe('storing posts', () => {
     sourceUrl: 'https://www.facebook.com/Page/',
     provider: 'brightdata',
     enabled: true,
-    config: { hours: [6], timeZone: 'UTC', postsPerFetch: 10, maxPosts: 10, postTypes: ['text', 'image', 'video', 'link', 'share'] },
+    config: { hours: [6], days: 1, weekday: 0, timeZone: 'UTC', fetchOnDeploy: false, postsPerFetch: 10, maxPosts: 10, postTypes: ['text', 'image', 'video', 'link', 'share'] },
     sourceName: null,
     lastFetchAt: null,
     lastSuccessAt: null,

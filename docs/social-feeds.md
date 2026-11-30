@@ -21,7 +21,8 @@ Bright Data or Apify — and RSS is read directly, at no cost.
 |---|---|
 | Address | `facebook.com/<page>` (or `profile.php?id=`), `instagram.com/<account>`, `linkedin.com/company/<name>` or `linkedin.com/in/<name>`, an https RSS/Atom URL |
 | Provider | Bright Data or Apify (not for RSS). Both read every network into the same shape, so switching keeps the posts |
-| Schedule | The hours of the day a fetch is due, in a time zone. Default: once a day at 06:00. A slot runs once; a server down over several fetches once on its return |
+| Schedule | Every hour, every 3 or 6 hours, twice a day, once a day, every other day, once a week (on a weekday), or at chosen hours — in a time zone. Default: once a day at 06:00. A slot runs once; a server down over several fetches once on its return |
+| Fetch on deploy | Also fetch before every publish and deploy; the build waits up to three minutes for the posts (a Bright Data read takes one to two and a half), then goes ahead with what there is |
 | Posts per fetch | The most posts one fetch reads (and pays for) |
 | Posts kept | Older posts are deleted, with the images and videos the feed downloaded for them |
 | Kinds of post | text, image, video, link (with its preview), share (someone else's post passed on) |
@@ -35,9 +36,11 @@ Each feed has its own dataset: `social_facebook`, `social_instagram`, `social_li
 reserved: only the feed set-up creates, reshapes, renames or deletes them. Their **entries are editable** like any
 others, and a later fetch never overwrites an edit (a fetch asks only for posts newer than the newest it holds).
 
-Fields: `post_id`, `type`, `url` (the post on the network), `posted_at`, `title` (RSS), `text`, `image` (cover),
+Fields: `label` (what the editor lists a post by: the title, the first line, what it shares or links to, else its
+kind and date), `type`, `posted_at` (UTC, as a datetime field holds it: `2026-11-26T07:18:20`), `title` (RSS),
+`text`, `url` (the post on the network), `image` (cover),
 `media` (`type`, `src`, `poster`, `width`, `height`, `alt`), `link` (`url`, `title`, `description`, `image`), `shared`
-(`author`, `url`, `text`).
+(`author`, `url`, `text`), `post_id`.
 
 Images and videos are downloaded into the media library (folder `social/<channel>`), because the networks' own links
 expire within days. Facebook images come at full size. A video that cannot be downloaded as a file (over 100 MB, or a

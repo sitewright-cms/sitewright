@@ -8,6 +8,7 @@ import {
   type SocialChannel,
   type SocialPostType,
   type SocialProviderId,
+  type SocialScheduleDays,
 } from '@sitewright/schema';
 import type { Database } from '../db/client.js';
 import { socialCharges, socialFeedPosts, socialFeeds, socialFeedsConfig } from '../db/schema.js';
@@ -19,7 +20,12 @@ const CONFIG_ID = 'instance';
 
 export interface FeedConfig {
   hours: number[];
+  /** Every day (1), every other day (2), once a week (7, on `weekday`). */
+  days: SocialScheduleDays;
+  weekday: number;
   timeZone: string;
+  /** Fetch before every publish and deploy. */
+  fetchOnDeploy: boolean;
   postsPerFetch: number;
   maxPosts: number;
   postTypes: SocialPostType[];
@@ -60,7 +66,10 @@ function configOf(raw: unknown): FeedConfig {
   const types = Array.isArray(c.postTypes) ? c.postTypes.filter((t) => SocialPostTypeSchema.safeParse(t).success) as SocialPostType[] : [];
   return {
     hours: hours.length > 0 ? hours : [...SOCIAL_DEFAULTS.hours],
+    days: c.days === 2 || c.days === 7 ? c.days : 1,
+    weekday: typeof c.weekday === 'number' && Number.isInteger(c.weekday) && c.weekday >= 0 && c.weekday <= 6 ? c.weekday : SOCIAL_DEFAULTS.weekday,
     timeZone: typeof c.timeZone === 'string' && c.timeZone ? c.timeZone : SOCIAL_DEFAULTS.timeZone,
+    fetchOnDeploy: c.fetchOnDeploy === true,
     postsPerFetch: typeof c.postsPerFetch === 'number' ? c.postsPerFetch : SOCIAL_DEFAULTS.postsPerFetch,
     maxPosts: typeof c.maxPosts === 'number' ? c.maxPosts : SOCIAL_DEFAULTS.maxPosts,
     postTypes: types.length > 0 ? types : [...SOCIAL_POST_TYPES],

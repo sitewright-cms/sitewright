@@ -17,7 +17,8 @@ The running version of an instance is reported at `GET /version` (baked into the
   kept, and which kinds of post to keep (text, images, videos, links with their preview, shared posts). Posts land in
   the channel's own dataset (`social_facebook`, `social_instagram`, `social_linkedin`, `social_rss`), with their text,
   link, date, images and videos downloaded into the media library; the entries can be edited, and a later fetch never
-  undoes an edit. `{{#sw-feed "facebook"}}` shows them through markup the author writes, with a loading state and an
+  undoes an edit. Fetches run on a schedule (from every hour to once a week) and, when switched on, before every
+  publish and deploy, so the site goes out with the newest posts. `{{#sw-feed "facebook"}}` shows them through markup the author writes, with a loading state and an
   entrance animation; published pages then ask the platform for newer posts on their own. No Meta or LinkedIn app is
   needed: Facebook, Instagram and LinkedIn are read through Bright Data or Apify, either of which reads all three the
   same way, and RSS costs nothing. Clients see each feed's state. A feed's media ships in its own folder,

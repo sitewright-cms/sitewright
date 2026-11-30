@@ -41,6 +41,12 @@
     ]
   },
   {
+    "name": "configure_social_feed",
+    "required": [
+      "channel"
+    ]
+  },
+  {
     "name": "create_media_folder",
     "required": [
       "path"
@@ -103,6 +109,12 @@
   {
     "name": "deploy_project",
     "required": []
+  },
+  {
+    "name": "fetch_social_feed",
+    "required": [
+      "channel"
+    ]
   },
   {
     "name": "fidelity_check",
@@ -170,6 +182,10 @@
   },
   {
     "name": "get_site_stats",
+    "required": []
+  },
+  {
+    "name": "get_social_feeds",
     "required": []
   },
   {
@@ -346,6 +362,12 @@
     "name": "remove_language",
     "required": [
       "locale"
+    ]
+  },
+  {
+    "name": "remove_social_feed",
+    "required": [
+      "channel"
     ]
   },
   {

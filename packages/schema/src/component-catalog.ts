@@ -658,4 +658,52 @@ export const COMPONENT_CATALOG: readonly ComponentCatalogEntry[] = [
       },
     ],
   },
+  {
+    type: 'SocialFeed',
+    marker: 'social-feed',
+    summary:
+      "A project's latest SOCIAL POSTS — a Facebook page, an Instagram account, a LinkedIn company or profile, or an RSS/Atom feed — set up by agency staff under Website settings → Social feeds. The posts (text, images, videos, link previews, shared posts) live in the channel's dataset (`social_facebook`, `social_instagram`, `social_linkedin`, `social_rss`): the helper renders them at publish through YOUR item markup, and the runtime adds newer ones from the platform without publishing again, showing your loading markup while it asks and animating each new post in.",
+    authoring: 'embed',
+    attributes: [
+      { name: 'limit=', on: '{{#sw-feed}}', description: 'Posts shown (default 6, at most 100).' },
+      { name: 'types=', on: '{{#sw-feed}}', description: 'Comma list of the post types shown: text, image, video, link, share. Default: every type the feed keeps.' },
+      { name: 'live=', on: '{{#sw-feed}}', description: 'false → only the posts as of the last publish (no refresh from the platform). Default true.' },
+      { name: 'prerender=', on: '{{#sw-feed}}', description: 'false → no posts in the page at publish: every visit shows the loading markup, then the posts come in (always fresh; nothing for search engines or without JavaScript). Default true.' },
+      { name: 'refresh=', on: '{{#sw-feed}}', description: 'Ask again every so many seconds (at least 30) while the page is open. Default 0: once per page view.' },
+      { name: 'animation=', on: '{{#sw-feed}}', description: 'How new posts come in: rise (default), fade, zoom or none. Each new post carries data-sw-feed-new and its place in the CSS variable --sw-i, for your own animation.' },
+      { name: 'class= / list-class=', on: '{{#sw-feed}}', description: 'Classes on the component and on the list that holds the posts (default: a responsive card grid).' },
+    ],
+    skeleton: '{{#sw-feed "facebook" limit=6}}\n  <article class="card">\n    <div data-sw-field="media"></div>\n    <p data-sw-field="text"></p>\n    <a data-sw-if="link" data-sw-field="link-url"><span data-sw-field="link-title"></span></a>\n    <a data-sw-field="url"><time data-sw-field="date"></time></a>\n  </article>\n{{else}}\n  <p class="animate-pulse">Loading the latest posts…</p>\n{{/sw-feed}}',
+    parts: [
+      {
+        part: 'item (the block body)',
+        element: 'any',
+        required: false,
+        description:
+          'The markup of ONE post, bound with data-sw-field="text|title|date|url|image|media|link-url|link-title|link-description|link-image|shared-author|shared-text|shared-url|source-name|source-url" (an <a> takes a url as href, an <img> an image as src, a <time> the date; anything else gets text; a field with no value removes its element) and data-sw-if="text|title|image|media|video|link|shared" / data-sw-if-type="text|image|video|link|share" (keep the element only when the post has it / is of that type). The first element gets data-sw-post-id and data-sw-type. No Handlebars inside: the same markup is filled in the browser. Omitted → a default card.',
+      },
+      {
+        part: 'loading ({{else}} block)',
+        element: 'any',
+        required: false,
+        description:
+          'Shown while the runtime asks the platform for newer posts (the component carries data-sw-feed-state="loading" and aria-busy="true"). With posts already on the page it becomes a slim progress bar unless you style [data-sw-feed-state="loading"] > [data-sw-part="loading"] yourself. Omitted → three shimmering placeholder cards.',
+      },
+    ],
+    noJs: 'Every post as of the last publish is in the page, rendered through the item markup — readable, indexed and linked without JavaScript. Only the refresh needs it.',
+    notes:
+      'ALWAYS write {{#sw-feed "<channel>"}} (or bare {{sw-feed "<channel>"}} for the default card) — never the data-sw-component markup by hand. One feed per channel per project; the channel argument is facebook, instagram, linkedin or rss. The posts are ordinary dataset entries (editable, translatable), so {{#each dataset.social_facebook}} works too for a static-only layout — but only {{#sw-feed}} refreshes. STATES for your CSS: data-sw-feed-state = ready | empty | loading | error on the component. VIDEO: the media field renders <video controls preload="none" poster=…>; a video the platform could not download keeps its poster as an image and the post link plays it on the network. Post text is plain text with line breaks — give its element whitespace-pre-line. A remote site refreshes only when the platform has a public address (SW_PUBLIC_URL); otherwise it shows the posts as of the last publish.',
+    examples: [
+      {
+        label: 'Instagram grid with a skeleton and a zoom-in entrance',
+        code: '{{#sw-feed "instagram" limit=9 types="image,video" animation="zoom" list-class="grid grid-cols-3 gap-1"}}\n  <a data-sw-field="url" class="block aspect-square overflow-hidden" target="_blank" rel="noopener">\n    <img data-sw-field="image" class="h-full w-full object-cover transition hover:scale-105" alt="">\n  </a>\n{{else}}\n  <div class="grid grid-cols-3 gap-1"><div class="skeleton aspect-square"></div><div class="skeleton aspect-square"></div><div class="skeleton aspect-square"></div><div class="skeleton aspect-square"></div><div class="skeleton aspect-square"></div><div class="skeleton aspect-square"></div></div>\n{{/sw-feed}}',
+        note: 'types= keeps the grid to visual posts; each new post zooms in after the previous one (--sw-i staggers them).',
+      },
+      {
+        label: 'News list from an RSS feed',
+        code: '{{#sw-feed "rss" limit=5 list-class="divide-y" animation="fade"}}\n  <a data-sw-field="url" class="flex gap-4 py-4" target="_blank" rel="noopener">\n    <img data-sw-field="image" class="h-20 w-28 flex-none rounded object-cover" alt="">\n    <span><strong data-sw-field="title"></strong><small class="block opacity-70" data-sw-field="text"></small><time class="text-xs" data-sw-field="date"></time></span>\n  </a>\n{{/sw-feed}}',
+        note: 'RSS articles have a title; posts from the networks do not (data-sw-field="title" then removes itself).',
+      },
+    ],
+  },
 ];

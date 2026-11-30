@@ -227,6 +227,7 @@ import { addComponentBlockMarkers } from './components.js';
 import { applyParallaxStaticState } from './parallax.js';
 import { selectFolderAssets, projectFolderItem, type FolderKind, type RenderMedia } from './folder.js';
 import { buildSwImage } from './image-helper.js';
+import { DEFAULT_FEED_ITEM, DEFAULT_FEED_LOADING, feedPostOf, renderSocialFeedMarkup, type FeedPost, type RenderSocialFeed } from './social-feed.js';
 import { classifyControlTarget, controlCurrentValue, controlOptions, isControlAs, parseSelectOptions, CONTROL_AS_VALUES } from './control.js';
 import {
   type CaptchaRenderConfig, RESERVED_TRANSLATION_DEFAULTS,
@@ -337,6 +338,12 @@ export interface TemplateContext {
    * renders '', the pass is a no-op) — the same posture as `forms`.
    */
   imageMaps?: Record<string, RenderImageMap>;
+  /**
+   * The project's SOCIAL FEEDS keyed by channel (`facebook`, `instagram`, `linkedin`, `rss`) — consumed by
+   * `{{#sw-feed}}`, which renders the channel's dataset and points the runtime at the feed's public JSON. Pure data.
+   * ABSENT for a channel → the project has no feed there (the helper still renders the dataset, without refreshing).
+   */
+  socialFeeds?: Record<string, RenderSocialFeed>;
   /**
    * The project's BOOKING set-up as the `{{sw-booking}}` / `{{sw-booking-status}}` helpers need it (see
    * `bookingRenderContext`). ABSENT → no offering: both helpers render nothing.
@@ -1885,6 +1892,47 @@ function sizeMediaUrls(value: unknown, size: string, depth = 0): unknown {
   // three authored-markup values (tooltip text, a YouTube embedCode, an SVG region's html) are
   // sanitized on the way out. Unknown id → loud render error; a surface with NO imageMaps map
   // renders '' (image maps unsupported there, not an authoring error) — mirrors {{sw-form}}.
+  // {{#sw-feed "facebook" limit=6 types="image,video"}} item markup {{else}} loading markup {{/sw-feed}} → a SOCIAL
+  // FEED: the channel's posts (its `social_<channel>` dataset) through the item markup's data-sw-field / data-sw-if
+  // bindings, and — when the project has that feed and the site can reach the platform — the runtime that adds newer
+  // posts from the feed's public JSON, showing the loading markup while it asks. Bare `{{sw-feed "facebook"}}` uses
+  // the default card and skeleton. Hash: limit (default 6), types (comma list), live (default true), prerender
+  // (default true; false = nothing at publish, every visit loads live), refresh
+  // (seconds, 0 = once), class, list-class, animation (rise | fade | zoom | none). See social-feed.ts.
+  hb.registerHelper('sw-feed', function swFeed(this: unknown, ...args: unknown[]) {
+    const options = args[args.length - 1] as Handlebars.HelperOptions;
+    const channel = typeof args[0] === 'string' ? args[0] : '';
+    if (!['facebook', 'instagram', 'linkedin', 'rss'].includes(channel)) {
+      throw new Error(`sw-feed: unknown channel "${channel}" — use "facebook", "instagram", "linkedin" or "rss"`);
+    }
+    const root = (options.data?.root ?? {}) as { socialFeeds?: Record<string, RenderSocialFeed>; dataset?: Record<string, unknown>; page?: { locale?: unknown } };
+    const hash = (options.hash ?? {}) as Record<string, unknown>;
+    const num = (k: string, d: number, max: number): number => (typeof hash[k] === 'number' && Number.isFinite(hash[k] as number) ? Math.max(0, Math.min(max, Math.floor(hash[k] as number))) : d);
+    const text = (k: string): string | undefined => (typeof hash[k] === 'string' && hash[k] !== '' ? (hash[k] as string) : undefined);
+    const feed = root.socialFeeds && Object.prototype.hasOwnProperty.call(root.socialFeeds, channel) ? (root.socialFeeds[channel] ?? null) : null;
+    const entries = root.dataset?.[`social_${channel}`];
+    const posts = (Array.isArray(entries) ? entries : []).map(feedPostOf).filter((p): p is FeedPost => p !== null);
+    const body = typeof options.fn === 'function' ? options.fn(this).trim() : '';
+    const loading = typeof options.inverse === 'function' ? options.inverse(this).trim() : '';
+    return new Handlebars.SafeString(
+      renderSocialFeedMarkup({
+        channel,
+        feed,
+        posts,
+        itemHtml: body || DEFAULT_FEED_ITEM,
+        loadingHtml: loading || DEFAULT_FEED_LOADING,
+        limit: num('limit', 6, 100) || 6,
+        types: (text('types') ?? '').split(/[\s,]+/).filter((t) => ['text', 'image', 'video', 'link', 'share'].includes(t)),
+        live: hash.live !== false,
+        prerender: hash.prerender !== false,
+        refresh: num('refresh', 0, 86_400),
+        ...(text('class') ? { cls: text('class') } : {}),
+        ...(text('list-class') ? { listClass: text('list-class') } : {}),
+        ...(text('animation') ? { animation: text('animation') } : {}),
+        ...(typeof root.page?.locale === 'string' ? { locale: root.page.locale } : {}),
+      }),
+    );
+  });
   hb.registerHelper('sw-imagemap', function swImageMap(this: unknown, ...args: unknown[]) {
     const options = args[args.length - 1] as Handlebars.HelperOptions;
     const id = typeof args[0] === 'string' ? args[0] : '';
@@ -2239,7 +2287,7 @@ export function renderTemplate(source: string, ctx: TemplateContext = {}, opts: 
   const page = ctx.parentPage ? { ...(ctx.page ?? {}), parent: ctx.parentPage } : ctx.page;
   // `preview` rides along so a helper can emit the editor-only markers the directive passes add
   // (today: {{sw-imagemap}} naming its map so a click can open the Studio). Never true on publish.
-  const data = { company: ctx.company, website: ctx.website, page, pages: ctx.pages, pageUrls: ctx.pageUrls, dataset: ctx.dataset, item: ctx.item, nav: ctx.nav, media: ctx.media, imageAvif: ctx.imageAvif, markEntries: ctx.markEntries, forms: ctx.forms, imageMaps: ctx.imageMaps, booking: ctx.booking, preview: ctx.preview };
+  const data = { company: ctx.company, website: ctx.website, page, pages: ctx.pages, pageUrls: ctx.pageUrls, dataset: ctx.dataset, item: ctx.item, nav: ctx.nav, media: ctx.media, imageAvif: ctx.imageAvif, markEntries: ctx.markEntries, forms: ctx.forms, imageMaps: ctx.imageMaps, socialFeeds: ctx.socialFeeds, booking: ctx.booking, preview: ctx.preview };
   let html: string;
   try {
     html = template(data, {

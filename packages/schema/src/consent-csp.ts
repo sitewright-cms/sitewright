@@ -235,7 +235,10 @@ export function authorContentCspOrigins(html: string | null | undefined): Pick<C
  *
  * A new widget that calls the API from a published page belongs on this list.
  */
-const PLATFORM_API_MARKER_RE = /\sdata-sw-(?:routed|cart|order-status|booking|booking-status)[\s=>]/i;
+const PLATFORM_API_MARKER_RE = /\sdata-sw-(?:routed|cart|order-status|booking|booking-status|feed-id)[\s=>]/i;
+
+/** A social feed that refreshes from the platform: its videos play from there too (`media-src`). */
+const FEED_MARKER_RE = /\sdata-sw-feed-id[\s=>]/i;
 
 /**
  * CSP origins the PLATFORM ITSELF injects into a published page — the sibling of
@@ -259,12 +262,13 @@ const PLATFORM_API_MARKER_RE = /\sdata-sw-(?:routed|cart|order-status|booking|bo
 export function platformInjectedCspOrigins(
   html: string | null | undefined,
   formEndpointBase: string | null | undefined,
-): Pick<CspOrigins, 'script' | 'frame' | 'connect' | 'style'> {
+): Pick<CspOrigins, 'script' | 'frame' | 'connect' | 'style' | 'media'> {
+  const media = new Set<string>();
   const script = new Set<string>();
   const frame = new Set<string>();
   const connect = new Set<string>();
   const style = new Set<string>();
-  if (typeof html !== 'string' || html.length === 0) return { script: [], frame: [], connect: [], style: [] };
+  if (typeof html !== 'string' || html.length === 0) return { script: [], frame: [], connect: [], style: [], media: [] };
 
   // The platform's API, when the publisher made its address ABSOLUTE. A root-relative one is same-origin
   // and already covered by 'self'; only the cross-origin call needs widening.
@@ -279,7 +283,10 @@ export function platformInjectedCspOrigins(
     } catch {
       host = null;
     }
-    if (host) connect.add(host);
+    if (host) {
+      connect.add(host);
+      if (FEED_MARKER_RE.test(html)) media.add(host);
+    }
   }
 
   // CAPTCHA, whichever provider this project configured. The runtime injects the provider's script the
@@ -299,7 +306,7 @@ export function platformInjectedCspOrigins(
       style.add(h);
     }
   }
-  return { script: [...script], frame: [...frame], connect: [...connect], style: [...style] };
+  return { script: [...script], frame: [...frame], connect: [...connect], style: [...style], media: [...media] };
 }
 
 /**

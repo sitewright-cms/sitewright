@@ -1559,7 +1559,16 @@ describe('project transfer api', () => {
     await api.searchRankLocations('NA', 'wind hoek');
     await api.getRankTracking();
     await api.putRankTracking({ monthlyBudgetUsd: 25 });
-    await api.testRankProvider('dataforseo');
+    await api.testApiProvider('dataforseo');
+    await api.putApiProvider('brightdata', { purposes: ['social'] });
+    await api.getSocialFeeds('p1');
+    await api.putSocialFeed('p1', 'facebook', { sourceUrl: 'https://www.facebook.com/Page/' });
+    await api.fetchSocialFeed('p1', 'facebook');
+    await api.deleteSocialFeed('p1', 'rss');
+    await api.getApiProviders();
+    await api.deleteApiProvider('apify');
+    await api.getSocialFeedsAdmin();
+    await api.putSocialFeedsAdmin({ monthlyBudgetUsd: 7 });
     const calls = fetchMock.mock.calls.map(([url, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${url as string}`);
     expect(calls).toEqual([
       'GET /projects/p1/rankings',
@@ -1572,10 +1581,19 @@ describe('project transfer api', () => {
       'GET /rank-tracking/locations?country=NA&q=wind+hoek',
       'GET /admin/rank-tracking',
       'PUT /admin/rank-tracking',
-      'POST /admin/rank-tracking/test',
+      'POST /admin/api-providers/dataforseo/test',
+      'PUT /admin/api-providers/brightdata',
+      'GET /projects/p1/social-feeds',
+      'PUT /projects/p1/social-feeds/facebook',
+      'POST /projects/p1/social-feeds/facebook/fetch',
+      'DELETE /projects/p1/social-feeds/rss',
+      'GET /admin/api-providers',
+      'DELETE /admin/api-providers/apify',
+      'GET /admin/social-feeds',
+      'PUT /admin/social-feeds',
     ]);
     expect(JSON.parse((fetchMock.mock.calls[4]![1] as RequestInit).body as string)).toEqual({ paused: true });
-    expect(JSON.parse((fetchMock.mock.calls[10]![1] as RequestInit).body as string)).toEqual({ provider: 'dataforseo' });
+    expect(JSON.parse((fetchMock.mock.calls[11]![1] as RequestInit).body as string)).toEqual({ purposes: ['social'] });
   });
 
   it('search engine accounts: read, save and test hit the admin routes', async () => {

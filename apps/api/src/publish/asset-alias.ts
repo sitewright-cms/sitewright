@@ -57,7 +57,7 @@ export function flatMediaName(alias: string, file: string): string {
  * groups are processed in sorted-id order, keeping the (collision-only) tie-break deterministic. Two
  * short ids can never collide: an asset id is a unique per-project key.
  */
-export function buildAliasMap(media: readonly { id: string }[]): Map<string, string> {
+export function buildAliasMap(media: readonly { id: string; folder?: string }[]): Map<string, string> {
   const map = new Map<string, string>();
   const used = new Set<string>();
   const ids = [...new Set(media.map((m) => m.id))].sort();
@@ -73,7 +73,20 @@ export function buildAliasMap(media: readonly { id: string }[]): Map<string, str
     used.add(alias);
     map.set(id, alias);
   }
+  // A social feed's downloads ship in their own folder, `_assets/social/<channel>/`: the posts a feed brings (and
+  // later deletes) stay apart from the site's own files in an export. The alias stays unique; only its place moves.
+  for (const m of media) {
+    const dir = feedAssetDir(m.folder);
+    const alias = map.get(m.id);
+    if (dir && alias && !alias.includes('/')) map.set(m.id, `${dir}/${alias}`);
+  }
   return map;
+}
+
+/** The `_assets` sub-folder a social feed's media ships in (`social/<channel>`), or null for any other folder. */
+export function feedAssetDir(folder: string | undefined): string | null {
+  const m = /^social\/(facebook|instagram|linkedin|rss)$/.exec(folder ?? '');
+  return m ? `social/${m[1]}` : null;
 }
 
 /** A resolver over a prebuilt alias map, falling back to the pure alias for an unknown id. */

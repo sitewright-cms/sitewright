@@ -679,6 +679,25 @@ export const REFERENCE_GROUPS: ReferenceGroup[] = [
         ],
         example: '{{sw-search placeholder="Search this site" limit=8}}',
       },
+      {
+        id: 'h-feed',
+        syntax: '{{#sw-feed "facebook|instagram|linkedin|rss" [limit=] [types=] [prerender=] [live=] [refresh=] [animation=] [class=] [list-class=]}} item {{else}} loading {{/sw-feed}}',
+        name: 'sw-feed',
+        keywords: 'social feed facebook instagram linkedin rss posts stream news live',
+        description:
+          'A SOCIAL FEED: the latest posts of the project’s feed for that channel (set up by agency staff in Website settings → Social feeds; the posts are the social_<channel> dataset). The block body is ONE post, bound with data-sw-field (text, title, date, url, image, media, link-url/-title/-description/-image, shared-author/-text/-url) and data-sw-if / data-sw-if-type — no {{…}} inside, because the browser fills the same markup when it adds newer posts without a publish. The {{else}} block shows while it asks; new posts carry data-sw-feed-new for an entrance animation. Bare {{sw-feed "facebook"}} uses a default card.',
+        args: [
+          { name: '"channel"', desc: 'facebook, instagram, linkedin or rss.' },
+          { name: 'limit', desc: 'Posts shown (default 6).' },
+          { name: 'types', desc: 'Comma list of post types shown: text, image, video, link, share.' },
+          { name: 'prerender', desc: 'false: nothing at publish; every visit loads the posts live (loading state, then the entrance).' },
+          { name: 'live', desc: 'false: only the posts as of the last publish.' },
+          { name: 'refresh', desc: 'Ask again every so many seconds (at least 30) while the page is open.' },
+          { name: 'animation', desc: 'rise (default), fade, zoom or none.' },
+          { name: 'list-class', desc: 'Classes on the list that holds the posts.' },
+        ],
+        example: '{{#sw-feed "instagram" limit=6 types="image,video" animation="zoom"}}\n  <a data-sw-field="url"><img data-sw-field="image" alt=""></a>\n{{else}}\n  <div class="skeleton h-48"></div>\n{{/sw-feed}}',
+      },
     ],
   },
   {

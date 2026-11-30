@@ -35,6 +35,7 @@ import { SecuritySheet } from './website/SecuritySheet';
 import { SkeletonMap } from './website/SkeletonMap';
 import { AiAgentTile } from './AiAgentTile';
 import { SearchEnginesTile } from './SearchEnginesTile';
+import { SocialFeedsTile } from './SocialFeedsTile';
 import {
   consentStatus,
   analyticsStatus,
@@ -660,6 +661,8 @@ export function WebsiteSection({
             />
           )}
         </Tile>
+        {/* Social feeds: staff set them up; a client sees their state (the tile hides when there are none). */}
+        <SocialFeedsTile projectId={projectId} />
       </Band>
 
       {/* ── Drill-ins: each section's existing form, unchanged. ── */}

@@ -1,0 +1,428 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Rss } from 'lucide-react';
+import {
+  SOCIAL_CHANNELS,
+  SOCIAL_CHANNEL_LABELS,
+  SOCIAL_DEFAULTS,
+  SOCIAL_MAX_POSTS_MAX,
+  SOCIAL_POSTS_PER_FETCH_MAX,
+  SOCIAL_POST_TYPES,
+  SOCIAL_POST_TYPE_LABELS,
+  type ProjectSocialFeeds,
+  type SocialChannel,
+  type SocialFeedInput,
+  type SocialFeedView,
+  type SocialPostType,
+  type SocialProviderId,
+} from '@sitewright/schema';
+import { api } from '../../api';
+import { ghostButton, glassInput, primaryButton } from '../../theme';
+import { Modal } from '../ui/Modal';
+import { Tabs } from '../ui/Tabs';
+import { useDialogs } from '../ui/Dialogs';
+import { PartRow, Row, RowBlock, Tile } from './board/Tile';
+import type { TileStatus } from './board/summaries';
+
+/**
+ * SOCIAL FEEDS — a project's latest posts from a Facebook page, an Instagram account, a LinkedIn company or profile,
+ * and an RSS feed, each fetched on a schedule into its own dataset (`social_<channel>`), and shown on the site with
+ * {{#sw-feed}}. Agency staff set them up here; clients see each feed's state, read only.
+ */
+
+const HELP =
+  'Fetches the latest posts of a Facebook page, an Instagram account, a LinkedIn company or profile, or an RSS feed into the dataset social_<channel>, with their text, link, date, images and videos. Show them with {{#sw-feed "facebook"}} (see the social-feed snippet): pages show the posts as of the last publish and add newer ones from the platform without publishing again. Agency staff set feeds up; posts can be edited like any dataset entry.';
+
+const when = (iso: string | null): string => (iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+
+export function socialFeedsStatus(view: ProjectSocialFeeds | null): TileStatus {
+  const feeds = view?.feeds ?? [];
+  if (feeds.length === 0) return { kind: 'default', label: 'Off' };
+  if (feeds.some((f) => f.state.lastError)) return { kind: 'attention', label: 'Needs attention' };
+  return { kind: 'set', label: `${feeds.length} feed${feeds.length === 1 ? '' : 's'}` };
+}
+
+type Preset = 'daily' | 'twice' | 'every6' | 'every3' | 'hourly' | 'custom';
+const PRESETS: ReadonlyArray<{ id: Preset; label: string }> = [
+  { id: 'daily', label: 'Once a day' },
+  { id: 'twice', label: 'Twice a day' },
+  { id: 'every6', label: 'Every 6 hours' },
+  { id: 'every3', label: 'Every 3 hours' },
+  { id: 'hourly', label: 'Every hour' },
+  { id: 'custom', label: 'At chosen hours' },
+];
+
+function hoursFor(preset: Preset, start: number, custom: number[]): number[] {
+  const every = (n: number): number[] => Array.from({ length: 24 / n }, (_, i) => (start % n) + i * n);
+  switch (preset) {
+    case 'daily':
+      return [start];
+    case 'twice':
+      return [start % 12, (start % 12) + 12];
+    case 'every6':
+      return every(6);
+    case 'every3':
+      return every(3);
+    case 'hourly':
+      return every(1);
+    case 'custom':
+      return custom.length > 0 ? [...custom].sort((a, b) => a - b) : [start];
+  }
+}
+
+function presetOf(hours: readonly number[]): { preset: Preset; start: number } {
+  const h = [...hours].sort((a, b) => a - b);
+  const start = h[0] ?? 6;
+  const same = (p: Preset): boolean => JSON.stringify(hoursFor(p, start, [])) === JSON.stringify(h);
+  for (const p of ['daily', 'twice', 'every6', 'every3', 'hourly'] as const) if (same(p)) return { preset: p, start };
+  return { preset: 'custom', start };
+}
+
+const browserZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};
+
+const PLACEHOLDER: Record<SocialChannel, string> = {
+  facebook: 'https://www.facebook.com/YourPage/',
+  instagram: 'https://www.instagram.com/youraccount/',
+  linkedin: 'https://www.linkedin.com/company/your-company/ or /in/your-name/',
+  rss: 'https://www.example.com/feed/',
+};
+
+function FeedState({ feed }: { feed: SocialFeedView }) {
+  const s = feed.state;
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+      <dt className="text-slate-500 dark:text-slate-400">Last fetched</dt>
+      <dd>{s.running ? 'Fetching now…' : when(s.lastSuccessAt)}</dd>
+      <dt className="text-slate-500 dark:text-slate-400">Next fetch</dt>
+      <dd>{feed.enabled ? when(s.nextFetchAt) : 'Paused'}</dd>
+      <dt className="text-slate-500 dark:text-slate-400">Posts kept</dt>
+      <dd>
+        {s.posts} of at most {feed.maxPosts}
+        {s.newestPostAt ? ` · newest ${when(s.newestPostAt)}` : ''}
+      </dd>
+      <dt className="text-slate-500 dark:text-slate-400">Dataset</dt>
+      <dd className="font-mono">{feed.dataset}</dd>
+      {feed.spentThisMonthUsd !== undefined && (
+        <>
+          <dt className="text-slate-500 dark:text-slate-400">This month</dt>
+          <dd>${feed.spentThisMonthUsd.toFixed(3)}</dd>
+        </>
+      )}
+      {feed.endpointUrl && (
+        <>
+          <dt className="text-slate-500 dark:text-slate-400">Public JSON</dt>
+          <dd className="truncate font-mono" title={feed.endpointUrl}>
+            {feed.endpointUrl}
+          </dd>
+        </>
+      )}
+      {s.lastError && (
+        <>
+          <dt className="text-rose-700 dark:text-rose-300">Last error</dt>
+          <dd className="text-rose-700 dark:text-rose-300">
+            {s.lastError.message} ({when(s.lastError.at)})
+          </dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
+function FeedForm({
+  projectId,
+  channel,
+  feed,
+  view,
+  onChange,
+}: {
+  projectId: string;
+  channel: SocialChannel;
+  feed: SocialFeedView | undefined;
+  view: ProjectSocialFeeds;
+  onChange: () => void;
+}) {
+  const initial = presetOf(feed?.hours ?? [...SOCIAL_DEFAULTS.hours]);
+  const [sourceUrl, setSourceUrl] = useState(feed?.sourceUrl ?? '');
+  const firstUsable = view.providers?.find((p) => p.usable)?.id ?? null;
+  const [provider, setProvider] = useState<SocialProviderId | null>(channel === 'rss' ? null : (feed?.provider ?? firstUsable));
+  const [enabled, setEnabled] = useState(feed?.enabled ?? true);
+  const [preset, setPreset] = useState<Preset>(initial.preset);
+  const [start, setStart] = useState(initial.start);
+  const [custom, setCustom] = useState<number[]>(feed?.hours ?? [...SOCIAL_DEFAULTS.hours]);
+  const [timeZone, setTimeZone] = useState(feed?.timeZone ?? browserZone());
+  const [postsPerFetch, setPostsPerFetch] = useState(String(feed?.postsPerFetch ?? SOCIAL_DEFAULTS.postsPerFetch));
+  const [maxPosts, setMaxPosts] = useState(String(feed?.maxPosts ?? SOCIAL_DEFAULTS.maxPosts));
+  const [types, setTypes] = useState<SocialPostType[]>(feed?.postTypes ?? [...SOCIAL_POST_TYPES]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const { confirm, dialog } = useDialogs();
+
+  async function run(work: () => Promise<unknown>, done: string): Promise<void> {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await work();
+      setMessage({ ok: true, text: done });
+      onChange();
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'That did not work' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const save = (): Promise<void> => {
+    const body: SocialFeedInput = {
+      sourceUrl: sourceUrl.trim(),
+      provider,
+      enabled,
+      hours: hoursFor(preset, start, custom),
+      timeZone,
+      postsPerFetch: Number(postsPerFetch),
+      maxPosts: Number(maxPosts),
+      postTypes: types,
+    };
+    return run(() => api.putSocialFeed(projectId, channel, body), feed ? 'Saved' : 'Feed set up: the first fetch starts within a minute');
+  };
+
+  const remove = async (): Promise<void> => {
+    const ok = await confirm({
+      title: `Remove the ${SOCIAL_CHANNEL_LABELS[channel]} feed`,
+      message: `Stop fetching, and delete the dataset ${feed?.dataset ?? ''} with every post in it and the images and videos the feed downloaded? Pages using {{#sw-feed "${channel}"}} show nothing afterwards.`,
+      confirmLabel: 'Remove feed',
+    });
+    if (ok) await run(() => api.deleteSocialFeed(projectId, channel), 'Feed removed');
+  };
+
+  const label = 'flex flex-col gap-1 text-xs text-slate-500 dark:text-slate-400';
+  return (
+    <div className="flex flex-col gap-4">
+      {dialog}
+      <label className={label}>
+        {channel === 'rss' ? 'Feed address' : `${SOCIAL_CHANNEL_LABELS[channel]} address`}
+        <input className={glassInput} aria-label={`${SOCIAL_CHANNEL_LABELS[channel]} address`} value={sourceUrl} placeholder={PLACEHOLDER[channel]} onChange={(e) => setSourceUrl(e.target.value)} />
+      </label>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {channel !== 'rss' && (
+          <label className={label}>
+            Provider
+            <select className={glassInput} aria-label="Provider" value={provider ?? ''} onChange={(e) => setProvider((e.target.value || null) as SocialProviderId | null)}>
+              <option value="">Choose…</option>
+              {(view.providers ?? []).map((p) => (
+                <option key={p.id} value={p.id} disabled={!p.usable && p.id !== feed?.provider}>
+                  {p.label}
+                  {p.usable ? '' : ` (${p.reason ?? 'not available'})`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+          <input type="checkbox" role="switch" className="toggle toggle-sm" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} aria-label="Fetch on schedule" />
+          Fetch on schedule {enabled ? '' : '(paused: the site keeps its posts)'}
+        </label>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label className={label}>
+          How often
+          <select className={glassInput} aria-label="How often" value={preset} onChange={(e) => setPreset(e.target.value as Preset)}>
+            {PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {preset !== 'custom' && preset !== 'hourly' && (
+          <label className={label}>
+            {preset === 'daily' ? 'At' : 'Starting at'}
+            <select className={glassInput} aria-label="Starting hour" value={start} onChange={(e) => setStart(Number(e.target.value))}>
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={h}>
+                  {String(h).padStart(2, '0')}:00
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className={label}>
+          Time zone
+          <input className={glassInput} aria-label="Time zone" value={timeZone} onChange={(e) => setTimeZone(e.target.value)} />
+        </label>
+      </div>
+      {preset === 'custom' && (
+        <fieldset className="flex flex-wrap gap-1" aria-label="Hours of the day">
+          {Array.from({ length: 24 }, (_, h) => {
+            const on = custom.includes(h);
+            return (
+              <button
+                key={h}
+                type="button"
+                aria-pressed={on}
+                className={`w-12 rounded-md border px-1 py-0.5 text-xs ${on ? 'border-indigo-500 bg-indigo-500 text-white' : 'border-slate-300 dark:border-slate-600'}`}
+                onClick={() => setCustom((c) => (on ? c.filter((x) => x !== h) : [...c, h]))}
+              >
+                {String(h).padStart(2, '0')}
+              </button>
+            );
+          })}
+        </fieldset>
+      )}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className={label}>
+          Posts per fetch
+          <input className={glassInput} aria-label="Posts per fetch" type="number" min={1} max={SOCIAL_POSTS_PER_FETCH_MAX} value={postsPerFetch} onChange={(e) => setPostsPerFetch(e.target.value)} />
+          <span>The most posts one fetch reads (and pays for).</span>
+        </label>
+        <label className={label}>
+          Posts kept
+          <input className={glassInput} aria-label="Posts kept" type="number" min={1} max={SOCIAL_MAX_POSTS_MAX} value={maxPosts} onChange={(e) => setMaxPosts(e.target.value)} />
+          <span>Older posts are deleted, with their images and videos.</span>
+        </label>
+      </div>
+      {channel !== 'rss' && (
+        <fieldset className="flex flex-wrap gap-4 text-xs">
+          <legend className="mb-1 text-slate-500 dark:text-slate-400">Kinds of post to keep</legend>
+          {SOCIAL_POST_TYPES.map((t) => (
+            <label key={t} className="inline-flex items-center gap-1.5">
+              <input type="checkbox" className="checkbox checkbox-xs" checked={types.includes(t)} onChange={(e) => setTypes((prev) => (e.target.checked ? [...prev, t] : prev.filter((x) => x !== t)))} />
+              {SOCIAL_POST_TYPE_LABELS[t]}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={`${primaryButton} px-3 py-1 text-xs`} disabled={busy || !sourceUrl.trim() || types.length === 0} onClick={() => void save()}>
+          {busy ? 'Working…' : feed ? 'Save' : 'Set up feed'}
+        </button>
+        {feed && (
+          <button type="button" className={`${ghostButton} px-2 py-1 text-xs`} disabled={busy || feed.state.running} onClick={() => void run(() => api.fetchSocialFeed(projectId, channel), 'Fetching: the posts arrive in a minute or two')}>
+            Fetch now
+          </button>
+        )}
+        {feed && (
+          <button type="button" className={`${ghostButton} px-2 py-1 text-xs text-rose-700 dark:text-rose-300`} disabled={busy} onClick={() => void remove()}>
+            Remove feed
+          </button>
+        )}
+        {message && (
+          <span role={message.ok ? 'status' : 'alert'} className={`text-xs ${message.ok ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+            {message.ok ? '✓' : '✗'} {message.text}
+          </span>
+        )}
+      </div>
+      {feed && <FeedState feed={feed} />}
+      {feed && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          On a page: <code className="font-mono">{`{{#sw-feed "${channel}"}} … {{/sw-feed}}`}</code> — the social-feed snippet shows the whole markup.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SocialFeedsModal({ projectId, view, onChange, onClose }: { projectId: string; view: ProjectSocialFeeds; onChange: () => void; onClose: () => void }) {
+  const [channel, setChannel] = useState<SocialChannel>(view.feeds[0]?.channel ?? 'facebook');
+  const feed = view.feeds.find((f) => f.channel === channel);
+  return (
+    <Modal title="Social feeds" onClose={onClose} size="lg">
+      <div className="flex flex-col gap-4">
+        <Tabs
+          ariaLabel="Social channel"
+          active={channel}
+          onSelect={setChannel}
+          tabs={SOCIAL_CHANNELS.map((c) => ({ id: c, label: `${SOCIAL_CHANNEL_LABELS[c]}${view.feeds.some((f) => f.channel === c) ? ' •' : ''}` }))}
+        />
+        {view.canManage ? (
+          <FeedForm key={`${channel}:${feed?.id ?? 'new'}`} projectId={projectId} channel={channel} feed={feed} view={view} onChange={onChange} />
+        ) : feed ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm">
+              Posts from <span className="font-mono text-xs">{feed.sourceUrl}</span>, kept up to date by your agency.
+            </p>
+            <FeedState feed={feed} />
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500 dark:text-slate-400">No {SOCIAL_CHANNEL_LABELS[channel]} feed is set up. Your agency sets feeds up.</p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+export function SocialFeedsTile({ projectId }: { projectId: string }) {
+  const [view, setView] = useState<ProjectSocialFeeds | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setView(await api.getSocialFeeds(projectId));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Social feeds are not available');
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // While a fetch runs, look again now and then: its result arrives a minute or two later.
+  useEffect(() => {
+    if (!view?.feeds.some((f) => f.state.running)) return;
+    const t = setTimeout(() => void load(), 15_000);
+    return () => clearTimeout(t);
+  }, [view, load]);
+
+  // A client sees the tile only when there is something to see.
+  if (view && !view.canManage && view.feeds.length === 0) return null;
+
+  return (
+    <>
+      <Tile title="Social feeds" icon={<Rss className="h-4 w-4" />} status={socialFeedsStatus(view)} span="c6" md={6} help={HELP}>
+        <RowBlock n={4}>
+          {error ? (
+            <Row label="Unavailable" value={error} />
+          ) : !view ? null : (
+            <>
+              {view.feeds.length === 0 ? (
+                <Row label="No feeds yet" value="Facebook, Instagram, LinkedIn, RSS" />
+              ) : (
+                view.feeds.slice(0, 3).map((f) => (
+                  <Row
+                    key={f.id}
+                    label={SOCIAL_CHANNEL_LABELS[f.channel]}
+                    tip={f.state.lastError?.message}
+                    value={
+                      <span className={f.state.lastError ? 'text-rose-700 dark:text-rose-300' : ''}>
+                        {f.state.running ? 'fetching…' : f.state.lastError ? 'error' : `${f.state.posts} posts · ${when(f.state.lastSuccessAt)}`}
+                      </span>
+                    }
+                  />
+                ))
+              )}
+              <PartRow label={view.canManage ? 'Manage feeds' : 'View feeds'} ariaLabel={view.canManage ? 'Manage the social feeds' : 'View the social feeds'} onClick={() => setOpen(true)} />
+            </>
+          )}
+        </RowBlock>
+      </Tile>
+      {open && view && (
+        <SocialFeedsModal
+          projectId={projectId}
+          view={view}
+          onChange={() => void load()}
+          onClose={() => {
+            setOpen(false);
+            void load();
+          }}
+        />
+      )}
+    </>
+  );
+}

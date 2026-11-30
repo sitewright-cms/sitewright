@@ -1,0 +1,320 @@
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  SOCIAL_DEFAULTS,
+  SOCIAL_POST_TYPES,
+  SocialChannelSchema,
+  SocialPostTypeSchema,
+  SocialProviderIdSchema,
+  type SocialChannel,
+  type SocialPostType,
+  type SocialProviderId,
+} from '@sitewright/schema';
+import type { Database } from '../db/client.js';
+import { socialCharges, socialFeedPosts, socialFeeds, socialFeedsConfig } from '../db/schema.js';
+import { newId } from '../id.js';
+
+/** The social feeds' monthly budget when an admin has set none. */
+export const DEFAULT_SOCIAL_BUDGET_MICROS = 5_000_000;
+const CONFIG_ID = 'instance';
+
+export interface FeedConfig {
+  hours: number[];
+  timeZone: string;
+  postsPerFetch: number;
+  maxPosts: number;
+  postTypes: SocialPostType[];
+}
+
+export interface Feed {
+  id: string;
+  projectId: string;
+  channel: SocialChannel;
+  sourceUrl: string;
+  provider: SocialProviderId | null;
+  enabled: boolean;
+  config: FeedConfig;
+  sourceName: string | null;
+  lastFetchAt: Date | null;
+  lastSuccessAt: Date | null;
+  lastError: { message: string; at: Date } | null;
+  newestPostAt: Date | null;
+  lastSlotAt: Date | null;
+  job: { provider: string; ref: string | null; kind: 'new' | 'full'; since: Date | null; startedAt: Date; chargeId: string | null } | null;
+  createdAt: Date;
+}
+
+export interface FeedPostRow {
+  feedId: string;
+  postId: string;
+  entryId: string;
+  postedAt: Date;
+  mediaIds: string[];
+}
+
+type FeedRow = typeof socialFeeds.$inferSelect;
+
+/** A stored config, read leniently: an unknown value takes the default rather than failing the feed. */
+function configOf(raw: unknown): FeedConfig {
+  const c = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const hours = Array.isArray(c.hours) ? c.hours.filter((h): h is number => Number.isInteger(h) && (h as number) >= 0 && (h as number) <= 23) : [];
+  const types = Array.isArray(c.postTypes) ? c.postTypes.filter((t) => SocialPostTypeSchema.safeParse(t).success) as SocialPostType[] : [];
+  return {
+    hours: hours.length > 0 ? hours : [...SOCIAL_DEFAULTS.hours],
+    timeZone: typeof c.timeZone === 'string' && c.timeZone ? c.timeZone : SOCIAL_DEFAULTS.timeZone,
+    postsPerFetch: typeof c.postsPerFetch === 'number' ? c.postsPerFetch : SOCIAL_DEFAULTS.postsPerFetch,
+    maxPosts: typeof c.maxPosts === 'number' ? c.maxPosts : SOCIAL_DEFAULTS.maxPosts,
+    postTypes: types.length > 0 ? types : [...SOCIAL_POST_TYPES],
+  };
+}
+
+function feedOf(r: FeedRow): Feed {
+  const provider = SocialProviderIdSchema.safeParse(r.provider);
+  return {
+    id: r.id,
+    projectId: r.projectId,
+    channel: SocialChannelSchema.parse(r.channel),
+    sourceUrl: r.sourceUrl,
+    provider: provider.success ? provider.data : null,
+    enabled: r.enabled,
+    config: configOf(r.config),
+    sourceName: r.sourceName,
+    lastFetchAt: r.lastFetchAt,
+    lastSuccessAt: r.lastSuccessAt,
+    lastError: r.lastError && r.lastErrorAt ? { message: r.lastError, at: r.lastErrorAt } : null,
+    newestPostAt: r.newestPostAt,
+    lastSlotAt: r.lastSlotAt,
+    job:
+      r.jobStartedAt && r.jobProvider && r.jobKind
+        ? { provider: r.jobProvider, ref: r.jobRef, kind: r.jobKind, since: r.jobSince, startedAt: r.jobStartedAt, chargeId: r.jobChargeId }
+        : null,
+    createdAt: r.createdAt,
+  };
+}
+
+const month = (d: Date): string => d.toISOString().slice(0, 7);
+
+export class SocialFeedRepository {
+  constructor(private readonly db: Database) {}
+
+  // ---- Feeds ----
+
+  async listForProject(projectId: string): Promise<Feed[]> {
+    const rows = await this.db.select().from(socialFeeds).where(eq(socialFeeds.projectId, projectId));
+    return rows.map(feedOf).sort((a, b) => SocialChannelSchema.options.indexOf(a.channel) - SocialChannelSchema.options.indexOf(b.channel));
+  }
+
+  async get(projectId: string, channel: SocialChannel): Promise<Feed | null> {
+    const [row] = await this.db.select().from(socialFeeds).where(and(eq(socialFeeds.projectId, projectId), eq(socialFeeds.channel, channel)));
+    return row ? feedOf(row) : null;
+  }
+
+  async getById(id: string): Promise<Feed | null> {
+    const [row] = await this.db.select().from(socialFeeds).where(eq(socialFeeds.id, id));
+    return row ? feedOf(row) : null;
+  }
+
+  /** Every enabled feed, and every feed with a read under way (it is collected even when switched off since). */
+  async active(): Promise<Feed[]> {
+    const rows = await this.db.select().from(socialFeeds).where(or(eq(socialFeeds.enabled, true), isNotNull(socialFeeds.jobStartedAt)));
+    return rows.map(feedOf);
+  }
+
+  async create(input: { projectId: string; channel: SocialChannel; sourceUrl: string; provider: SocialProviderId | null; enabled: boolean; config: FeedConfig }): Promise<Feed> {
+    const now = new Date();
+    // 24 random characters: the id is the public endpoint's only key, so it must not be guessable.
+    const id = `${newId()}${newId()}`.replace(/[^A-Za-z0-9]/g, '').slice(0, 24);
+    await this.db.insert(socialFeeds).values({ id, ...input, createdAt: now, updatedAt: now });
+    return (await this.getById(id))!;
+  }
+
+  async update(id: string, patch: Partial<{ sourceUrl: string; provider: SocialProviderId | null; enabled: boolean; config: FeedConfig; resetSource: boolean }>): Promise<void> {
+    const { resetSource, ...set } = patch;
+    await this.db
+      .update(socialFeeds)
+      .set({
+        ...set,
+        // A new page or account starts over: its posts are not the old one's, and its first read takes the latest.
+        ...(resetSource ? { newestPostAt: null, lastSlotAt: null, sourceName: null, lastError: null, lastErrorAt: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(socialFeeds.id, id));
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.db.batch([this.db.delete(socialFeedPosts).where(eq(socialFeedPosts.feedId, id)), this.db.delete(socialFeeds).where(eq(socialFeeds.id, id))]);
+  }
+
+  async countUsing(provider: string): Promise<number> {
+    const [row] = await this.db.select({ n: count() }).from(socialFeeds).where(eq(socialFeeds.provider, provider));
+    return row?.n ?? 0;
+  }
+
+  async countAll(): Promise<number> {
+    const [row] = await this.db.select({ n: count() }).from(socialFeeds);
+    return row?.n ?? 0;
+  }
+
+  // ---- Reads (jobs) ----
+
+  /**
+   * Claims the feed for a read: succeeds only when none is under way, so two passes (or a pass and "fetch now")
+   * cannot both send one. ★ MONEY: a paid read books its estimate FIRST, in ONE statement that inserts it only while
+   * the month's spending plus it stays within `budgetMicros` — two fetches at once cannot both slip under the budget
+   * (SQLite runs a statement whole; a read-then-write would let both read the same total). Answers the charge id
+   * ('' for a free read), `null` when a read is already under way, or `'budget'` when the budget is spent.
+   */
+  async claim(
+    feed: Feed,
+    job: { provider: string; kind: 'new' | 'full'; since: Date | null; estimateMicros: number; budgetMicros?: number; slotAt?: Date | null },
+    now = new Date(),
+  ): Promise<string | null | 'budget'> {
+    let chargeId: string | null = null;
+    if (job.estimateMicros > 0) {
+      chargeId = newId();
+      const m = month(now);
+      const res = await this.db.run(sql`
+        INSERT INTO social_charges (id, feed_id, project_id, provider, month, cost_micros, settled, created_at)
+        SELECT ${chargeId}, ${feed.id}, ${feed.projectId}, ${job.provider}, ${m}, ${job.estimateMicros}, 0, ${now.getTime()}
+        WHERE (SELECT coalesce(sum(cost_micros), 0) FROM social_charges WHERE month = ${m}) + ${job.estimateMicros} <= ${job.budgetMicros ?? Number.MAX_SAFE_INTEGER}`);
+      if (res.rowsAffected !== 1) return 'budget';
+    }
+    const res = await this.db
+      .update(socialFeeds)
+      .set({ jobProvider: job.provider, jobRef: null, jobKind: job.kind, jobSince: job.since, jobStartedAt: now, jobChargeId: chargeId, ...(job.slotAt ? { lastSlotAt: job.slotAt } : {}) })
+      .where(and(eq(socialFeeds.id, feed.id), isNull(socialFeeds.jobStartedAt)));
+    if (res.rowsAffected !== 1) {
+      // Someone else holds the feed: the estimate booked a moment ago was for nothing.
+      if (chargeId) await this.db.delete(socialCharges).where(eq(socialCharges.id, chargeId));
+      return null;
+    }
+    return chargeId ?? '';
+  }
+
+  async setJobRef(feedId: string, ref: string): Promise<void> {
+    await this.db.update(socialFeeds).set({ jobRef: ref }).where(eq(socialFeeds.id, feedId));
+  }
+
+  /**
+   * Ends the read: the job is cleared and the outcome recorded. `costMicros` (when known) replaces the estimate;
+   * `refund` deletes it (the provider refused before anything ran).
+   */
+  async finish(
+    feed: Feed,
+    outcome: {
+      ok: boolean;
+      error?: string;
+      newestPostAt?: Date | null;
+      sourceName?: string | null;
+      slotAt?: Date | null;
+      costMicros?: number;
+      refund?: boolean;
+    },
+    now = new Date(),
+  ): Promise<void> {
+    const chargeId = feed.job?.chargeId;
+    if (chargeId) {
+      if (outcome.refund) await this.db.delete(socialCharges).where(eq(socialCharges.id, chargeId));
+      else if (outcome.costMicros !== undefined) {
+        await this.db.update(socialCharges).set({ costMicros: Math.max(0, Math.round(outcome.costMicros)), settled: true }).where(eq(socialCharges.id, chargeId));
+      }
+    }
+    await this.db
+      .update(socialFeeds)
+      .set({
+        jobProvider: null,
+        jobRef: null,
+        jobKind: null,
+        jobSince: null,
+        jobStartedAt: null,
+        jobChargeId: null,
+        lastFetchAt: now,
+        ...(outcome.ok ? { lastSuccessAt: now, lastError: null, lastErrorAt: null } : { lastError: (outcome.error ?? 'the read failed').slice(0, 500), lastErrorAt: now }),
+        ...(outcome.newestPostAt !== undefined ? { newestPostAt: outcome.newestPostAt } : {}),
+        ...(outcome.sourceName ? { sourceName: outcome.sourceName } : {}),
+        ...(outcome.slotAt !== undefined ? { lastSlotAt: outcome.slotAt } : {}),
+      })
+      .where(eq(socialFeeds.id, feed.id));
+  }
+
+  /** Records a refusal without a read (no credentials, no budget), and serves the slot so it is not retried at once. */
+  async refuse(feed: Feed, error: string, slotAt: Date | null, now = new Date()): Promise<void> {
+    await this.db
+      .update(socialFeeds)
+      .set({ lastFetchAt: now, lastError: error.slice(0, 500), lastErrorAt: now, ...(slotAt ? { lastSlotAt: slotAt } : {}) })
+      .where(eq(socialFeeds.id, feed.id));
+  }
+
+  // ---- Posts ----
+
+  async posts(feedId: string): Promise<FeedPostRow[]> {
+    const rows = await this.db.select().from(socialFeedPosts).where(eq(socialFeedPosts.feedId, feedId)).orderBy(desc(socialFeedPosts.postedAt));
+    return rows.map((r) => ({ feedId: r.feedId, postId: r.postId, entryId: r.entryId, postedAt: r.postedAt, mediaIds: Array.isArray(r.mediaIds) ? r.mediaIds.filter((m): m is string => typeof m === 'string') : [] }));
+  }
+
+  async countPosts(feedId: string): Promise<number> {
+    const [row] = await this.db.select({ n: count() }).from(socialFeedPosts).where(eq(socialFeedPosts.feedId, feedId));
+    return row?.n ?? 0;
+  }
+
+  async addPost(row: FeedPostRow): Promise<void> {
+    await this.db.insert(socialFeedPosts).values({ ...row, createdAt: new Date() }).onConflictDoNothing();
+  }
+
+  async removePosts(feedId: string, postIds: readonly string[]): Promise<void> {
+    if (postIds.length === 0) return;
+    await this.db.delete(socialFeedPosts).where(and(eq(socialFeedPosts.feedId, feedId), inArray(socialFeedPosts.postId, [...postIds])));
+  }
+
+  /** Whether one of the feed's posts holds this media asset (the public media route serves only those). */
+  async holdsMedia(feedId: string, mediaId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ n: count() })
+      .from(socialFeedPosts)
+      .where(and(eq(socialFeedPosts.feedId, feedId), sql`exists (select 1 from json_each(${socialFeedPosts.mediaIds}) where json_each.value = ${mediaId})`));
+    return (row?.n ?? 0) > 0;
+  }
+
+  // ---- Money ----
+
+  async getBudgetMicros(): Promise<number> {
+    const [row] = await this.db.select().from(socialFeedsConfig).where(eq(socialFeedsConfig.id, CONFIG_ID));
+    return row?.monthlyBudgetMicros ?? DEFAULT_SOCIAL_BUDGET_MICROS;
+  }
+
+  async putBudgetMicros(micros: number): Promise<void> {
+    const now = new Date();
+    await this.db
+      .insert(socialFeedsConfig)
+      .values({ id: CONFIG_ID, monthlyBudgetMicros: micros, updatedAt: now })
+      .onConflictDoUpdate({ target: socialFeedsConfig.id, set: { monthlyBudgetMicros: micros, updatedAt: now } });
+  }
+
+  async spentMicrosInMonth(at: Date, feedId?: string): Promise<number> {
+    const [row] = await this.db
+      .select({ n: sql<number>`coalesce(sum(${socialCharges.costMicros}), 0)` })
+      .from(socialCharges)
+      .where(and(eq(socialCharges.month, month(at)), ...(feedId ? [eq(socialCharges.feedId, feedId)] : [])));
+    return Number(row?.n ?? 0);
+  }
+
+  async spentByProvider(at: Date): Promise<Array<{ provider: string; micros: number; fetches: number }>> {
+    const rows = await this.db
+      .select({ provider: socialCharges.provider, micros: sql<number>`coalesce(sum(${socialCharges.costMicros}), 0)`, fetches: count() })
+      .from(socialCharges)
+      .where(eq(socialCharges.month, month(at)))
+      .groupBy(socialCharges.provider);
+    return rows.map((r) => ({ provider: r.provider, micros: Number(r.micros), fetches: r.fetches }));
+  }
+
+  /**
+   * Reads claimed but never sent (the process stopped between): released so the feed can read again, with a note why.
+   * Their estimate stays booked: whether the provider got the request is not known.
+   */
+  async releaseStale(olderThan: Date, now = new Date()): Promise<number> {
+    const res = await this.db
+      .update(socialFeeds)
+      .set({ jobProvider: null, jobKind: null, jobSince: null, jobStartedAt: null, jobChargeId: null, lastError: 'the fetch was interrupted', lastErrorAt: now, lastFetchAt: now })
+      .where(and(isNotNull(socialFeeds.jobStartedAt), isNull(socialFeeds.jobRef), lt(socialFeeds.jobStartedAt, olderThan)));
+    return res.rowsAffected;
+  }
+}

@@ -61,6 +61,11 @@ import {
 import type { Database } from '../db/client.js';
 import { BOOKING_ENTITY_ID, content, projects, type ContentKind } from '../db/schema.js';
 import { ConflictError, ForbiddenError, NotFoundError, type ProjectContext } from './context.js';
+import { isSocialFeedDataset } from '@sitewright/schema';
+
+/** Why a feed's dataset refuses a write that did not come from the feed. */
+const SOCIAL_DATASET_MANAGED =
+  'this dataset belongs to a social feed: its posts can be edited, but the dataset itself is created, changed and deleted only in the feed set-up (Website settings → Social feeds)';
 import type { ProjectEventBus } from '../events/bus.js';
 import type { RevisionsRepository, RevisionOp } from './revisions.js';
 import { GLOBAL_SCOPE_ID } from './global-library.js';
@@ -683,9 +688,17 @@ export class ContentRepository {
        * already here.
        */
       expectedVersion?: string;
+      /**
+       * The write is the social feeds' own: only it may create or change a feed's dataset (see
+       * `SOCIAL_CHANNEL_DATASETS`). Every route leaves it out.
+       */
+      system?: boolean;
     },
   ): Promise<unknown> {
     const parsed = schemaFor(kind).parse(raw);
+    if (kind === 'dataset' && !opts?.system && (isSocialFeedDataset(entityId) || isSocialFeedDataset((parsed as { slug?: string }).slug))) {
+      throw new ForbiddenError(SOCIAL_DATASET_MANAGED);
+    }
     /** The revision note — a restore may extend it with what it had to leave out. */
     let note = opts?.note;
     /** An entry restore, with only the languages the site still has. */
@@ -932,7 +945,8 @@ export class ContentRepository {
    * Delete one entity. `scope` narrows the (kind, entityId) key — pass the OWNING DATASET SLUG for an
    * `entry` (so the right dataset's row is removed), `''` for project-global kinds.
    */
-  async remove(ctx: ProjectContext, kind: ContentKind, entityId: string, scope = ''): Promise<void> {
+  async remove(ctx: ProjectContext, kind: ContentKind, entityId: string, scope = '', opts?: { system?: boolean }): Promise<void> {
+    if (kind === 'dataset' && !opts?.system && isSocialFeedDataset(entityId)) throw new ForbiddenError(SOCIAL_DATASET_MANAGED);
     if (kind === 'settings') {
       throw new ForbiddenError('the settings singleton cannot be deleted');
     }
@@ -944,6 +958,7 @@ export class ContentRepository {
     if (kind === 'page') return this.removePage(ctx, entityId);
     const row = await this.row(this.db, ctx, kind, entityId, scope);
     if (!row) throw new NotFoundError(`${kind} not found`);
+    if (kind === 'dataset' && !opts?.system && isSocialFeedDataset((row.data as { slug?: string }).slug)) throw new ForbiddenError(SOCIAL_DATASET_MANAGED);
     if (kind === 'template') await this.assertTemplateUnused(ctx, entityId);
     // Deleting a DATASET removes its entries with it — an entry is unreachable without its dataset
     // (no loop resolves it, no editor lists it), and leaving it behind creates ORPHANS that used to
@@ -1449,11 +1464,15 @@ export class ContentRepository {
         await this.writeRow(exec, ctx, 'template', template.id, template);
         imported += 1;
       }
+      // A social feed's dataset is the feed's alone (see SOCIAL_CHANNEL_DATASETS): an import neither creates one nor
+      // writes over the project's own, and its posts stay out with it — a feed set up here fetches them again.
       for (const dataset of input.datasets) {
+        if (isSocialFeedDataset(dataset.slug) || isSocialFeedDataset(dataset.id)) continue;
         await this.writeRow(exec, ctx, 'dataset', dataset.id, dataset);
         imported += 1;
       }
       for (const entry of importEntries) {
+        if (isSocialFeedDataset(entry.dataset)) continue;
         await this.writeRow(exec, ctx, 'entry', entry.id, entry);
         imported += 1;
       }
@@ -1625,6 +1644,7 @@ export class ContentRepository {
     if (!dsRow) throw new NotFoundError('dataset not found');
     const ds = dsRow.data as Dataset;
     const oldSlug = ds.slug;
+    if (isSocialFeedDataset(oldSlug) || isSocialFeedDataset(datasetId) || isSocialFeedDataset(newSlug)) throw new ForbiddenError(SOCIAL_DATASET_MANAGED);
     // Validate the new slug (+ optional display name) by re-parsing the dataset through its schema.
     const newName = opts.name?.trim() || ds.name;
     const renamed = DatasetSchema.parse({ ...ds, slug: newSlug, name: newName }) as Dataset;

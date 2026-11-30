@@ -38,6 +38,7 @@ import { DATETIMEPICKER_RUNTIME_JS, DATETIMEPICKER_VENDOR_CSS } from './vendor/d
 // platform's `default-src 'self'` CSP and its "tenants supply data, never code" invariant.
 import { IMAGE_MAP_RUNTIME_JS, IMAGE_MAP_VENDOR_CSS } from './vendor/image-map-runtime.js';
 import { SEARCH_CSS, SEARCH_JS } from './search.js';
+import { SOCIAL_FEED_CSS, SOCIAL_FEED_JS } from './social-feed.js';
 // ShaderBg = first-party WebGL animated background (no vendored library). Its CSS/JS are authored in
 // shader-bg.ts and the GLSL presets are single-sourced in shader-bg-presets.ts.
 import { SHADER_BG_CSS, SHADER_BG_JS } from './shader-bg.js';
@@ -1322,6 +1323,7 @@ const COMPONENTS = new Map<string, ComponentAsset>([
   ['ShaderBg', { css: SHADER_BG_CSS, js: SHADER_BG_JS }],
   ['ImageMap', { css: IMAGE_MAP_CSS, js: IMAGE_MAP_JS }],
   ['Search', { css: SEARCH_CSS, js: SEARCH_JS }],
+  ['SocialFeed', { css: SOCIAL_FEED_CSS, js: SOCIAL_FEED_JS }],
 ]);
 
 /** Block types that are interactive components (have bundled CSS/JS). */
@@ -1342,6 +1344,7 @@ const COMPONENT_NAME_TO_TYPE: ReadonlyMap<string, string> = new Map([
   ['shader-bg', 'ShaderBg'],
   ['image-map', 'ImageMap'],
   ['search', 'Search'],
+  ['social-feed', 'SocialFeed'],
 ]);
 
 const COMPONENT_MARKER_RE = /data-sw-component="([a-z-]+)"/g;
@@ -1424,6 +1427,8 @@ const REFERENCE_EMBEDS: ReadonlyArray<{ token: string; type: string }> = [
   { token: 'sw-imagemap', type: 'ImageMap' },
   // `{{sw-search}}` emits data-sw-component at render time; the publish path scans SOURCES.
   { token: 'sw-search', type: 'Search' },
+  // `{{#sw-feed}}` (a block helper, hence the `#`) emits data-sw-component at render time too.
+  { token: 'sw-feed', type: 'SocialFeed' },
 ];
 
 /**
@@ -1431,7 +1436,7 @@ const REFERENCE_EMBEDS: ReadonlyArray<{ token: string; type: string }> = [
  * helper — cannot over-ship a component's assets.
  */
 function referenceEmbedRe(token: string): RegExp {
-  return new RegExp(`(?:\\{\\{\\s*|data-)${token}\\b`);
+  return new RegExp(`(?:\\{\\{~?#?\\s*|data-)${token}\\b`);
 }
 
 /**

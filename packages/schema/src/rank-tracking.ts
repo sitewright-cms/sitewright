@@ -338,17 +338,17 @@ export interface RankProviderField {
   required: boolean;
 }
 
-/** `GET /admin/rank-tracking` — one provider. */
-export interface RankProviderView {
+/**
+ * `GET /admin/rank-tracking` — one provider an admin can pick for keyword tracking. Its credentials and purposes are
+ * set under API providers; here it is only chosen, and only when it is `usable`.
+ */
+export interface RankProviderChoice {
   id: RankProviderId;
   label: string;
-  /** Where an admin signs up and finds the credentials. */
-  signupUrl: string;
-  fields: RankProviderField[];
-  configured: boolean;
-  /** The non-secret fields as stored, and for each secret field whether it is set. */
-  values: Record<string, string>;
-  secretsSet: Record<string, boolean>;
+  /** Credentials stored, keyword tracking allowed for it, and everything tracking needs is filled in. */
+  usable: boolean;
+  /** Why it cannot be chosen, when it is not usable. */
+  reason?: string;
 }
 
 /** `GET /admin/rank-tracking` */
@@ -356,7 +356,7 @@ export interface RankTrackingAdminView {
   activeProvider: RankProviderId | null;
   monthlyBudgetUsd: number;
   spentThisMonthUsd: number;
-  providers: RankProviderView[];
+  providers: RankProviderChoice[];
   projectsTracked: number;
   keywordsTracked: number;
   /** The provider's last refusal, if the most recent attempt failed. */
@@ -393,14 +393,5 @@ export const RANK_BUDGET_MAX_USD = 10_000;
 export const RankTrackingAdminInputSchema = z.object({
   activeProvider: RankProviderIdSchema.nullable().optional(),
   monthlyBudgetUsd: z.number().min(0).max(RANK_BUDGET_MAX_USD).optional(),
-  /**
-   * Per provider: the fields to store, or null to delete that provider's credentials. A secret field left out
-   * keeps its stored value, so the form need not ask for it again.
-   */
-  // ★ partialRecord: zod 4's `record` over an enum demands EVERY provider, so saving one provider's credentials
-  // would be refused the moment a second provider exists.
-  credentials: z
-    .partialRecord(RankProviderIdSchema, z.record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9]{0,39}$/), z.string().max(500)).nullable())
-    .optional(),
 });
 export type RankTrackingAdminInput = z.input<typeof RankTrackingAdminInputSchema>;

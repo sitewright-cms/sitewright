@@ -1,6 +1,7 @@
 import { constants as fsConstants } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import {
   THUMB_SIZES,
   DEFAULT_SIZE,
@@ -460,8 +461,18 @@ export class ThumbMaterializer {
 
   private target(file: string): string | undefined {
     const target = resolve(this.dir, file);
-    return target.startsWith(resolve(this.dir) + sep) ? target : undefined; // defensive
+    if (!target.startsWith(resolve(this.dir) + sep)) return undefined; // defensive
+    // A social feed's media goes one folder down (`_assets/social/<channel>/`, see `feedAssetDir`): made once per build.
+    const parent = dirname(target);
+    if (parent !== resolve(this.dir) && !this.madeDirs.has(parent)) {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- confined to base/_assets just above
+      mkdirSync(parent, { recursive: true });
+      this.madeDirs.add(parent);
+    }
+    return target;
   }
+
+  private readonly madeDirs = new Set<string>();
 
   /** Copy a stored file into the output. Resolves false when the store has no such file. */
   private copyStored(assetId: string, name: string, target: string): Promise<boolean> {

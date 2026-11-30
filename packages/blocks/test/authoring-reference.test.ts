@@ -117,7 +117,9 @@ describe('BINDING_NAMESPACES ↔ the render context', () => {
     // `page` namespace), NOT an author-facing top-level namespace itself.
     | 'parentPage'
     // {{sw-page-url}}'s precomputed id → route lookup; not a readable `{{pageUrls.*}}` namespace.
-    | 'pageUrls';
+    | 'pageUrls'
+    // Consumed by {{#sw-feed}} (each channel's feed id and public endpoint); not a readable `{{socialFeeds.*}}` namespace.
+    | 'socialFeeds';
   type AuthorFacingContextKey = Exclude<keyof TemplateContext, InfraContextKey>;
   type AssertEqual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 

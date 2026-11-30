@@ -98,5 +98,7 @@ describe('Data feeds tile', () => {
     fireEvent.click(within(dialog).getByRole('tab', { name: /JSON feed/ }));
     expect(within(dialog).getByText('2.0 KB')).toBeInTheDocument();
     expect(within(dialog).queryByText(/of at most/)).toBeNull();
+    // Nothing is paid for: no spending line.
+    expect(within(dialog).queryByText('This month')).toBeNull();
   });
 });

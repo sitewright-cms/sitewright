@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Rss } from 'lucide-react';
 import {
   DATA_FEED_CHANNELS,
+  channelNeedsProvider,
   DATA_FEED_LABELS,
   SOCIAL_DEFAULTS,
   SOCIAL_MAX_POSTS_MAX,
@@ -153,7 +154,7 @@ function FeedState({ feed }: { feed: SocialFeedView }) {
           <dd className="font-mono">{feed.dataset}</dd>
         </>
       )}
-      {feed.spentThisMonthUsd !== undefined && (
+      {feed.spentThisMonthUsd !== undefined && channelNeedsProvider(feed.channel) && (
         <>
           <dt className="text-slate-500 dark:text-slate-400">This month</dt>
           <dd>${feed.spentThisMonthUsd.toFixed(3)}</dd>
@@ -269,8 +270,8 @@ function FeedForm({
           This address comes from the website settings, where it is read at every publish. The JSON feed takes over once it has fetched its first document: then it is fetched on the schedule below, and before deploys if you ask.
         </p>
       )}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {channel !== 'rss' && channel !== 'json' && (
+      {channel !== 'rss' && channel !== 'json' && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className={label}>
             Provider
             <select className={glassInput} aria-label="Provider" value={provider ?? ''} onChange={(e) => setProvider((e.target.value || null) as SocialProviderId | null)}>
@@ -283,14 +284,14 @@ function FeedForm({
               ))}
             </select>
           </label>
-        )}
-      </div>
+        </div>
+      )}
       <div className="flex flex-wrap gap-x-8 gap-y-3">
         <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
           <input type="checkbox" role="switch" className={toggleInput} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} aria-label="Fetch on schedule" />
           <span>
             Fetch on schedule
-            {!enabled && <span className="block text-xs text-slate-500 dark:text-slate-400">Paused: the site keeps its posts</span>}
+            {!enabled && <span className="block text-xs text-slate-500 dark:text-slate-400">{channel === 'json' ? 'Paused: the site keeps its document' : 'Paused: the site keeps its posts'}</span>}
           </span>
         </label>
         <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">

@@ -22,6 +22,8 @@ import { ImageEditorStudio } from '../library/ImageEditorStudio';
 import { assetEmbedUrls } from './media-embed';
 import { folderMoveFailure } from './folder-move';
 import { ImageAltField } from './ImageAltField';
+import { EmbedUrlList, PreviewStepper } from './preview-parts';
+import { VideoPreview } from './VideoPreview';
 import {
   sortAssets,
   sortFolders,
@@ -111,6 +113,10 @@ function assetStoredName(m: MediaAsset): string {
   return m.storedName;
 }
 
+/** What the preview steps between: images, videos or audio files ('' for anything it does not open). */
+const previewSortOf = (m: MediaAsset): string =>
+  m.kind === 'image' ? 'image' : m.kind === 'video' ? (m.contentType.startsWith('audio/') ? 'audio' : 'video') : '';
+
 /** A font family is many files (weight × style), so "replace the file" has no single meaning. */
 const canReplace = (m: MediaAsset): boolean => m.kind !== 'font';
 const LINK_ICON = icon(
@@ -120,8 +126,6 @@ const LINK_ICON = icon(
   </>,
 );
 const CHECK_ICON = icon(<path d="M20 6 9 17l-5-5" />);
-const CHEVRON_LEFT = icon(<path d="m15 18-6-6 6-6" />);
-const CHEVRON_RIGHT = icon(<path d="m9 18 6-6-6-6" />);
 const DOWNLOAD_ICON = icon(<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />);
 const TRASH_ICON = icon(<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />);
 
@@ -357,10 +361,10 @@ export function FileBrowser({ projectId, mode = 'manage', accept, onPick, intro,
   const ariaSort = (key: SortKey): 'ascending' | 'descending' | 'none' =>
     sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none';
 
-  /** Click a file: in pick mode select it; otherwise preview an image / open a file. */
+  /** Click a file: in pick mode select it; otherwise preview an image, a video or an audio file / open a file. */
   function activate(m: MediaAsset) {
     if (pick) return onPick?.(m);
-    if (m.kind === 'image') setPreview(m);
+    if (m.kind === 'image' || m.kind === 'video') setPreview(m);
     else window.open(m.url, '_blank', 'noopener,noreferrer');
   }
 
@@ -544,7 +548,7 @@ export function FileBrowser({ projectId, mode = 'manage', accept, onPick, intro,
       await load();
       // The URL did not change, so the browser would keep showing the old picture in an open preview.
       setPreviewNonce((n) => n + 1);
-      if (res.item.kind === 'image' && preview?.id === target.id) setPreview(res.item);
+      if ((res.item.kind === 'image' || res.item.kind === 'video') && preview?.id === target.id) setPreview(res.item);
       // ★ A same-URL swap gives the author NO other signal that the shape changed — and a different
       // aspect ratio reflows every page using the asset. Say so; it is not an error, so it is a note.
       const before = res.previous;
@@ -623,12 +627,15 @@ export function FileBrowser({ projectId, mode = 'manage', accept, onPick, intro,
   };
 
   /**
-   * The images the preview can step through: `here` is exactly the list the rows are built from, so it
-   * already carries the active FOLDER, the search filter and the chosen sort — stepping through
-   * anything else would move in an order the author cannot see. Non-images are skipped because the
-   * preview cannot render them (clicking a PDF downloads it; it never opens this modal).
+   * The assets the preview can step through: those of the previewed one's sort — images, videos, or audio
+   * files (one asset kind with videos, but a different player, so the chevrons' "Next video" stays true).
+   * `here` is exactly the list the rows are built from, so it already carries the active
+   * FOLDER, the search filter and the chosen sort — stepping through anything else would move in an
+   * order the author cannot see. Other kinds are skipped: an image preview does not play a video, and
+   * the preview cannot render a PDF at all (clicking one downloads it; it never opens this modal).
    */
-  const previewSiblings = useMemo(() => here.filter((a): a is MediaAsset & { kind: 'image' } => a.kind === 'image'), [here]);
+  const previewSort = preview ? previewSortOf(preview) : null;
+  const previewSiblings = useMemo(() => here.filter((a) => previewSortOf(a) === previewSort), [here, previewSort]);
   const previewIndex = preview ? previewSiblings.findIndex((a) => a.id === preview.id) : -1;
   const goPreview = (delta: number) => {
     if (previewIndex < 0) return;
@@ -640,8 +647,9 @@ export function FileBrowser({ projectId, mode = 'manage', accept, onPick, intro,
    * ←/→ step through the folder while the preview is open.
    *
    * Bound on the window rather than the modal so it works wherever focus landed (the close button, a
-   * copy row, the image itself). Two guards: the Image Editor stacks OVER the preview and owns the
-   * arrows for its own crop/rotate controls, and a keystroke aimed at a text field is never navigation.
+   * copy row, the image itself). Three guards: the Image Editor stacks OVER the preview and owns the
+   * arrows for its own crop/rotate controls, a keystroke aimed at a text field is never navigation, and
+   * a focused video or audio player seeks with the arrows.
    */
   useEffect(() => {
     if (!preview || editing) return;
@@ -650,7 +658,7 @@ export function FileBrowser({ projectId, mode = 'manage', accept, onPick, intro,
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       const tag = el?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'VIDEO' || tag === 'AUDIO' || el?.isContentEditable) return;
       e.preventDefault();
       goPreview(e.key === 'ArrowRight' ? 1 : -1);
     };
@@ -1175,6 +1183,24 @@ export function FileBrowser({ projectId, mode = 'manage', accept, onPick, intro,
         </Modal>
       )}
 
+      {/* The same in-app preview for a video or an audio file: played in place, not in a new tab. */}
+      {preview && preview.kind === 'video' && (
+        <Modal title={preview.filename} size="xl" onClose={() => setPreview(null)}>
+          <VideoPreview
+            asset={preview}
+            posterUrl={preview.poster ? assets.find((a) => a.id === preview.poster && a.kind === 'image')?.url : undefined}
+            sizeLabel={formatBytes(preview.bytes)}
+            copiedId={copiedId}
+            onCopy={copy}
+            onReplace={() => replaceAsset(preview)}
+            nonce={previewNonce}
+            position={previewIndex >= 0 ? { index: previewIndex, total: previewSiblings.length } : undefined}
+            onPrev={previewIndex > 0 ? () => goPreview(-1) : undefined}
+            onNext={previewIndex >= 0 && previewIndex < previewSiblings.length - 1 ? () => goPreview(1) : undefined}
+          />
+        </Modal>
+      )}
+
       {/* The Image Editor, stacked over the preview. On save the preview underneath is rebuilt from
           the returned asset: an in-place edit does NOT change the URL, so without this the modal would
           keep showing the pre-edit dimensions and a cached picture, and the author would be looking at
@@ -1231,56 +1257,21 @@ function ImagePreview({
   nonce?: number;
   /** Where this image sits among the folder's images, for the "3 of 12" counter. */
   position?: { index: number; total: number };
-  /** Step to the previous / next image. ABSENT at the ends — see the disabled-vs-wrap note below. */
+  /** Step to the previous / next image. ABSENT at the ends — see PreviewStepper on disabled vs wrapping. */
   onPrev?: () => void;
   onNext?: () => void;
 }) {
   const urls = assetEmbedUrls(asset);
   const original = urls.find((u) => u.label === 'Original')?.url ?? asset.url;
-  // Chevrons FLANK the image rather than overlaying it: a media library is full of pictures with light
-  // edges, and an overlaid control on one of those is invisible exactly when it is needed.
-  //
-  // They are DISABLED at the ends rather than wrapping. Wrapping saves a click but costs the author
-  // their place — with no visible list position, "back to the first" and "no more images" look
-  // identical. The counter below states the position outright, so the ends are legible.
-  const navButton =
-    'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-600 dark:text-slate-300 transition hover:bg-white/70 dark:hover:bg-white/10 disabled:opacity-25 disabled:hover:bg-transparent';
   return (
     <div className="flex flex-col items-center gap-3 p-4">
-      <div className="flex w-full items-center justify-center gap-2">
-        <Tooltip tip="Previous image (←)">
-          <button
-            type="button"
-            onClick={onPrev}
-            disabled={!onPrev}
-            aria-label="Previous image"
-            className={navButton}
-          >
-            {CHEVRON_LEFT}
-          </button>
-        </Tooltip>
+      <PreviewStepper noun="image" position={position} onPrev={onPrev} onNext={onNext}>
         <img
           src={nonce ? `${asset.url}${asset.url.includes('?') ? '&' : '?'}v=${nonce}` : asset.url}
           alt={asset.alt ?? asset.filename}
           className="max-h-[40dvh] w-auto rounded-lg shadow-lg"
         />
-        <Tooltip tip="Next image (→)">
-          <button
-            type="button"
-            onClick={onNext}
-            disabled={!onNext}
-            aria-label="Next image"
-            className={navButton}
-          >
-            {CHEVRON_RIGHT}
-          </button>
-        </Tooltip>
-      </div>
-      {position && position.total > 1 && (
-        <p className="text-[11px] text-slate-500 dark:text-slate-400" role="status">
-          {position.index + 1} of {position.total} in this folder · use ← → to step through
-        </p>
-      )}
+      </PreviewStepper>
       <div className="flex w-full items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <span>
           {asset.format} · {asset.width}×{asset.height} · {formatBytes(asset.bytes)}
@@ -1308,38 +1299,7 @@ function ImagePreview({
       {/* Keyed by asset: stepping to the next image must show ITS alt text, not a draft typed for this one. */}
       <ImageAltField key={asset.id} projectId={projectId} asset={asset} onSaved={onAltSaved} />
 
-      <div className="w-full">
-        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Embed URLs</p>
-        <ul className="flex flex-col gap-1">
-          {urls.map((u) => {
-            const id = `${asset.id}:${u.label}`;
-            const copied = copiedId === id;
-            return (
-              <li key={u.label}>
-                {/* DaisyUI tooltip carries the variant description on hover (e.g. "responsive delivery
-                    — use this in code. Click to Copy"); `block` keeps the wrapped button full-width. */}
-                <span
-                  className="tooltip tooltip-top block before:z-20 before:max-w-[18rem] before:whitespace-normal before:text-left"
-                  data-tip={`${u.hint}. Click to Copy`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onCopy(u.url, id)}
-                    aria-label={`Copy ${u.label} URL: ${u.url}`}
-                    className={`group flex w-full items-center gap-2.5 rounded-lg border border-white/60 dark:border-white/10 ${glassPanel} px-2.5 py-1.5 text-left transition hover:border-indigo-300 dark:hover:border-indigo-500/40`}
-                  >
-                    <span className="w-12 shrink-0 text-sm font-semibold text-slate-700 dark:text-slate-200">{u.label}</span>
-                    <code className="min-w-0 flex-1 truncate text-sm text-slate-500 dark:text-slate-400">{u.url}</code>
-                    <span className={`shrink-0 text-sm font-semibold ${copied ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400 opacity-0 group-hover:opacity-100'}`}>
-                      {copied ? 'Copied ✓' : 'Copy'}
-                    </span>
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      <EmbedUrlList assetId={asset.id} urls={urls} copiedId={copiedId} onCopy={onCopy} />
 
       {asset.attribution && (
         <p className={`w-full text-[11px] text-slate-500 dark:text-slate-400 ${glassPanel} p-2`}>

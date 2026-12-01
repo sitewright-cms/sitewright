@@ -723,6 +723,93 @@ describe('FileBrowser — image preview navigation', () => {
 });
 
 /**
+ * Videos (and audio, the same asset kind) open in the library's own modal, as images do: played in
+ * place, with their type, size and embed URL, stepping through the folder's videos. They used to open
+ * in a new tab, which left the editor to watch a clip.
+ */
+describe('FileBrowser — video preview', () => {
+  const vid = (id: string, filename: string, extra: Partial<MediaAsset & { kind: 'video' }> = {}): MediaAsset => ({
+    kind: 'video',
+    id,
+    filename,
+    folder: '',
+    bytes: 3 * 1048576,
+    contentType: 'video/mp4',
+    storedName: filename,
+    url: `/media/p/${id}-${filename}`,
+    ...extra,
+  });
+  const clipA = vid('v1', 'a-clip.mp4', { width: 1280, height: 720, poster: 'img1' });
+  const clipB = vid('v2', 'b-clip.mp4');
+  const song = vid('a1', 'c-song.mp3', { contentType: 'audio/mpeg' });
+
+  async function open(name: string, items: MediaAsset[] = [clipA, image, clipB]) {
+    listMedia.mockResolvedValue({ items });
+    render(<FileBrowser projectId={project.id} mode="manage" />);
+    fireEvent.click(await screen.findByRole('button', { name }));
+    return screen.findByRole('dialog', { name });
+  }
+
+  it('plays a video in an IN-APP modal, not a new tab, with its poster, type, size and embed URL', async () => {
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    const dialog = await open('a-clip.mp4');
+    expect(opened).not.toHaveBeenCalled();
+    const video = dialog.querySelector('video')!;
+    expect(video).toHaveAttribute('src', '/media/p/v1-a-clip.mp4');
+    expect(video).toHaveAttribute('controls');
+    // The poster is an image asset of the library: its URL, not its id.
+    expect(video).toHaveAttribute('poster', '/media/p/img1/hero.png');
+    expect(dialog).toHaveTextContent('video/mp4 · 1280×720 · 3.0 MB');
+    expect(within(dialog).getByRole('button', { name: /Copy URL URL: \/media\/p\/v1-a-clip\.mp4/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Open original' })).toHaveAttribute('href', '/media/p/v1-a-clip.mp4');
+    expect(within(dialog).getByRole('button', { name: 'Replace file' })).toBeInTheDocument();
+    opened.mockRestore();
+  });
+
+  it('steps through the folder’s videos only, by chevron and by arrow key', async () => {
+    const dialog = await open('a-clip.mp4');
+    // The image between them is not a stop: the chevrons move between videos.
+    expect(dialog).toHaveTextContent('1 of 2');
+    expect(within(dialog).getByRole('button', { name: 'Previous video' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next video' }));
+    expect(await screen.findByRole('dialog', { name: 'b-clip.mp4' })).toHaveTextContent('2 of 2');
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(await screen.findByRole('dialog', { name: 'a-clip.mp4' })).toBeInTheDocument();
+  });
+
+  it('leaves the arrow keys to a focused player, which seeks with them', async () => {
+    const dialog = await open('a-clip.mp4');
+    fireEvent.keyDown(dialog.querySelector('video')!, { key: 'ArrowRight' });
+    expect(screen.getByRole('dialog', { name: 'a-clip.mp4' })).toHaveTextContent('1 of 2');
+    // The same key anywhere else still steps: the listener is there, the player is what kept it.
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(await screen.findByRole('dialog', { name: 'b-clip.mp4' })).toBeInTheDocument();
+  });
+
+  it('plays an audio file with an audio player, stepping through audio files only', async () => {
+    const dialog = await open('c-song.mp3', [clipA, song, vid('a2', 'd-song.mp3', { contentType: 'audio/mpeg' })]);
+    expect(dialog.querySelector('video')).toBeNull();
+    expect(dialog.querySelector('audio')).toHaveAttribute('src', '/media/p/a1-c-song.mp3');
+    expect(dialog.querySelector('audio')).toHaveAttribute('aria-label', 'c-song.mp3');
+    expect(dialog).toHaveTextContent('audio/mpeg · 3.0 MB');
+    // The video before it is not a stop: "Next audio file" leads to an audio file.
+    expect(dialog).toHaveTextContent('1 of 2');
+    expect(within(dialog).getByRole('button', { name: 'Previous audio file' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next audio file' }));
+    expect(await screen.findByRole('dialog', { name: 'd-song.mp3' })).toBeInTheDocument();
+  });
+
+  it('shows no poster when the poster image is not in the library, and keeps the frame’s shape meanwhile', async () => {
+    const dialog = await open('a-clip.mp4', [{ ...clipA, poster: 'gone' } as MediaAsset]);
+    const video = dialog.querySelector('video')!;
+    expect(video).not.toHaveAttribute('poster');
+    expect(video).toHaveAttribute('aria-label', 'a-clip.mp4');
+    expect(video.style.aspectRatio).toBe('1280 / 720');
+    expect(within(dialog).getByRole('button', { name: 'Next video' })).toBeDisabled();
+  });
+});
+
+/**
  * An image's ALT TEXT, set where the image is looked at. `{{sw-image}}` and every `{{#sw-folder}}`
  * gallery read the asset's stored `alt`, but until now only an MCP agent could write it — so a gallery
  * an author built by hand shipped `alt=""` on every photo.

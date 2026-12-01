@@ -37,6 +37,9 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 - Website settings → Images: the thumbnail cache is cleared with a trash icon beside the upload size cap (its tooltip
   says what it does).
+- **Videos and audio files open in the file manager's preview, as images do,** instead of in a new tab: played in
+  place (with the video's poster), with their type, size and embed URL, Replace file and Open original. ← and → step
+  through the folder's videos, or its audio files; a focused player keeps the arrow keys for seeking.
 - **Keyword tracking chooses its provider among the API providers allowed for it.** Its credentials moved to the API
   providers section, and "Test saved credentials" with them (`POST /admin/rank-tracking/test` is now
   `POST /admin/api-providers/:provider/test`). Stored credentials carry over, allowed for keyword tracking.

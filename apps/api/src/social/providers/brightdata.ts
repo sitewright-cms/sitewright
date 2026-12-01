@@ -24,7 +24,11 @@ import {
  *     the posts at them (read already, kept or not) never come back.
  *   - Instagram: whole days in US Pacific time. A start of 2026-11-30 found a post of 30 Nov 18:59 UTC; a start and end
  *     of 2026-11-12 did not find one of 12 Nov 02:14 UTC (still 11 Nov in California).
- *   - LinkedIn: loose. A start a millisecond after the newest post returned the one before it.
+ *   - LinkedIn: whole UTC days. On a company page, a window ending a second before a post, one with no post inside
+ *     and one starting a second after the newest post each returned that day's newest post. So a read for newer posts
+ *     pays again for those held from the newest one's day, and a read for older ones gets the held posts from its end
+ *     to the end of that day back first (`heldAhead`: it asks for that many more). A personal profile's posts are its
+ *     activity, reposts of others' posts among them, which the window follows rather than the posts' own dates.
  * - `posts_to_not_include` leaves posts out by id: Facebook takes the post id, Instagram only the NUMERIC media id (its
  *   shortcode or address does not work), LinkedIn refuses the field. Instagram leaves them out before counting
  *   `num_of_posts`, so the posts held that its day-wide window takes in are left out, and a read with nothing new
@@ -35,7 +39,7 @@ import {
  *   but not the newest first, so it is not used.
  * - `num_of_posts` (`limit_per_input` for LinkedIn) counts newest first within the window.
  * - When nothing matches, the snapshot holds one ERROR record ("… for the specified period …", `dead_page`) instead
- *   of posts. That is an empty answer, not a failure — and a real dead page says otherwise.
+ *   of posts (LinkedIn: no record at all). That is an empty answer, not a failure — and a real dead page says otherwise.
  * - Billed per SUCCESSFUL record ($1.50 per 1,000 pay as you go); an error record is not. No price comes back, so each
  *   record is booked at the admin's price per 1,000.
  */
@@ -48,8 +52,8 @@ interface Dataset {
   id: string;
   /** `type=discover_new&discover_by=…` for a dataset that discovers posts from a profile. */
   discover: string;
-  /** How its date window works: to the second, by Pacific day, or loosely. */
-  dates: 'exact' | 'pacificDay' | 'loose';
+  /** How its date window works: to the second, or by whole days in US Pacific time or in UTC. */
+  dates: 'exact' | 'pacificDay' | 'utcDay';
   /** What `posts_to_not_include` takes, where it is used. */
   exclude: 'mediaId' | null;
 }
@@ -57,7 +61,7 @@ interface Dataset {
 const DATASETS: Readonly<Record<SocialFetchRequest['channel'], Dataset>> = {
   facebook: { id: 'gd_lkaxegm826bjpoo9m5', discover: '', dates: 'exact', exclude: null },
   instagram: { id: 'gd_lk5ns7kz21pck8jpis', discover: '&type=discover_new&discover_by=url', dates: 'pacificDay', exclude: 'mediaId' },
-  linkedin: { id: 'gd_lyy3tktm25m4avu764', discover: '&type=discover_new&discover_by=company_url', dates: 'loose', exclude: null },
+  linkedin: { id: 'gd_lyy3tktm25m4avu764', discover: '&type=discover_new&discover_by=company_url', dates: 'utcDay', exclude: null },
 };
 
 /** Where Bright Data's Instagram dataset reads its dates. */
@@ -94,6 +98,13 @@ function pacificMidnight(date: string): Date {
   return new Date(at);
 }
 
+const DAY_MS = 86_400_000;
+
+/** The instant the UTC day of `at` begins. */
+function utcMidnight(at: Date): Date {
+  return new Date(Math.floor(at.getTime() / DAY_MS) * DAY_MS);
+}
+
 /** The calendar date after a YYYY-MM-DD date. */
 function nextDate(date: string): string {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
@@ -123,8 +134,12 @@ export function brightDataInput(request: SocialFetchRequest): { input: Json; per
     if (from) input.start_date = iso(from);
     if (to) input.end_date = iso(to);
   } else {
+    // Whole UTC days: `until`'s, unless it is that day's very start.
+    const last = request.until ? new Date(request.until.getTime() - 1) : null;
     if (request.since) input.start_date = iso(request.since);
-    if (request.until) input.end_date = iso(request.until);
+    if (last) input.end_date = iso(last);
+    from = request.since ? utcMidnight(request.since) : null;
+    to = last ? new Date(utcMidnight(last).getTime() + DAY_MS - 1) : null;
   }
   // Only a window's edges take in posts held; a read for the latest (no window) asks for them as they come.
   const inWindow = from || to ? request.held.filter((p) => (!from || p.postedAt >= from) && (!to || p.postedAt <= to)) : [];
@@ -293,8 +308,18 @@ export const brightDataSocial: SocialProvider = {
   earlierEdge(channel, at) {
     const dates = DATASETS[channel].dates;
     if (dates === 'exact') return new Date(at.getTime() - 1000);
-    // The start of `at`'s Pacific day (a read before it ends on the day before); a loose window steps a whole day.
-    return dates === 'pacificDay' ? pacificMidnight(pacificDate(new Date(at.getTime() - 1))) : new Date(at.getTime() - 86_400_000);
+    // The start of `at`'s day, Pacific or UTC: a read for posts before it ends on the day before.
+    const last = new Date(at.getTime() - 1);
+    return dates === 'pacificDay' ? pacificMidnight(pacificDate(last)) : utcMidnight(last);
+  },
+
+  heldAhead(request) {
+    const ds = DATASETS[request.channel];
+    // Instagram leaves them out by id, Facebook's window ends a second before `until`.
+    if (ds.dates !== 'utcDay' || !request.until) return 0;
+    const until = request.until;
+    const end = utcMidnight(new Date(until.getTime() - 1)).getTime() + DAY_MS;
+    return request.held.filter((p) => p.postedAt >= until && p.postedAt.getTime() < end).length;
   },
 
   estimateCostUsd(posts, _request, creds) {

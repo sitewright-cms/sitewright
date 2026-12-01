@@ -119,6 +119,12 @@ export interface SocialProvider {
    * minute, day) on. Posts in that unit before `at` are given up; a crowded read would otherwise be asked again forever.
    */
   earlierEdge(channel: SocialFetchRequest['channel'], at: Date): Date;
+  /**
+   * How many posts already held a read for posts before `until` gets back AHEAD of the ones it is after: a window
+   * coarser than the one asked for, on a network that cannot leave posts out by id, takes in those from `until` to the
+   * end of its last unit, newest first. The read asks for that many more (and books them), or they would crowd it out.
+   */
+  heldAhead(request: SocialFetchRequest): number;
   /** The price of reading `posts` posts, for the budget check before sending. */
   estimateCostUsd(posts: number, request: Pick<SocialFetchRequest, 'channel' | 'since' | 'until'>, creds: SocialCredentials): number;
   submit(creds: SocialCredentials, request: SocialFetchRequest, io: SocialProviderIo): Promise<{ ref: string }>;

@@ -51,6 +51,14 @@ networks and through Apify on Facebook; Apify's Instagram and LinkedIn readers c
 fetch on schedule fill in (a paused feed reads only what *Fetch now* asks for). A fill never changes the feed's shown
 state; a failed one is logged, and quiet fetches fill nothing in for a day after it. A deploy does not wait for one.
 
+On LinkedIn, whose dates are whole days and which cannot leave posts out, a fill gets the held posts from its end to
+the end of that day back first. It asks for them on top and pays for them again, so it takes at least as many missing
+posts with them: a busy day of seven posts at one per fetch is filled in by three quiet fetches, paying for 2 + 4 + 8
+posts. A *Posts per fetch* that covers a busy day leaves nothing to fill in. A read crowded out by posts the feed does
+not keep (say reposts, with shared posts off) asks for that many on top the next time, up to three times *Posts kept*,
+and past that gives the rest of that day up. A LinkedIn *profile*'s posts are its activity, with reposts of older posts
+among them, and its windows follow that activity: filling in a busy day there can stop early.
+
 ## What a fetch costs
 
 A provider bills the posts a fetch reads. A fetch with nothing new (measured 2026-12-01):
@@ -59,7 +67,7 @@ A provider bills the posts a fetch reads. A fetch with nothing new (measured 202
 |---|---|---|
 | Facebook | nothing: the read starts a second after the newest post read, and the empty answer is not billed | about $0.006: the "nothing found" item is charged as a post, with the date filter and the start |
 | Instagram | nothing: the posts held in the day's window are left out by their numeric media id | the run's start at least (not measured) |
-| LinkedIn | about one post ($0.0015): its date filter is loose and it takes no ids to leave out | the run's start at least (not measured) |
+| LinkedIn | the posts held from the newest one's day, usually one ($0.0015): its dates are whole UTC days and it takes no ids to leave out | the run's start at least (not measured) |
 
 Kinds of post a feed does not keep are skipped before they are read where the provider allows it: Instagram reels
 through Bright Data when videos are not kept, LinkedIn reposts and quote posts through Apify when shared posts are not
@@ -156,7 +164,7 @@ Measured against real pages on 2026-11-30:
 | LinkedIn | dataset `gd_lyy3tktm25m4avu764` (company or profile) | `harvestapi/linkedin-company-posts` |
 | Price | $1.50 per 1,000 records (pay as you go), errors free | per post: Facebook $0.004–0.005 (+ start, + date filter), Instagram ~$0.0015, LinkedIn $0.002 |
 | "Nothing new" | one error record, not charged | Facebook: one `no_items` item, charged as a post |
-| Date window | start and end both included: Facebook to the second, Instagram by whole days in US Pacific time, LinkedIn loosely | newer than (all three), older than (Facebook only) |
+| Date window | start and end both included: Facebook to the second, Instagram by whole days in US Pacific time, LinkedIn by whole UTC days | newer than (all three), older than (Facebook only) |
 | Leaving posts out | `posts_to_not_include`: Facebook post ids, Instagram numeric media ids (the shortcode decoded); not LinkedIn | — |
 
 A post's id is the network's own (Facebook post id, Instagram shortcode, LinkedIn activity id from its address), so a

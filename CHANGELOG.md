@@ -9,6 +9,15 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Fixed
+
+- **LinkedIn feeds fill in a busy day's posts.** Bright Data reads LinkedIn dates as whole UTC days (measured
+  2026-12-01), so a fill for the posts a full fetch skipped got the held post at its end back first and, at one post
+  per fetch, gave the rest of that day up. A fill now asks on top for the held posts its window's last day brings back
+  and takes as many missing ones with them (seven posts in a day, at one per fetch: three quiet fetches). A read crowded
+  out by posts the feed does not keep (Instagram too) asks for that many on top next time instead of giving the day
+  up, and a window that brings back a post from before it is closed, not read again on every quiet fetch.
+
 ## [0.90.0] — 2026-12-01
 
 ### Added

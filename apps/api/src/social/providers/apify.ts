@@ -246,6 +246,11 @@ export const apifySocial: SocialProvider = {
     return new Date(at.getTime() - 60_000);
   },
 
+  heldAhead() {
+    // A crowded minute is stepped past (`earlierEdge`) rather than asked for.
+    return 0;
+  },
+
   estimateCostUsd(posts, request) {
     const a = ACTORS[request.channel];
     return a.start + posts * (a.post + a.details + (request.since || request.until ? a.filter : 0));

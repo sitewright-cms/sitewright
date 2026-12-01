@@ -23,7 +23,7 @@ import {
 import { NotFoundError, type ProjectContext } from '../repo/context.js';
 import type { ApiProviderStore } from '../providers/store.js';
 import { isDue } from './schedule.js';
-import { FILL_GAPS_MAX, type Feed, type FeedFill, type FeedJobKind, type SocialFeedRepository } from './repo.js';
+import { FILL_GAPS_MAX, type Feed, type FeedFill, type FillGap, type FeedJobKind, type SocialFeedRepository } from './repo.js';
 import { readRssFeed, RssError, type PinnedFetch, FEED_USER_AGENT } from './rss.js';
 import { SocialProviderError, type FetchedPost, type SocialFetchRequest, type SocialProvider, type SocialProviderIo } from './providers/types.js';
 
@@ -135,6 +135,8 @@ interface FillPlan {
   since: Date | null;
   until: Date;
   limit: number;
+  /** How many posts crowded the window's last read (see `FillGap.ahead`). */
+  ahead: number;
 }
 
 type FeedJob = NonNullable<Feed['job']>;
@@ -315,8 +317,14 @@ export class SocialFeedService {
       return refuse(err instanceof SocialProviderError ? err.message : `${provider.label}'s credentials cannot be read`);
     }
     const held = (await repo.posts(feed.id)).map((p) => ({ id: p.postId, postedAt: p.postedAt }));
-    const request = this.request(feed, { since, until: fill?.until ?? null, limit: fill?.limit }, held);
-    if (!request) return refuse('the feed’s address is not valid any more; enter it again');
+    const asked = this.request(feed, { since, until: fill?.until ?? null, limit: fill?.limit }, held);
+    if (!asked) return refuse('the feed’s address is not valid any more; enter it again');
+    // Posts a fill's window brings back first (the held ones its provider knows of, and others its reads have seen) are
+    // asked for on top, and booked. Paid for again on each read, they bring at least as many skipped posts in with them:
+    // a busy day takes a few reads, not one per post. A read asks for three times the posts kept at most.
+    const ahead = fill ? provider.heldAhead(asked) + fill.ahead : 0;
+    const want = fill?.since && ahead > asked.limit ? Math.min(ahead, feed.config.maxPosts) : asked.limit;
+    const request = ahead > 0 ? { ...asked, limit: Math.min(ahead + want, OLDER_READ_FACTOR * feed.config.maxPosts) } : asked;
     const estimate = Math.ceil(provider.estimateCostUsd(request.limit, request, creds) * 1_000_000);
     const at = new Date(this.now());
     const budget = await repo.getBudgetMicros();
@@ -542,8 +550,8 @@ export class SocialFeedService {
     const oldest = oldestOf(read);
     let fill = feed.fill;
     // A window only a provider that reads older posts can fill is worth remembering.
-    if (canFill && since && oldest && read.length >= limit) fill = { ...fill, gaps: [{ after: since, before: oldest }, ...fill.gaps].slice(0, FILL_GAPS_MAX) };
-    if (!since) fill = { ...fill, olderBefore: oldest, olderDone: read.length < limit, olderRead: 0 };
+    if (canFill && since && oldest && read.length >= limit) fill = { ...fill, gaps: [{ after: since, before: oldest, ahead: 0 }, ...fill.gaps].slice(0, FILL_GAPS_MAX) };
+    if (!since) fill = { ...fill, olderBefore: oldest, olderAhead: 0, olderDone: read.length < limit, olderRead: 0 };
     return { fill, spare: Math.max(0, limit - read.length) };
   }
 
@@ -555,14 +563,14 @@ export class SocialFeedService {
   async fillPlan(feed: Feed, spare: number): Promise<FillPlan | null> {
     if (spare <= 0) return null;
     const gap = feed.fill.gaps[0];
-    if (gap) return { since: gap.after, until: gap.before, limit: spare };
+    if (gap) return { since: gap.after, until: gap.before, limit: spare, ahead: gap.ahead };
     if (feed.fill.olderDone) return null;
     const held = await this.deps.repo.posts(feed.id);
     const room = feed.config.maxPosts - held.length;
     // How far back reads have got since the feed (re)started; a feed from before fills began goes by its oldest post.
     const until = feed.fill.olderBefore ?? held.at(-1)?.postedAt ?? null;
     if (room <= 0 || !until) return null;
-    return { since: null, until, limit: Math.min(spare, room) };
+    return { since: null, until, limit: Math.min(spare, room), ahead: feed.fill.olderAhead };
   }
 
   /**
@@ -615,11 +623,15 @@ export class SocialFeedService {
   /**
    * Stores what a fill read found inside its window (the kinds kept, not held yet, newest first) and moves the window
    * on. A read that came back SHORT (fewer posts than it asked for) has read all there is: a skipped window closes, the
-   * read for older posts is done. Otherwise the window ends at the oldest post read in it — or, when the read came back
-   * full of posts at its newer edge and none inside (a provider's window can be coarser than the one asked for), just
-   * before that edge's second, minute or day (`edge`). The read for older posts also ends once it has read
-   * `OLDER_READ_FACTOR` times the posts kept: a feed that keeps few kinds would otherwise pay its way through a page's
-   * whole history. Null when a post could not be stored (the fill failed; the window stays, to be read again).
+   * read for older posts is done. So does a skipped window that brought back a post from before it. Otherwise the
+   * window ends at the oldest post read in it — or, when the read came back full of posts from its newer edge on and
+   * none inside (a provider's window can be coarser than the one asked for, and bring back posts it cannot leave out),
+   * it stays, and the next read asks for those it does not hold on top (`ahead`) — while that number grows, up to
+   * `OLDER_READ_FACTOR` times the posts kept; otherwise it steps past that edge's second, minute or day (`edge`),
+   * giving up the rest of it. A window that moves on keeps count of them the same way. The read for older posts
+   * also ends once it has read `OLDER_READ_FACTOR` times the posts kept: a feed that keeps few kinds would otherwise pay
+   * its way through a page's whole history. Null when a post could not be stored (the fill failed; the window stays, to
+   * be read again).
    */
   private async syncFill(feed: Feed, job: FeedJob, posts: readonly FetchedPost[], edge: (at: Date) => Date): Promise<FeedFill | null> {
     const current = (await this.deps.repo.getById(feed.id)) ?? feed;
@@ -636,18 +648,41 @@ export class SocialFeedService {
     const fresh = after ? wanted : wanted.slice(0, Math.max(0, current.config.maxPosts - rows.length));
     if ((await this.store(current, ctx, fresh)) !== null) return null;
     const short = posts.length < (job.limit ?? posts.length + 1);
-    // Posts left out for want of room are not gone past: more kept later, they are read again.
-    const next = inRange.length > 0 ? (fresh.length < wanted.length ? oldestOf(fresh) : oldestOf(inRange)) : short ? null : edge(before);
+    // Newest first, a post from before a skipped window means every one inside it came back: it is read through. (A
+    // LinkedIn profile's window follows its activity: a repost of an older post ends it too, rather than leaving a
+    // window to be read again every quiet day.)
+    const through = short || (after !== null && posts.some((p) => !p.undated && p.postedAt <= after));
+    // The posts from `at` on that the feed does not hold (kinds it does not keep): where a window's read brought back
+    // posts from past its end, the next read gets those back first, and asks for them on top (`ahead`).
+    const kept = new Set(fresh.map((p) => p.id));
+    const unheldFrom = (at: Date): number => posts.filter((p) => !p.undated && p.postedAt >= at && !held.has(p.id) && !kept.has(p.id)).length;
+    const coarse = posts.some((p) => !p.undated && p.postedAt >= before);
+    const was = after ? (current.fill.gaps.find((g) => g.after.getTime() === after.getTime() && g.before.getTime() === before.getTime())?.ahead ?? 0) : current.fill.olderAhead;
+    const cap = OLDER_READ_FACTOR * current.config.maxPosts;
+    let next: Date | null;
+    let ahead = 0;
+    if (inRange.length > 0) {
+      // Posts left out for want of room are not gone past: more kept later, they are read again.
+      next = fresh.length < wanted.length ? oldestOf(fresh) : oldestOf(inRange);
+      if (coarse && next) ahead = Math.min(unheldFrom(next), cap);
+    } else if (through) {
+      next = null;
+    } else {
+      // Crowded out: asked again with more on top while that grows; else past `before`'s second, minute or day.
+      const crowd = unheldFrom(before);
+      ahead = crowd > was && crowd <= cap ? crowd : 0;
+      next = ahead > 0 ? before : edge(before);
+    }
     const fill = { ...current.fill, failedAt: null };
     if (after) {
       const gaps = fill.gaps
-        .map((g) => (g.after.getTime() !== after.getTime() || g.before.getTime() !== before.getTime() ? g : !short && next && next > after ? { after, before: next } : null))
-        .filter((g): g is { after: Date; before: Date } => g !== null);
+        .map((g) => (g.after.getTime() !== after.getTime() || g.before.getTime() !== before.getTime() ? g : !through && next && next > after ? { after, before: next, ahead } : null))
+        .filter((g): g is FillGap => g !== null);
       return { ...fill, gaps };
     }
     // Every post the read paid for counts, inside the window or not.
     const olderRead = fill.olderRead + posts.length;
-    return { ...fill, olderBefore: next ?? fill.olderBefore, olderRead, olderDone: short || next === null || olderRead >= OLDER_READ_FACTOR * current.config.maxPosts };
+    return { ...fill, olderBefore: next ?? fill.olderBefore, olderAhead: ahead, olderRead, olderDone: through || next === null || olderRead >= cap };
   }
 
   /**

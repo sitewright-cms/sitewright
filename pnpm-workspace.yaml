@@ -38,9 +38,9 @@ minimumReleaseAge: 4320
 # publishing these to a registry cannot deadlock our own releases.
 minimumReleaseAgeExclude:
   - "@sitewright/*"
-  # GHSA-27r3-jxmh-p828 (high, see the body-parser override). 2.4.0 was published 2026-10-22 and
-  # clears the cooldown on 2026-10-25: remove this line after that date.
-  - "body-parser@2.4.0"
+  # GHSA-ghv9-86vm-4v8m (critical, see the cross-spawn override). 7.1.2 was published 2026-11-29 03:57 UTC and
+  # clears the cooldown on 2026-12-02 03:57 UTC: remove this line after that date.
+  - "cross-spawn@7.1.2"
 
 # Refuse transitive deps that resolve from git URLs, gists, or arbitrary tarballs
 # rather than the registry. Default-on in pnpm 11; stated so a downgrade or a
@@ -125,6 +125,12 @@ overrides:
   # runtime container — pinned rather than accepted because a fix exists and an override keeps
   # `pnpm audit` honest.
   "browserslist@<4.28.7": ^4.28.7
+  # GHSA-ghv9-86vm-4v8m (critical): command injection through a batch file's arguments on WINDOWS (cmd.exe
+  # escaping), fixed in 7.1.0; 7.1.1 and 7.1.2 close further Windows bypasses of the same escaping (trailing
+  # whitespace, quoted names, PATHEXT). Every change sits behind `process.platform === 'win32'`, so on the
+  # Linux the platform runs on, behaviour is unchanged. Trees: @modelcontextprotocol/sdk (runtime) and eslint.
+  # 7.1.2 is younger than the release-age cooldown, hence its one-version entry in minimumReleaseAgeExclude.
+  "cross-spawn@>=7.0.0 <7.1.2": ^7.1.2
   # ★ Widened range, the same way nanoid's did below: 3.1.5 was the fix, then four more advisories
   # (GHSA-5jgf-p345-68v8, -f65p-4m7j-42xc, -fph4-wmhf-6fwf, -jqff-g426-hqxp — host confusion and SSRF
   # via IDN/percent-decoding handling) landed with 3.1.6 as the fix, so the old pin started failing
@@ -148,6 +154,11 @@ overrides:
   "@fastify/busboy@<3.2.2": ^3.2.2
   "find-my-way@<9.7.0": ^9.7.0
   "form-data@<4.0.6": ^4.0.6
+  # GHSA-qxr8-q827-836c (moderate): `ignore` patterns skip the brace-expansion cap that `pattern` has. 13.x has
+  # no fix, so the one 13.x copy (lighthouse → @sentry/node → @sentry/bundler-plugins, loaded only by Sentry's
+  # bundler-plugin entry points, which nothing here imports) moves to 14, which the API already uses. Its one
+  # call, glob(patterns, { absolute, nodir }), is unchanged in 14.
+  "glob@>=13.0.0 <14.0.6": ^14.0.6
   # ★ Widened range, the same story as fast-uri and nanoid below: 4.12.34 was the fix, then three more
   # advisories landed with 4.13.5 as the fix (GHSA-gqvv-2mrq-wpjv toSSG path traversal,
   # GHSA-g6gw-c38x-mqfc parseBody memory exhaustion, GHSA-crvj-82cr-hjcx query-parser cache-key

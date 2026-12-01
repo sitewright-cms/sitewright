@@ -19,6 +19,32 @@ The running version of an instance is reported at `GET /version` (baked into the
   change it in Website Settings to publish the project as a site of your own. It is the only example project, and
   the image grows by about 29 MB, mostly the videos. Existing installations are unaffected, as the seed only runs
   on an empty instance.
+- **Dependency refresh** (Dependabot #1323, #1324 and #1325). Each resolves to the version Dependabot proposed:
+  `daisyui` 5.8.2, `vanilla-calendar-pro` 3.4.1, `lucide-react` and `lucide-static` 1.77.0, `simple-icons` 16.38.1,
+  `crawler-user-agents` 1.71.0 (two new bots, and Datadog's synthetic checks in their newer spelling),
+  `@fastify/rate-limit` 11.3.0, `isomorphic-git` 1.44.18, `terser` 5.51.4, `vitest` and `@vitest/coverage-v8`
+  5.1.1, `typescript-eslint` 8.73.0, `jsdom` 31.0.1, `pnpm/action-setup` 6.1.1, and patch releases of
+  `@fastify/multipart`, `@fastify/static`, `nodemailer`, `openid-client`, `jose`, `turbo` and
+  `@testing-library/user-event`.
+  - daisyUI 5.8.2 reorders its components and themes internally. Compiled for every daisyUI class with both
+    versions, the stylesheets set the same properties in the same order; the one addition is
+    `print-color-adjust: exact` on avatars, so they keep their colours when printed.
+  - The date and time picker's popup now closes when Tab leaves it, moves focus past a hidden arrow when tabbing in,
+    and keeps the date and time when its field is disabled while it is open.
+  - lucide-static 1.77 adds 51 icons, removes none, and redraws 19, among them the clock badges and the
+    fold and unfold arrows. Icon search finds everything it found before.
+  - simple-icons 16.38.1 has Netlify's new logo, whose brand colour is black (`#000000`) instead of teal.
+
+### Security
+
+- **cross-spawn 7.1.2 fixes GHSA-ghv9-86vm-4v8m** (critical): command injection through a batch file's arguments,
+  on Windows only. SiteWright runs on Linux, where cross-spawn behaves as before.
+- **glob 14.0.6 fixes GHSA-qxr8-q827-836c**: brace expansion in `ignore` patterns had no limit. The last copy of
+  glob 13, under Lighthouse's error reporting, moves to 14; no pattern here comes from a visitor.
+- **`@fastify/static` 10.1.12** fixes a listing of denied dot-directories (GHSA-7533-p376-8gg5), which needs
+  directory listing, which SiteWright never turns on. **`@fastify/multipart` 10.1.9** stops a JSON request body from posing
+  as an uploaded file. **isomorphic-git 1.44.17** drops the credentials when a git push is redirected to another
+  origin.
 
 ## [0.88.0] — 2026-11-29
 

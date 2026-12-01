@@ -242,7 +242,8 @@ function FeedForm({
       maxPosts: Number(maxPosts),
       postTypes: types,
     };
-    return run(() => api.putSocialFeed(projectId, channel, body), feed ? 'Saved' : 'Feed set up: the first fetch starts within a minute');
+    const setUp = channel === 'json' ? 'Feed set up: the document arrives in a few seconds' : 'Feed set up: the first fetch starts within a minute';
+    return run(() => api.putSocialFeed(projectId, channel, body), feed ? 'Saved' : setUp);
   };
 
   const remove = async (): Promise<void> => {
@@ -250,7 +251,7 @@ function FeedForm({
       title: `Remove the ${DATA_FEED_LABELS[channel]} feed`,
       message:
         channel === 'json'
-          ? 'Stop fetching, and forget the document? {{ website.json_data }} is empty from the next publish (or the website settings’ JSON data URL is read again, if one is stored).'
+          ? 'Stop fetching, and forget the document? {{ website.json_data }} is empty from the next publish.'
           : `Stop fetching, and delete the dataset ${feed?.dataset ?? ''} with every post in it and the images and videos the feed downloaded? Pages using {{#sw-feed "${channel}"}} show nothing afterwards.`,
       confirmLabel: 'Remove feed',
     });
@@ -267,7 +268,7 @@ function FeedForm({
       </label>
       {legacy && (
         <p className="text-xs text-amber-700 dark:text-amber-300">
-          This address comes from the website settings, where it is read at every publish. The JSON feed takes over once it has fetched its first document: then it is fetched on the schedule below, and before deploys if you ask.
+          This address comes from the website settings’ JSON data URL. Setting up the feed moves it here: it is cleared from the website settings, the document is fetched at once, and then on the schedule below (and before deploys if you ask).
         </p>
       )}
       {channel !== 'rss' && channel !== 'json' && (

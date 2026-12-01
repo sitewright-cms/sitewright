@@ -26,8 +26,9 @@ The running version of an instance is reported at `GET /version` (baked into the
   `fetch_social_feed`, `remove_social_feed`); the set-up tools answer agency staff only. See docs/social-feeds.md.
 - **The JSON feed.** `{{ website.json_data }}` now comes from a JSON feed in Website settings → Data feeds, fetched on
   the same schedules and before deploys, and kept between fetches (a failed fetch keeps the last good document). The
-  JSON data URL in the Site tile is gone from there: a project that has one keeps using it until its JSON feed has
-  fetched a first document, and the JSON feed form starts from it.
+  JSON data URL in the Site tile is gone from there: a project that has one keeps using it until a JSON feed is set
+  up. The JSON feed form starts from that address, and setting the feed up clears it from the website settings and
+  fetches the document at once.
 - **API providers in System Settings.** DataForSEO, Apify and Bright Data are each set up once, and each is allowed
   only the uses an admin ticks: keyword tracking and/or social feeds. A use still in place (keyword tracking's provider,
   a feed) cannot be taken away until it is switched elsewhere.

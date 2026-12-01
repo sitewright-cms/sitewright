@@ -77,7 +77,7 @@ describe('Data feeds tile', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Data feeds' });
     fireEvent.click(within(dialog).getByRole('tab', { name: 'JSON feed' }));
     expect(within(dialog).getByLabelText('JSON feed address')).toHaveValue('https://api.acme.test/data.json?key=1');
-    expect(within(dialog).getByText(/comes from the website settings/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/it is cleared from the website settings/)).toBeInTheDocument();
     // No provider, no post counts, no kinds of post: a document is not a list of posts.
     expect(within(dialog).queryByLabelText('Posts per fetch')).toBeNull();
     expect(within(dialog).queryByRole('switch', { name: 'Keep text' })).toBeNull();

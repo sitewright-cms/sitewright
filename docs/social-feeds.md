@@ -45,9 +45,11 @@ schedule choices, and before every publish and deploy when *Fetch on deploy* is 
 
 It has no dataset, no posts and no public endpoint. A fetch that fails (an error status, not JSON, too large) keeps the
 last good document and shows the error on the feed. It replaces the **JSON data URL** that used to sit in the Site tile:
-a project that still has one set there keeps it (read at every publish, as before) until its JSON feed has fetched a
-first document, and the JSON feed form starts from that address. A new address drops the old address's document;
-removing the JSON feed forgets it. Clients see an RSS or JSON feed's address by its site only (it can carry a key).
+a project that still has one set there keeps it (read at every publish, as before) until a JSON feed is set up. The
+JSON feed form starts from that address; setting the feed up clears it from the website settings and fetches the
+document at once, so the site goes without one for seconds. While a JSON feed exists, a JSON data URL written to the
+website settings (over the API) is not read. A new address drops the old address's document; removing the JSON feed
+forgets it. Clients see an RSS or JSON feed's address by its site only (it can carry a key).
 
 ## Data
 

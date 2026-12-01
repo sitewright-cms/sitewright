@@ -284,7 +284,7 @@ export interface ProjectSocialFeeds {
   providers?: SocialProviderChoice[];
   /**
    * The JSON data URL of the website settings (where it was set before data feeds), when the project has no JSON
-   * feed (staff only: it can carry a key): it is read at every publish until a JSON feed holds a document.
+   * feed (staff only: it can carry a key): it is read at every publish until a JSON feed is set up, which clears it.
    */
   legacyJsonDataUrl?: string;
 }

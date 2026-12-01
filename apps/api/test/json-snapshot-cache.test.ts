@@ -29,11 +29,11 @@ describe('JsonSnapshotCache', () => {
     expect(repo.getSnapshot).toHaveBeenCalledTimes(2);
   });
 
-  it('gives nothing without a JSON feed or before its first document, so the old JSON data URL is read', async () => {
+  it('without a JSON feed it gives nothing, so the old JSON data URL is read; before its first document, an empty one', async () => {
     const { repo } = fakeRepo();
     const cache = new JsonSnapshotCache(repo);
     expect(await cache.get('none')).toBeNull();
-    expect(await cache.get('p2')).toBeNull();
+    expect(await cache.get('p2')).toEqual({ data: undefined });
     expect(repo.getSnapshot).not.toHaveBeenCalled();
   });
 

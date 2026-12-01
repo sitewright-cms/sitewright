@@ -12196,6 +12196,23 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       return role === 'admin' || role === 'developer' ? role : null;
     },
     legacyJsonDataUrl: async (ctx) => ((await contentRepo.get(ctx, 'settings', SETTINGS_ENTITY_ID).catch(() => null)) as Settings | null)?.website?.jsonDataUrl,
+    // Read → patch → write, guarded by the version read (as the critical-CSS route): a settings save landing in between
+    // makes this re-apply, never revert it. The editor's settings form sees the change as an outside edit and reloads.
+    clearLegacyJsonDataUrl: async (ctx) => {
+      const cleared = await retryOnVersionConflict(async () => {
+        const { item, version } = await contentRepo.getWithVersion(ctx, 'settings', SETTINGS_ENTITY_ID).catch((err: unknown) => {
+          if (err instanceof NotFoundError) return { item: null, version: '' };
+          throw err;
+        });
+        const settings = item as Settings | null;
+        if (!settings?.website?.jsonDataUrl) return false;
+        const website = { ...settings.website };
+        delete website.jsonDataUrl;
+        await contentRepo.put(ctx, 'settings', SETTINGS_ENTITY_ID, { ...settings, website }, { expectedVersion: version });
+        return true;
+      });
+      if (cleared) jsonDataCache.delete(ctx.projectId);
+    },
     requireInstanceAdmin,
     publicBase: () => (opts.publicUrl ?? '').replace(/\/+$/, ''),
     serveFeedMedia: () => serveFeedMedia,

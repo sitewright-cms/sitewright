@@ -16,14 +16,15 @@ export class JsonSnapshotCache {
   ) {}
 
   /**
-   * The project's JSON feed document, or null when it has none to give — no JSON feed, or one that has not fetched a
-   * document yet. Then the website settings' JSON data URL (if any) is read instead, as before data feeds.
+   * The project's JSON feed document; `data` is undefined while the feed has not fetched one yet. Null when the
+   * project has no JSON feed: then the website settings' JSON data URL (if any) is read instead, as before data feeds.
+   * A JSON feed replaces that address for good (setting it up clears it), so it is never the fallback for one.
    */
   async get(projectId: string): Promise<{ data: unknown } | null> {
     const stamp = await this.repo.jsonSnapshotStamp(projectId);
     if (!stamp || stamp.fetchedAt === null) {
       this.drop(projectId);
-      return null;
+      return stamp ? { data: undefined } : null;
     }
     const held = this.entries.get(projectId);
     if (held && held.feedId === stamp.feedId && held.fetchedAt === stamp.fetchedAt) {
@@ -34,7 +35,7 @@ export class JsonSnapshotCache {
     }
     this.drop(projectId);
     const snapshot = await this.repo.getSnapshot(stamp.feedId);
-    if (!snapshot) return null;
+    if (!snapshot) return { data: undefined }; // dropped since the stamp was read: a new address, or the feed removed
     if (snapshot.bytes <= this.maxBytes) {
       this.entries.set(projectId, { feedId: stamp.feedId, fetchedAt: snapshot.fetchedAt.getTime(), bytes: snapshot.bytes, data: snapshot.data });
       this.total += snapshot.bytes;

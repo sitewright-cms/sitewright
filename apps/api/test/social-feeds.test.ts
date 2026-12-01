@@ -350,13 +350,13 @@ describe('the JSON feed', () => {
     return readFile(join(base, 'sites', 'pharmacy', 'hours', 'index.html'), 'utf8');
   };
 
-  it('takes over from the website settings’ JSON data URL: fetched into a snapshot the build renders as website.json_data', async () => {
-    // The address set where it used to be (an address that cannot resolve: if a publish read it, the publish would fail).
+  it('replaces the website settings’ JSON data URL: cleared there, fetched at once into a snapshot the build renders as website.json_data', async () => {
+    // The address set where it used to be.
     const settings = await app.inject({
       method: 'PUT',
       url: `/projects/${ctx.pid}/content/settings/settings`,
       ...as(ctx.dev.t),
-      payload: { identity: { name: 'Pharmacy' }, website: { jsonDataUrl: 'https://legacy.invalid/data.json' }, settings: {} },
+      payload: { identity: { name: 'Pharmacy' }, website: { jsonDataUrl: 'https://legacy.invalid/data.json', siteUrl: 'https://pharmacy.example' }, settings: {} },
     });
     expect(settings.statusCode, settings.body).toBe(200);
     expect((await view()).legacyJsonDataUrl).toBe('https://legacy.invalid/data.json');
@@ -368,7 +368,13 @@ describe('the JSON feed', () => {
     expect(put.statusCode, put.body).toBe(201);
     const feed = (put.json() as { feed: SocialFeedView }).feed;
     expect(feed).toMatchObject({ channel: 'json', provider: null, dataset: null, endpointUrl: null });
+    // The first document is read at once: the site is without one for seconds, not until the schedule comes round.
+    expect(feed.state.running).toBe(true);
     expect((await view()).legacyJsonDataUrl).toBeUndefined();
+    // The website settings no longer hold the old address; the rest of them stays as it was.
+    const stored = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/settings/settings`, ...as(ctx.dev.t) })).json() as { item: { website?: Record<string, unknown> } };
+    expect(stored.item.website).not.toHaveProperty('jsonDataUrl');
+    expect(stored.item.website?.siteUrl).toBe('https://pharmacy.example');
     // A client sees the address by its site only.
     expect((await view(ctx.client.t)).feeds[0]!.sourceUrl).toBe('https://data.example/');
     expect((await view()).feeds[0]!.sourceUrl).toBe('https://data.example/site.json?key=SECRET');
@@ -379,16 +385,12 @@ describe('the JSON feed', () => {
       payload: { id: 'hours', path: 'hours', title: 'Hours', status: 'published', source: '<section><h2>{{ website.json_data.title }}</h2>{{#each website.json_data.days}}<p>{{this}}</p>{{/each}}</section>' },
     });
     expect(page.statusCode, page.body).toBe(200);
-    // Until the feed holds a document, the website settings' address is still the one read (here: it cannot resolve).
-    expect((await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/publish`, ...as(ctx.dev.t), payload: {} })).statusCode).toBe(409);
     // No dataset and no public endpoint: the document is the site's build data.
     expect((await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/dataset/social_json`, ...as(ctx.dev.t) })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: `/feeds/${feed.id}.json` })).statusCode).toBe(404);
     // A client cannot set it up.
     expect((await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.client.t), payload: { sourceUrl: 'https://data.example/other.json' } })).statusCode).toBe(403);
 
-    const fetched = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/json/fetch`, ...as(ctx.dev.t) });
-    expect(fetched.statusCode, fetched.body).toBe(200);
     await service.settle();
     const state = (await view()).feeds[0]!.state;
     expect(state).toMatchObject({ running: false, lastError: null, snapshotBytes: Buffer.byteLength(JSON.stringify(JSON.parse(jsonDoc))) });
@@ -405,7 +407,6 @@ describe('the JSON feed', () => {
 
   it('a document that is not JSON is an error and keeps the last good one; removing the feed forgets it', async () => {
     await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { sourceUrl: 'https://data.example/site.json' } });
-    await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/json/fetch`, ...as(ctx.dev.t) });
     await service.settle();
     jsonDoc = '<html>not json</html>';
     await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/json/fetch`, ...as(ctx.dev.t) });
@@ -419,11 +420,30 @@ describe('the JSON feed', () => {
     // A new address drops the old address's document.
     expect((await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { sourceUrl: 'https://data.example/other.json' } })).statusCode).toBe(200);
     expect((await view()).feeds[0]!.state.snapshotBytes).toBeNull();
+    // A JSON data URL written to the website settings while the feed exists is not read (here it cannot resolve: if a
+    // publish read it, the publish would fail).
+    const settings = await app.inject({
+      method: 'PUT',
+      url: `/projects/${ctx.pid}/content/settings/settings`,
+      ...as(ctx.dev.t),
+      payload: { identity: { name: 'Pharmacy' }, website: { jsonDataUrl: 'https://legacy.invalid/data.json' }, settings: {} },
+    });
+    expect(settings.statusCode, settings.body).toBe(200);
     expect(await publishedHome()).toContain('<h2></h2>');
 
     expect((await app.inject({ method: 'DELETE', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t) })).statusCode).toBe(200);
     expect((await view()).feeds).toEqual([]);
-    expect(await publishedHome()).toContain('<h2></h2>');
+    // Without a JSON feed, the website settings' address is the one read again, as before data feeds.
+    expect((await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/publish`, ...as(ctx.dev.t), payload: {} })).statusCode).toBe(409);
+  });
+
+  it('set up paused, it still reads its first document, so the site does not lose the data the old address gave it', async () => {
+    const put = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { sourceUrl: 'https://data.example/site.json', enabled: false } });
+    expect(put.statusCode, put.body).toBe(201);
+    await service.settle();
+    const feed = (await view()).feeds[0]!;
+    expect(feed).toMatchObject({ enabled: false, state: { nextFetchAt: null, lastError: null } });
+    expect(feed.state.snapshotBytes).toBeGreaterThan(0);
   });
 
   it('refuses a JSON feed that is not https', async () => {

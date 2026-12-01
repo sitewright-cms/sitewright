@@ -48,6 +48,8 @@ export interface SocialRouteDeps {
   platformRoleOf: (userId: string) => Promise<'admin' | 'developer' | null>;
   /** The website settings' JSON data URL (where it was set before data feeds), or undefined. */
   legacyJsonDataUrl: (ctx: ProjectContext) => Promise<string | undefined>;
+  /** Takes the JSON data URL out of the website settings (a JSON feed replaces it). */
+  clearLegacyJsonDataUrl: (ctx: ProjectContext) => Promise<void>;
   requireInstanceAdmin: (req: FastifyRequest) => Promise<unknown>;
   /** The platform's public address (no trailing slash), or '' for root-relative addresses (sites it hosts itself). */
   publicBase: () => string;
@@ -61,7 +63,7 @@ const FEED_ID_RE = /^[A-Za-z0-9]{24}$/;
 const isPostFeed = (feed: Feed): feed is Feed & { channel: SocialChannel } => isPostChannel(feed.channel);
 
 export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps): void {
-  const { repo, service, providers, providerStore, content, resolveProject, platformRoleOf, legacyJsonDataUrl, requireInstanceAdmin, publicBase, rl } = deps;
+  const { repo, service, providers, providerStore, content, resolveProject, platformRoleOf, legacyJsonDataUrl, clearLegacyJsonDataUrl, requireInstanceAdmin, publicBase, rl } = deps;
 
   class Refused extends Error {
     constructor(
@@ -109,8 +111,8 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
   async function projectView(ctx: ProjectContext, projectId: string, staffReader: boolean): Promise<ProjectSocialFeeds> {
     const feeds = await repo.listForProject(projectId);
     const endpointBase = publicBase();
-    // The JSON data URL of the website settings stays in force until a JSON feed replaces it: say so.
-    // Staff only: the address can carry a key.
+    // The JSON data URL of the website settings stays in force until a JSON feed replaces it: say so, so the JSON
+    // feed can start from it. Staff only: the address can carry a key.
     const legacy = !staffReader || feeds.some((f) => f.channel === 'json') ? undefined : await legacyJsonDataUrl(ctx).catch(() => undefined);
     return {
       feeds: await Promise.all(feeds.map((f) => service.view(f, { staff: staffReader, endpointBase }))),
@@ -183,7 +185,16 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
         const feed = await repo.create({ projectId: ctx.projectId, channel, sourceUrl: source.url, provider, enabled: input.enabled ?? true, config });
         // The dataset exists from the start, so pages can be written against it before the first posts arrive.
         if (isPostChannel(channel)) await content.ensureDataset(ctx, channel);
-        return reply.code(201).send({ feed: await service.view(feed, { staff: true, endpointBase: publicBase() }) });
+        if (channel === 'json') {
+          // The JSON feed replaces the website settings' JSON data URL: that address goes, and the first document is
+          // read at once (paused or not), so the site is without one for seconds rather than until the schedule comes
+          // round. The feed stands if either step fails: while it exists, the old address is not read anyway, and the
+          // schedule or "Fetch now" reads the document.
+          await clearLegacyJsonDataUrl(ctx).catch((err: unknown) => req.log.error({ err, project: ctx.projectId }, 'could not clear the JSON data URL of the website settings'));
+          await service.fetchNow(feed).catch((err: unknown) => req.log.error({ err, project: ctx.projectId }, 'could not start the first read of the JSON feed'));
+        }
+        const created = (await repo.getById(feed.id)) ?? feed;
+        return reply.code(201).send({ feed: await service.view(created, { staff: true, endpointBase: publicBase() }) });
       }
       const sourceChanged = source.url !== existing.sourceUrl;
       // Kinds of post kept from now on that were not before: the next read takes the latest again (posts already held

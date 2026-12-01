@@ -68,6 +68,8 @@ import { OidcProvidersField, nextOidcProviderKey, type OidcProviderDraft } from 
 import { ShareFramingField } from './settings/ShareFramingField';
 import { SitesNoindexField } from './settings/SitesNoindexField';
 import { RankTrackingSettings, type RankTrackingSettingsHandle } from './settings/RankTrackingSettings';
+import { ApiProvidersSettings } from './settings/ApiProvidersSettings';
+import { SocialFeedsAdminSettings, type SocialFeedsAdminSettingsHandle } from './settings/SocialFeedsAdminSettings';
 import { WebmasterAccountsSettings, type WebmasterAccountsSettingsHandle } from './settings/WebmasterAccountsSettings';
 import { secretFieldProps } from '../lib/secret-field';
 import { revealElement, SYSTEM_SETTINGS_SECTION_ID, type SystemSettingsSection } from '../lib/settings-links';
@@ -540,6 +542,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
 
   const rankRef = useRef<RankTrackingSettingsHandle>(null);
   const webmasterRef = useRef<WebmasterAccountsSettingsHandle>(null);
+  const socialRef = useRef<SocialFeedsAdminSettingsHandle>(null);
 
   // A link may open System Settings at one of the Integrations sections. Both read their own data after the form has
   // loaded, and rank tracking sits ABOVE the accounts: scroll only once everything above the section has its height,
@@ -704,7 +707,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
     if (logoDraft !== undefined) input.platformLogo = logoDraft; // {mime,data} to set, null to remove
     // Rank tracking and the search engine accounts keep their own stores and routes. Their forms are checked
     // FIRST, so a mistake there stops the save before anything is stored rather than after the rest already was.
-    const sectionInvalid = rankRef.current?.validate() ?? webmasterRef.current?.validate() ?? null;
+    const sectionInvalid = rankRef.current?.validate() ?? socialRef.current?.validate() ?? webmasterRef.current?.validate() ?? null;
     if (sectionInvalid) {
       setError(sectionInvalid);
       return;
@@ -715,6 +718,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
       const unsaved: string[] = [];
       for (const [label, section] of [
         ['rank tracking was not', rankRef],
+        ['the social feeds budget was not', socialRef],
         ['the search engine accounts were not', webmasterRef],
       ] as const) {
         try {
@@ -1175,9 +1179,13 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
 
       <SitesNoindexField checked={sitesNoindex} onChange={setSitesNoindex} />
 
+      <ApiProvidersSettings onChange={() => rankRef.current?.reload()} />
+
       <div id={SYSTEM_SETTINGS_SECTION_ID['rank-tracking']} className="scroll-mt-4 rounded-2xl">
         <RankTrackingSettings ref={rankRef} onReady={markRankReady} />
       </div>
+
+      <SocialFeedsAdminSettings ref={socialRef} />
 
       <div id={SYSTEM_SETTINGS_SECTION_ID['search-engine-accounts']} className="scroll-mt-4 rounded-2xl">
         <WebmasterAccountsSettings ref={webmasterRef} onReady={markWebmasterReady} />

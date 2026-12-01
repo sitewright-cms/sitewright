@@ -272,6 +272,7 @@ import { fetchProviderStatus, type FetchLike } from '../payments/executor.js';
 import { makeProviderFetch, providerFetch } from '../payments/provider-fetch.js';
 import { makeOrderChannelResolver, runOrderMail, type OrderChannelSettings } from '../payments/notify-runner.js';
 import { BookingConfigSchema, type BookingConfig, fromMinorUnits, DEFAULT_MEMBER_TOKEN_DAILY_PROJECTS, MAX_MEMBER_TOKEN_DAILY_PROJECTS, type Shop as ShopSettings } from '@sitewright/schema';
+import { DatasetSchema as SocialDatasetSchema, SOCIAL_CHANNEL_DATASETS, SOCIAL_CHANNEL_LABELS, SOCIAL_DATASET_FIELDS, SOCIAL_VIDEO_MAX_BYTES } from '@sitewright/schema';
 import type { ShopCatalog } from '@sitewright/blocks';
 import { runDueDeliveries } from '../mail/delivery-runner.js';
 import { makeDeliveryResolver } from '../mail/delivery-resolver.js';
@@ -470,6 +471,15 @@ import { SearchPerformance } from '../webmaster/performance.js';
 import { AccessTokens } from '../webmaster/request.js';
 import { SiteRegistrar } from '../webmaster/sites.js';
 import { registerRankRoutes } from '../rank/routes.js';
+import { SocialFeedRepository } from '../social/repo.js';
+import { SocialFeedService, publicSourceUrl, type SocialContentOps } from '../social/service.js';
+import { JsonSnapshotCache } from '../social/json-snapshot-cache.js';
+import { isPostChannel } from '@sitewright/schema';
+import { registerSocialRoutes } from '../social/routes.js';
+import { SOCIAL_PROVIDERS } from '../social/providers/index.js';
+import { ApiProviderStore } from '../providers/store.js';
+import { apiProviderCatalog } from '../providers/catalog.js';
+import { registerApiProviderRoutes } from '../providers/routes.js';
 import { RankTracker } from '../rank/tracker.js';
 import { statsRouteOf } from '../analytics/token.js';
 import {
@@ -1899,6 +1909,17 @@ export interface AppOptions {
   bookingReminderMs?: number;
   /** @internal test seam — the transport rank providers are called through. */
   rankFetch?: import('../payments/executor.js').FetchLike;
+  /**
+   * How often (ms) the social feeds pass collects finished reads and starts due ones. Default 1 minute (a Bright Data
+   * read takes 1–2.5 minutes); 0 disables the timer ("fetch now" still runs). A pass is one query when nothing is due.
+   */
+  socialTickMs?: number;
+  /** @internal test seam — the transport social providers (Bright Data, Apify) are called through. */
+  socialFetch?: import('../payments/executor.js').FetchLike;
+  /** @internal test seam — handed the social feeds service, so a test can run a pass (`tick`) when it chooses. */
+  onSocialService?: (service: import('../social/service.js').SocialFeedService) => void;
+  /** @internal test seam — the pinned fetch RSS feeds and article pages are read through. */
+  socialRssFetch?: (url: string, opts: import('../import/pinned-fetch.js').PinnedOptions) => Promise<import('../import/pinned-fetch.js').PinnedResult>;
   /** @internal test seam — the transport Google and Bing (search engine accounts) are called through. */
   webmasterFetch?: import('../payments/executor.js').FetchLike;
   /** How long an untouched preview build / source reference survives. Default 30 days; 0 disables. */
@@ -2017,6 +2038,25 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
   // `path=/` (the prefix's other requirements). The bare name is kept where `secureCookies` is off.
   const sessionCookie = opts.secureCookies ? `__Host-${SESSION_COOKIE}` : SESSION_COOKIE;
   const projects = new ProjectRepository(db);
+  // Social feeds' store: read by the media serving below (a feed's own images) as well as by the feed routes.
+  const socialRepo = new SocialFeedRepository(db);
+  /** A project's social feeds as a build needs them ({{#sw-feed}}): `live` lets pages refresh from the public JSON. */
+  const socialBuildFeeds = async (projectId: string, live: boolean) =>
+    (await socialRepo.listForProject(projectId)).flatMap((f) => {
+      const channel = f.channel;
+      return isPostChannel(channel) ? [{ channel, id: f.id, sourceUrl: publicSourceUrl(channel, f.sourceUrl), sourceName: f.sourceName, live }] : [];
+    });
+  /**
+   * `{{ website.json_data }}` from the project's JSON feed: its stored document — or `null` when there is none (no JSON
+   * feed, or one that has not fetched yet), and then the website settings' JSON data URL, if any, is read as before.
+   * Cached in memory per fetch: the single-page preview asks on every keystroke.
+   */
+  const jsonSnapshots = new JsonSnapshotCache(socialRepo);
+  const jsonFeedData = (projectId: string): Promise<{ data: unknown } | null> => jsonSnapshots.get(projectId);
+  /** Downloads a feed's image or video into the media library, and deletes the ones it no longer holds (set with media storage). */
+  let feedMediaOps: import('../social/service.js').SocialMediaOps | null = null;
+  /** Serves one image or video of a project, for a feed's public media route (set with media storage; null without). */
+  let serveFeedMedia: ((req: FastifyRequest<{ Querystring: { size?: string; format?: string } }>, reply: FastifyReply, projectId: string, file: string) => Promise<FastifyReply>) | null = null;
   // In-process change bus: content writes (from any channel) publish here; the
   // SSE endpoint below relays them to live-preview clients.
   const events = new ProjectEventBus();
@@ -2588,6 +2628,11 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       // The statistics collector, for the same reason: a locally hosted page built without a public URL
       // beacons to the root-relative `/a/<projectId>`, which on a site host is this origin.
       if ((req.method === 'POST' || req.method === 'OPTIONS') && /^\/a\/[^/]+$/.test(url.split('?')[0] ?? url)) {
+        return url;
+      }
+      // A social feed's public JSON and its media, for the same reason: a page refreshes its posts from the
+      // root-relative `/feeds/<feed id>.json` when the site was built without a public URL.
+      if ((req.method === 'GET' || req.method === 'HEAD') && /^\/feeds\/[A-Za-z0-9]{24}(?:\.json|\/media\/[^/]+)$/.test(url.split('?')[0] ?? url)) {
         return url;
       }
       return `/sites/${slug}${url}`;
@@ -6533,6 +6578,15 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
             ]),
           )
         : undefined;
+      // {{#sw-feed}} on this page: each channel's feed, refreshing from the platform's own (same-origin) JSON.
+      const previewSocialFeeds = mapScan.includes('sw-feed')
+        ? Object.fromEntries(
+            (await socialBuildFeeds(project.id, true)).map((f) => [
+              f.channel,
+              { id: f.id, channel: f.channel, base: '', source: { url: f.sourceUrl, name: f.sourceName } },
+            ]),
+          )
+        : undefined;
       // Bound the IPC payload serialized in THIS (parent) process — a large dataset/partial/form
       // set (incl. the keyed `item` map) must not spike the API's heap (only the worker carries a
       // memory ceiling). Mirrors the owner render-template guard.
@@ -6559,7 +6613,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         // timeout per character. `snapshot()` serves what it has and revalidates in the background, so
         // the data is here for a source that has ever been read (settings save warms it) and the
         // editor never waits on somebody else's server. Publish still fetches fresh.
-        const jsonSnapshot = jsonDataCache.snapshot(project.id, website?.jsonDataUrl);
+        const jsonFeed = await jsonFeedData(project.id);
+        const jsonSnapshot = jsonFeed ?? jsonDataCache.snapshot(project.id, website?.jsonDataUrl);
         const previewLocale = localeOf(page, defaultLocale);
         const navPages = pagesInLocale(savedPages, previewLocale, defaultLocale);
         const slotNav = decorateNav({
@@ -6670,6 +6725,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           // Omitted entirely (not `{}`) when the page embeds none: the helper distinguishes "this
           // surface has no image maps" from "that id is unknown", and only the latter should throw.
           ...(previewImageMaps ? { imageMaps: previewImageMaps } : {}),
+          ...(previewSocialFeeds ? { socialFeeds: previewSocialFeeds } : {}),
           ...(previewCaptcha ? { captcha: previewCaptcha } : {}),
           ...(previewBooking ? { booking: previewBooking } : {}),
         });
@@ -6709,6 +6765,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           forms: previewForms,
           // A slot (footer, sidebar, global modal) may embed a map too — same parity as forms.
           ...(previewImageMaps ? { imageMaps: previewImageMaps } : {}),
+          ...(previewSocialFeeds ? { socialFeeds: previewSocialFeeds } : {}),
           ...(previewCaptcha ? { captcha: previewCaptcha } : {}),
           ...(previewBooking ? { booking: previewBooking } : {}),
         };
@@ -9366,8 +9423,113 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     app.get<{
       Params: { projectSlug: string; file: string };
       Querystring: { size?: string; format?: string };
-    }>('/media/:projectSlug/:file', { config: rl(MEDIA_ASSET_RL_MAX) }, async (req, reply) => {
-      const { projectSlug, file } = req.params;
+    }>('/media/:projectSlug/:file', { config: rl(MEDIA_ASSET_RL_MAX) }, async (req, reply) => serveFlatMedia(req, reply, req.params.projectSlug, req.params.file));
+
+    // A SOCIAL FEED's downloads: the same guarded fetch and the same per-type storage as an import by URL, held to an
+    // image's or a video's own type (anything else is refused: a feed stores no HTML, no SVG, no download-only files).
+    // A video passes the large-import gate and memory admission like any large import.
+    feedMediaOps = {
+      importMedia: async (ctx, url, opts) => {
+        if (!/^https:\/\//i.test(url) || targetsPrivateHost(url)) return null;
+        const project = await projects.get(ctx.projectId);
+        const fetchAndStore = async (allowedBytes: number) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), opts.kind === 'video' ? LARGE_IMPORT_DEADLINE_MS : IMPORT_TIMEOUT_MS * 3);
+          let fetched: PinnedResult;
+          try {
+            fetched = await importUrlFetch(url, { timeoutMs: IMPORT_TIMEOUT_MS, maxBytes: allowedBytes, maxRedirects: MAX_IMPORT_REDIRECTS, signal: controller.signal });
+          } catch {
+            return null;
+          } finally {
+            clearTimeout(timer);
+          }
+          if (!fetched.ok) return null;
+          const contentType = fetched.contentType;
+          let path: string;
+          try {
+            path = new URL(url).pathname;
+          } catch {
+            return null;
+          }
+          let filename = (path.split('/').pop() || 'post').replace(/[^A-Za-z0-9._-]+/g, '-').slice(-80) || 'post';
+          if (!/\.[A-Za-z0-9]{1,12}$/.test(filename)) filename = `${filename}.${EXT_FOR_CONTENT_TYPE.get(contentType) ?? (opts.kind === 'video' ? 'mp4' : 'jpg')}`;
+          const meta = { filename, mimetype: contentType, folder: opts.folder, alt: opts.alt.slice(0, 500) };
+          // A view of the downloaded bytes, not a copy: a video is up to 100 MB.
+          const buffer = Buffer.from(fetched.bytes.buffer, fetched.bytes.byteOffset, fetched.bytes.byteLength);
+          try {
+            if (opts.kind === 'image') {
+              if (!contentType.startsWith('image/') || contentType.includes('svg') || buffer.length > MAX_IMAGE_UPLOAD_BYTES) return null;
+              const a = await createMediaAsset(ctx, project.slug, buffer, meta);
+              return { id: a.id, url: a.url, width: a.width, height: a.height };
+            }
+            const playable = SINGLE_PLAYABLE_TYPE.test(contentType) && contentType.startsWith('video/');
+            if (!playable && !(contentType === 'application/octet-stream' && isVideoExt(filename))) return null;
+            const v = await createVideoAsset(ctx, project.slug, buffer, { ...meta, mimetype: playable ? contentType : 'video/mp4' });
+            return { id: v.id, url: v.url, width: v.width ?? null, height: v.height ?? null };
+          } catch (err) {
+            app.log.warn({ err }, 'a social feed media file could not be stored');
+            return null;
+          }
+        };
+        if (opts.kind === 'image') return fetchAndStore(MAX_IMAGE_UPLOAD_BYTES);
+        try {
+          return await largeImportGate.run(project.id, async () => {
+            let allowedBytes = SOCIAL_VIDEO_MAX_BYTES;
+            if (memoryBudgetReady) {
+              const snap = await memoryBudget.snapshot();
+              allowedBytes = Math.min(SOCIAL_VIDEO_MAX_BYTES, Math.max(MIN_LARGE_IMPORT_BYTES, Math.floor(snap.availableBytes * LARGE_IMPORT_HEADROOM)));
+            }
+            const held = await admitMemory(allowedBytes, 'social feed video');
+            try {
+              return await fetchAndStore(allowedBytes);
+            } finally {
+              held.release();
+            }
+          });
+        } catch {
+          return null;
+        }
+      },
+      // For good, not to the Recycle Bin: the feed can fetch them again. An asset something else on the site now uses
+      // (an author placed a post's photo on a page) stays, and is the site's from then on.
+      deleteMedia: async (ctx, ids) => {
+        const project = await projects.get(ctx.projectId);
+        const free = new Set((await findUnusedMedia(db, ctx.projectId)).unused.map((u) => u.id));
+        for (const id of ids) {
+          if (!free.has(id)) continue;
+          try {
+            await contentRepo.softDeleteMedia(ctx, id);
+            await contentRepo.purgeMedia(ctx, id);
+            await storage.remove(project.slug, id).catch(() => undefined);
+          } catch (err) {
+            if (!(err instanceof NotFoundError)) app.log.warn({ err }, 'a social feed media file could not be deleted');
+          }
+        }
+        mediaRecordCache.clear();
+      },
+    };
+
+    // A social feed's own images and videos, for the pages that refresh their posts from the feed's public JSON:
+    // the same serving, for exactly the assets one of the feed's posts holds (and only images and videos).
+    serveFeedMedia = async (req, reply, projectId, file) => {
+      const dash = file.indexOf('-');
+      const assetId = dash > 0 ? file.slice(0, dash) : '';
+      if (!isShortAssetId(assetId)) return reply.code(404).send({ error: 'not found' });
+      const project = await projects.get(projectId).catch(() => null);
+      if (!project || project.deletedAt) return reply.code(404).send({ error: 'not found' });
+      const asset = await resolvePublicMediaAsset(project.slug, assetId);
+      if (!asset || (asset.kind !== 'image' && asset.kind !== 'video')) return reply.code(404).send({ error: 'not found' });
+      // Read by pages on other origins (a site's own domain): every answer is cross-origin readable, the thumbnail's too.
+      reply.header('access-control-allow-origin', '*').header('cross-origin-resource-policy', 'cross-origin');
+      return serveFlatMedia(req, reply, project.slug, file);
+    };
+
+    async function serveFlatMedia(
+      req: FastifyRequest<{ Querystring: { size?: string; format?: string } }>,
+      reply: FastifyReply,
+      projectSlug: string,
+      file: string,
+    ): Promise<FastifyReply> {
       // `<id>-<name>`: the id is a fixed short base62 token (no hyphen), so the FIRST hyphen splits it.
       const dash = file.indexOf('-');
       if (dash <= 0) return reply.code(404).send({ error: 'not found' });
@@ -9527,7 +9689,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         );
       }
       return reply.code(404).send({ error: 'not found' });
-    });
+    }
   }
 
   /**
@@ -9634,8 +9796,11 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // `unqueued`: skip the site-build queue. ONLY the audit: it already runs one at a time
     // (lighthouseGate) and holds a render slot and a memory reservation, which must not sit in a queue.
     // `demo`: a demo copy for a remote target, with no endpoint or receiver in it (see BuildSiteOptions.demo).
-    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; unqueued?: boolean; demo?: boolean } = {},
+    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; unqueued?: boolean; demo?: boolean; liveFeeds?: boolean; refreshFeeds?: boolean } = {},
   ): Promise<ReleaseManifest> {
+    // FETCH ON DEPLOY: the feeds that ask for it are fetched first, BEFORE the build queue (a provider takes a minute
+    // or two, and must not hold a build slot meanwhile), so the build has their newest posts.
+    if (buildOpts.refreshFeeds) await socialService.refreshForDeploy(project.id);
     if (buildOpts.unqueued) return buildToDirNow(ctx, project, outDir, buildOpts);
     return siteBuildGate.run('publish', project.id, () => withSiteBuildMemory(() => buildToDirNow(ctx, project, outDir, buildOpts)));
   }
@@ -9644,7 +9809,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     ctx: ProjectContext,
     project: Awaited<ReturnType<ProjectRepository['get']>>,
     outDir: string,
-    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; demo?: boolean },
+    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; demo?: boolean; liveFeeds?: boolean },
   ): Promise<ReleaseManifest> {
     const { bundle, media, captcha, snippets, globalTemplates } = await assembleBuildInputs(ctx, project);
     // The switched-on search engines' tags: on every build, since a search engine that finds its tag gone (the next
@@ -9653,8 +9818,14 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // Publish-time JSON snapshot: fetch + parse `website.jsonDataUrl` in THIS (networked) process —
     // SSRF-guarded — then pass the parsed value into the build. A bad URL throws JsonDataError (→ 409).
     let jsonData: unknown;
-    const jsonDataUrl = bundle.project.website?.jsonDataUrl;
-    if (jsonDataUrl) jsonData = await fetchJsonData(jsonDataUrl);
+    const jsonFeed = await jsonFeedData(project.id);
+    if (jsonFeed) jsonData = jsonFeed.data; // a JSON feed: its stored document (fetched before this build when it asks)
+    else {
+      const jsonDataUrl = bundle.project.website?.jsonDataUrl;
+      if (jsonDataUrl) jsonData = await fetchJsonData(jsonDataUrl);
+    }
+    // The social feeds' ids, for {{#sw-feed}}. A demo copy refreshes from nowhere: it carries no platform address.
+    const socialFeeds = await socialBuildFeeds(project.id, buildOpts.liveFeeds ?? !buildOpts.demo);
     const manifest = await buildRunner.run({
       outDir,
       bundle,
@@ -9662,6 +9833,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       media,
       ...(opts.publicUrl ? { publicBaseUrl: opts.publicUrl } : {}),
       ...(captcha ? { captcha } : {}),
+      ...(socialFeeds.length > 0 ? { socialFeeds } : {}),
       ...(jsonData !== undefined ? { jsonData } : {}),
       ...(Object.keys(snippets).length ? { snippets } : {}),
       globalTemplates,
@@ -9766,7 +9938,11 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       // with no reason given. The Statistics tab says why instead (`notice: 'no-public-url'`).
       const release = await buildToDir(ctx, project, dir, {
         minify: !!deployOpts.minify,
+        refreshFeeds: !deployOpts.demo,
         stats: Boolean(opts.publicUrl) && !deployOpts.demo,
+        // A social feed refreshes from the platform's public address; without one, the owner's host shows the posts
+        // as of this build (a root-relative `/feeds/…` would ask the owner's own server).
+        liveFeeds: (Boolean(opts.publicUrl) || deployOpts.protocol === 'local') && !deployOpts.demo,
         ...(deployOpts.demo ? { demo: true } : {}),
       });
       // ★ A DEMO COPY carries no endpoint and no receiver, so neither check below applies: its forms post to
@@ -9821,6 +9997,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           // there enforces it) — so building without one just produces a downloadable/servable-later build.
           const hosting = await hostingState(ctx, project);
           const release = await buildToDir(ctx, project, store.dirFor(project.slug), {
+            refreshFeeds: true,
             minify: !!hosting.local?.minifyHtml,
           });
           // The DURABLE record of this publish. Kept in the database rather than read back out of the
@@ -10311,7 +10488,9 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       // the shared cache rather than fetching here — ANY content change rebuilds this whole site, so a
       // fetch per rebuild meant hammering a tenant's JSON host at the author's typing speed. `resolve`
       // awaits a cold read (this build already blocks) and coalesces with a concurrent settings save.
-      const jsonData = (await jsonDataCache.resolve(project.id, inputs.bundle.project.website?.jsonDataUrl))?.data;
+      const jsonFeed = await jsonFeedData(project.id);
+      const jsonData = jsonFeed ? jsonFeed.data : (await jsonDataCache.resolve(project.id, inputs.bundle.project.website?.jsonDataUrl))?.data;
+      const previewSocialFeeds = await socialBuildFeeds(project.id, true);
       const manifest = await buildRunner.run({
         outDir: preview.dirFor(project.slug),
         bundle: inputs.bundle,
@@ -10328,6 +10507,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         onProgress: (p) => void previewProgress.set(project.id, p),
         ...(opts.publicUrl ? { publicBaseUrl: opts.publicUrl } : {}),
         ...(inputs.captcha ? { captcha: inputs.captcha } : {}),
+        ...(previewSocialFeeds.length > 0 ? { socialFeeds: previewSocialFeeds } : {}),
         ...(jsonData !== undefined ? { jsonData } : {}),
         ...(Object.keys(inputs.snippets).length ? { snippets: inputs.snippets } : {}),
         globalTemplates: inputs.globalTemplates,
@@ -11925,6 +12105,120 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     rl,
   });
 
+  // ---- API providers (System Settings → Integrations; see providers/routes.ts) ----
+  // Each paid data service once, with the purposes an admin allows it: keyword tracking and/or social feeds.
+  const apiProviderStore = new ApiProviderStore(db, opts.encryptionKey);
+  const socialIo = {
+    fetch: opts.socialFetch ?? makeProviderFetch({ maxBytes: 4 * 1024 * 1024, timeoutMs: 60_000 }),
+    largeFetch: opts.socialFetch ?? makeProviderFetch({ maxBytes: 32 * 1024 * 1024, timeoutMs: 60_000 }),
+    timeoutMs: 45_000,
+  };
+  registerApiProviderRoutes(app, {
+    store: apiProviderStore,
+    catalog: apiProviderCatalog(RANK_PROVIDERS, SOCIAL_PROVIDERS),
+    rankRepo,
+    socialFeedsUsing: (provider) => socialRepo.countUsing(provider),
+    rankIo,
+    socialIo,
+    requireInstanceAdmin,
+    rl,
+  });
+
+  // ---- Social feeds (website settings; see social/routes.ts) ----
+  const socialContent: SocialContentOps = {
+    async ensureDataset(ctx, channel) {
+      const slug = SOCIAL_CHANNEL_DATASETS[channel];
+      const fields = SocialDatasetSchema.shape.fields.parse(SOCIAL_DATASET_FIELDS);
+      const exists = await contentRepo.get(ctx, 'dataset', slug).then(
+        () => true,
+        (err: unknown) => {
+          if (err instanceof NotFoundError) return false;
+          throw err;
+        },
+      );
+      const want = { id: slug, name: `${SOCIAL_CHANNEL_LABELS[channel]} posts`, slug, fields };
+      if (!exists) {
+        await contentRepo.put(ctx, 'dataset', slug, want, { system: true });
+        return;
+      }
+      // The feed's dataset is the feed's to shape: bring an older one to today's fields, in today's order (the first
+      // text field is what the editor lists a post by). Entries keep every value; a field it no longer has is unused.
+      const stored = (await contentRepo.get(ctx, 'dataset', slug)) as { fields?: unknown };
+      if (JSON.stringify(stored.fields) !== JSON.stringify(fields)) await contentRepo.put(ctx, 'dataset', slug, { ...(stored as object), fields }, { system: true });
+    },
+    async hasEntry(ctx, dataset, entryId) {
+      return contentRepo.get(ctx, 'entry', entryId, dataset).then(
+        () => true,
+        (err: unknown) => {
+          if (err instanceof NotFoundError) return false;
+          throw err;
+        },
+      );
+    },
+    async createEntry(ctx, dataset, entryId, values, order) {
+      await contentRepo.put(ctx, 'entry', entryId, { id: entryId, dataset, status: 'published', order, values });
+    },
+    async removeEntry(ctx, dataset, entryId) {
+      await contentRepo.remove(ctx, 'entry', entryId, dataset);
+    },
+    async removeDataset(ctx, dataset) {
+      await contentRepo.remove(ctx, 'dataset', dataset, '', { system: true });
+    },
+    async listEntries(ctx, dataset) {
+      const rows = (await contentRepo.list(ctx, 'entry', { scope: dataset })) as Entry[];
+      return rows.filter((e) => e.status === 'published').map((e) => e.values);
+    },
+  };
+  const socialService = new SocialFeedService({
+    repo: socialRepo,
+    providerStore: apiProviderStore,
+    providers: SOCIAL_PROVIDERS,
+    io: socialIo,
+    rssFetch: opts.socialRssFetch ?? pinnedFetchDetailed,
+    content: socialContent,
+    media: feedMediaOps,
+    ctxFor: async (projectId) => {
+      const project = await projects.get(projectId).catch(() => null);
+      return project && !project.deletedAt ? { userId: 'system', projectId, role: 'owner' } : null;
+    },
+    log: { info: (o, m) => app.log.info(o, m), warn: (o, m) => app.log.warn(o, m) },
+  });
+  opts.onSocialService?.(socialService);
+  registerSocialRoutes(app, {
+    repo: socialRepo,
+    service: socialService,
+    providers: SOCIAL_PROVIDERS,
+    providerStore: apiProviderStore,
+    content: socialContent,
+    resolveProject: (req, access) => resolveProject(req as FastifyRequest<{ Params: { projectId: string } }>, access),
+    platformRoleOf: async (userId) => {
+      const role = await getPlatformRole(db, userId);
+      return role === 'admin' || role === 'developer' ? role : null;
+    },
+    legacyJsonDataUrl: async (ctx) => ((await contentRepo.get(ctx, 'settings', SETTINGS_ENTITY_ID).catch(() => null)) as Settings | null)?.website?.jsonDataUrl,
+    // Read → patch → write, guarded by the version read (as the critical-CSS route): a settings save landing in between
+    // makes this re-apply, never revert it. The editor's settings form sees the change as an outside edit and reloads.
+    clearLegacyJsonDataUrl: async (ctx) => {
+      const cleared = await retryOnVersionConflict(async () => {
+        const { item, version } = await contentRepo.getWithVersion(ctx, 'settings', SETTINGS_ENTITY_ID).catch((err: unknown) => {
+          if (err instanceof NotFoundError) return { item: null, version: '' };
+          throw err;
+        });
+        const settings = item as Settings | null;
+        if (!settings?.website?.jsonDataUrl) return false;
+        const website = { ...settings.website };
+        delete website.jsonDataUrl;
+        await contentRepo.put(ctx, 'settings', SETTINGS_ENTITY_ID, { ...settings, website }, { expectedVersion: version });
+        return true;
+      });
+      if (cleared) jsonDataCache.delete(ctx.projectId);
+    },
+    requireInstanceAdmin,
+    publicBase: () => (opts.publicUrl ?? '').replace(/\/+$/, ''),
+    serveFeedMedia: () => serveFeedMedia,
+    rl,
+  });
+
   // The platform's ONE Google service account and ONE Bing Webmaster account (instance admins), and each
   // project's registration with them (agency staff).
   registerWebmasterRoutes(app, {
@@ -13330,6 +13624,22 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         app.log.warn({ txnId: txn.id, errMsg: err instanceof Error ? err.message : String(err) }, 'could not reconcile a payment');
       }
     }
+  }
+
+  // Social feeds: collect finished reads, start due ones. Same wiring as the rank tracker's timer.
+  const socialTickMs = opts.socialTickMs ?? 60 * 1000;
+  if (socialTickMs > 0) {
+    const tick = (): void => {
+      void socialService.tick().catch((err) => app.log.warn(err, 'social feeds pass failed'));
+    };
+    const firstSocialRun = setTimeout(tick, Math.min(30_000, Math.floor(socialTickMs / 2)));
+    const socialTimer = setInterval(tick, socialTickMs);
+    firstSocialRun.unref();
+    socialTimer.unref();
+    app.addHook('onClose', async () => {
+      clearTimeout(firstSocialRun);
+      clearInterval(socialTimer);
+    });
   }
 
   const rankTickMs = opts.rankTickMs ?? 10 * 60 * 1000;

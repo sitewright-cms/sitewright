@@ -616,6 +616,72 @@ export const GLOBAL_SNIPPETS: readonly GlobalSnippet[] = [
 </section>`,
   },
   {
+    name: 'social-feed',
+    label: 'Data — social feed (mixed posts, loading + entrance animations)',
+    category: 'data',
+    description:
+      "A social feed's latest posts as cards — photos and videos, link previews, shared posts and plain text — with a skeleton while newer posts load and a staggered entrance for each new one. Change the channel to instagram, linkedin or rss.",
+    demonstrates: ['sw-feed', 'data-sw-field', 'data-sw-if', 'data-sw-if-type', 'data-sw-feed-state', 'data-sw-feed-new'],
+    source: `{{!-- SOCIAL FEED. Agency staff set the feed up under Website settings → Social feeds; this renders it.
+  The channel is "facebook", "instagram", "linkedin" or "rss". types= keeps only some kinds of post
+  (text, image, video, link, share); limit= caps how many show.
+
+  The BLOCK BODY is one post. It is filled twice: at publish (the posts are in the page, indexed, readable
+  without JavaScript) and in the browser, when the runtime adds newer posts from the platform without a
+  publish — so it may use only the data-sw-field / data-sw-if bindings, no {{…}} inside.
+
+  LOADING: the {{else}} block shows while the runtime asks (the wrapper then carries
+  data-sw-feed-state="loading"). With posts already on the page the platform shrinks it to a slim bar;
+  style [data-sw-feed-state="loading"] > [data-sw-part="loading"] to show it in full instead.
+
+  ENTRANCE: every post the runtime adds carries data-sw-feed-new and its place in --sw-i, so they come in
+  one after another. animation= picks rise (default), fade, zoom or none; for your own, target
+  [data-sw-feed-new] in the site stylesheet, e.g. animation-delay: calc(var(--sw-i) * 120ms). --}}
+<section class="mx-auto max-w-6xl px-6 py-16">
+  <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <h2 class="text-3xl font-bold">Latest from Facebook</h2>
+  </div>
+  {{#sw-feed "facebook" limit=6 animation="rise" list-class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3"}}
+    <article class="card overflow-hidden border border-base-200 bg-base-100 shadow-sm transition hover:shadow-lg">
+      {{!-- Photos and videos: <img> and <video controls> elements are generated into this element. --}}
+      <figure class="grid gap-1 [&>img]:aspect-video [&>img]:w-full [&>img]:object-cover [&>video]:w-full" data-sw-field="media"></figure>
+      <div class="card-body gap-3">
+        <div class="flex items-center gap-2 text-xs">
+          <span class="badge badge-primary badge-sm" data-sw-if-type="video">Video</span>
+          <span class="badge badge-secondary badge-sm" data-sw-if-type="link">Link</span>
+          <span class="badge badge-accent badge-sm" data-sw-if-type="share">Shared</span>
+          <time class="opacity-70" data-sw-field="date"></time>
+        </div>
+        <p class="line-clamp-6 whitespace-pre-line" data-sw-field="text"></p>
+        {{!-- A shared post: who wrote it and what they said. --}}
+        <blockquote class="border-l-4 border-base-300 pl-4 text-sm" data-sw-if="shared">
+          <p class="line-clamp-4 whitespace-pre-line" data-sw-field="shared-text"></p>
+          <cite class="mt-1 block font-semibold not-italic" data-sw-field="shared-author"></cite>
+        </blockquote>
+        {{!-- A link with the preview the network showed for it. --}}
+        <a class="flex gap-3 rounded-box border border-base-200 p-2 hover:bg-base-200" data-sw-if="link" data-sw-field="link-url" target="_blank" rel="noopener">
+          <img class="h-16 w-16 flex-none rounded object-cover" data-sw-field="link-image" alt="">
+          <span class="min-w-0">
+            <strong class="block truncate" data-sw-field="link-title"></strong>
+            <small class="line-clamp-2 opacity-70" data-sw-field="link-description"></small>
+          </span>
+        </a>
+        <div class="card-actions justify-end">
+          <a class="link link-primary text-sm" data-sw-field="url" target="_blank" rel="noopener">View on Facebook</a>
+        </div>
+      </div>
+    </article>
+  {{else}}
+    <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+      <div class="flex flex-col gap-3"><div class="skeleton aspect-video w-full"></div><div class="skeleton h-4 w-3/4"></div><div class="skeleton h-4 w-1/2"></div></div>
+      <div class="flex flex-col gap-3"><div class="skeleton aspect-video w-full"></div><div class="skeleton h-4 w-2/3"></div><div class="skeleton h-4 w-1/3"></div></div>
+      <div class="flex flex-col gap-3"><div class="skeleton aspect-video w-full"></div><div class="skeleton h-4 w-3/4"></div><div class="skeleton h-4 w-1/2"></div></div>
+    </div>
+    <p class="mt-4 flex items-center gap-2 text-sm opacity-70"><span class="loading loading-dots loading-sm"></span> Loading the latest posts…</p>
+  {{/sw-feed}}
+</section>`,
+  },
+  {
     name: 'i18n',
     label: 'Data — translated section',
     category: 'data',

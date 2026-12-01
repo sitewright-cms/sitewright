@@ -5,6 +5,7 @@ import {
   RankKeywordsInputSchema,
   RankProjectSettingsInputSchema,
   RankTrackingAdminInputSchema,
+  ApiProviderInputSchema,
   RANK_DEPTHS,
   rankNextStage,
   rankPagesFor,
@@ -68,13 +69,19 @@ describe('settings', () => {
     expect(RANK_DEPTHS).toEqual([10, 20, 50, 100]);
   });
 
-  it('admin input: field names are plain identifiers, budgets have a ceiling', () => {
-    expect(RankTrackingAdminInputSchema.safeParse({ credentials: { dataforseo: { login: 'a' } } }).success).toBe(true);
-    expect(RankTrackingAdminInputSchema.safeParse({ credentials: { dataforseo: { __proto__x: 'a' } } }).success).toBe(false);
-    expect(RankTrackingAdminInputSchema.safeParse({ credentials: { other: { login: 'a' } } }).success).toBe(false);
+  it('admin input: a known provider or none, budgets have a ceiling', () => {
+    expect(RankTrackingAdminInputSchema.safeParse({ activeProvider: 'brightdata' }).success).toBe(true);
+    expect(RankTrackingAdminInputSchema.safeParse({ activeProvider: null }).success).toBe(true);
+    expect(RankTrackingAdminInputSchema.safeParse({ activeProvider: 'other' }).success).toBe(false);
     expect(RankTrackingAdminInputSchema.safeParse({ monthlyBudgetUsd: -1 }).success).toBe(false);
-    // Credentials for some providers, not every one.
-    expect(RankTrackingAdminInputSchema.safeParse({ credentials: {} }).success).toBe(true);
+  });
+
+  it('API provider input: field names are plain identifiers, purposes are known ones', () => {
+    expect(ApiProviderInputSchema.safeParse({ credentials: { login: 'a' } }).success).toBe(true);
+    expect(ApiProviderInputSchema.safeParse({ credentials: { __proto__x: 'a' } }).success).toBe(false);
+    expect(ApiProviderInputSchema.safeParse({ purposes: ['rank', 'social'] }).success).toBe(true);
+    expect(ApiProviderInputSchema.safeParse({ purposes: ['billing'] }).success).toBe(false);
+    expect(ApiProviderInputSchema.safeParse({ credentials: { apiKey: 'x'.repeat(501) } }).success).toBe(false);
   });
 });
 

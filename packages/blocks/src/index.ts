@@ -28,6 +28,7 @@ export * from './scrollspy.js';
 export * from './theme-mode.js';
 export * from './escape.js';
 export * from './url.js';
+export * from './social-feed.js';
 export * from './sanitize-rich.js';
 export * from './rich-toolbar.js';
 export * from './rich-table.js';

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Tooltip } from '../ui/Tooltip';
 import { motion } from 'motion/react';
 import { siteUrlIssue, type BookingConfig, type JsonValue, type PaymentBindingPublic } from '@sitewright/schema';
 import {
@@ -27,7 +28,6 @@ import { notifyPaymentsChanged } from '../../lib/payments-active';
 import { Band, BudgetRows, EmptyRows, PartRow, Row, RowBlock, SwitchRow, Tile } from './board/Tile';
 import { SettingsSheet, type SheetSave } from './board/Sheet';
 import { useSheet } from './board/use-sheet';
-import { JsonDataStatus } from './website/JsonDataStatus';
 import { BookingSetupModal } from './booking/BookingSetupModal';
 import { bookingStatus, protectionLabel } from './booking/model';
 import { EffectsControls, EFFECTS_HELP } from './website/EffectsControls';
@@ -35,6 +35,7 @@ import { SecuritySheet } from './website/SecuritySheet';
 import { SkeletonMap } from './website/SkeletonMap';
 import { AiAgentTile } from './AiAgentTile';
 import { SearchEnginesTile } from './SearchEnginesTile';
+import { SocialFeedsTile } from './SocialFeedsTile';
 import {
   consentStatus,
   analyticsStatus,
@@ -266,17 +267,6 @@ export function WebsiteSection({
             error={siteUrlError}
             tip="An absolute URL, e.g. https://acme.com — a trailing slash is optional; no path, query or #fragment. Without it, publish skips sitemap.xml and robots.txt gets no Sitemap line."
           />
-          <span className="flex flex-col">
-            <Field
-              label="JSON data URL → {{ website.json_data }}"
-              value={form.jsonDataUrl}
-              onChange={(v) => patch({ jsonDataUrl: v })}
-              type="url"
-              placeholder="https://api.example.com/data.json"
-              tip="Public https only. Read on save and kept for the preview; publish re-reads it fresh."
-            />
-            <JsonDataStatus projectId={projectId} url={form.jsonDataUrl} />
-          </span>
           <Labelled label={<>Site data → {'{{ website.data }}'}</>} tip="Your own JSON, edited here and read in any template as {{ website.data.* }}.">
             <span className="flex items-center gap-3">
               <button type="button" onClick={() => setDataOpen(true)} className={ghostButton}>
@@ -301,46 +291,46 @@ export function WebsiteSection({
             </select>
           </Labelled>
           <Labelled label="Upload size cap (px width)" tip="Originals wider than this are scaled down on upload. Blank keeps full resolution; delivery tops out at 2400px either way.">
-            <input
-              type="number"
-              min={200}
-              max={10000}
-              aria-label="Upload size cap in pixels"
-              className={glassInput}
-              placeholder="Uncapped"
-              value={form.imageUploadCap}
-              onChange={(e) => patch({ imageUploadCap: e.target.value })}
-            />
+            <span className="flex items-center gap-2">
+              <input
+                type="number"
+                min={200}
+                max={10000}
+                aria-label="Upload size cap in pixels"
+                className={glassInput}
+                placeholder="Uncapped"
+                value={form.imageUploadCap}
+                onChange={(e) => patch({ imageUploadCap: e.target.value })}
+              />
+              <Tooltip tip="Clear thumbnail cache" className="shrink-0">
+                <button
+                  type="button"
+                  aria-label="Clear thumbnail cache"
+                  className={`${ghostButton} relative`}
+                  disabled={pruning}
+                  onClick={async () => {
+                    setPruning(true);
+                    setPruneMsg('');
+                    try {
+                      const { removed } = await api.pruneThumbnails(projectId);
+                      setPruneMsg(`Cleared ${removed} cached thumbnail${removed === 1 ? '' : 's'}.`);
+                    } catch {
+                      setPruneMsg('Could not clear the cache.');
+                    } finally {
+                      setPruning(false);
+                    }
+                  }}
+                >
+                  <Trash2 className={`h-4 w-4 ${pruning ? 'animate-pulse' : ''}`} aria-hidden />
+                </button>
+              </Tooltip>
+            </span>
           </Labelled>
-          {/* One line, whatever happens: the label names the action and never changes, and the outcome
-              sits beside it (truncating), so a result can't grow the tile or rename the button. */}
-          <span className="flex min-w-0 items-center gap-2 text-sm">
-            <button
-              type="button"
-              className="inline-flex shrink-0 items-center gap-1.5 font-medium text-indigo-700 transition hover:underline disabled:opacity-60 dark:text-indigo-300"
-              disabled={pruning}
-              onClick={async () => {
-                setPruning(true);
-                setPruneMsg('');
-                try {
-                  const { removed } = await api.pruneThumbnails(projectId);
-                  setPruneMsg(`Cleared ${removed} cached thumbnail${removed === 1 ? '' : 's'}.`);
-                } catch {
-                  setPruneMsg('Could not clear the cache.');
-                } finally {
-                  setPruning(false);
-                }
-              }}
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden />
-              {pruning ? 'Clearing…' : 'Clear thumbnail cache'}
-            </button>
-            {pruneMsg && (
-              <span role="status" className="min-w-0 truncate pr-1 text-slate-500 dark:text-slate-400" title={pruneMsg}>
-                {pruneMsg}
-              </span>
-            )}
-          </span>
+          {pruneMsg && (
+            <span role="status" className="min-w-0 truncate pr-1 text-sm text-slate-500 dark:text-slate-400" title={pruneMsg}>
+              {pruneMsg}
+            </span>
+          )}
         </Tile>
 
         <Tile title="Content width" icon={<MoveHorizontal className="h-4 w-4" />} status={contentWidthStatus(form)} span="c3" md={3} help={HELP.width}>
@@ -660,6 +650,8 @@ export function WebsiteSection({
             />
           )}
         </Tile>
+        {/* Social feeds: staff set them up; a client sees their state (the tile hides when there are none). */}
+        <SocialFeedsTile projectId={projectId} />
       </Band>
 
       {/* ── Drill-ins: each section's existing form, unchanged. ── */}

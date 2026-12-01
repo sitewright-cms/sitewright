@@ -32,6 +32,8 @@ export * from './translation.js';
 export * from './website.js';
 export * from './statistics.js';
 export * from './rank-tracking.js';
+export * from './api-providers.js';
+export * from './social-feeds.js';
 export * from './webmaster.js';
 export * from './search-performance.js';
 export * from './countries.js';

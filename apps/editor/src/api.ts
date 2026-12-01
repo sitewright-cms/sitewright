@@ -9,8 +9,16 @@ import type {
   RankLocationOption,
   RankPassReport,
   RankProjectSettingsInput,
-  RankProviderId,
   RankTrackingAdminInput,
+  ApiProviderId,
+  ApiProviderInput,
+  ApiProviderTestResult,
+  ApiProvidersAdminView,
+  ProjectSocialFeeds,
+  DataFeedChannel,
+  SocialFeedInput,
+  SocialFeedView,
+  SocialFeedsAdminView,
   RankTrackingAdminView,
   WebmasterAccountsInput,
   WebmasterAccountsView,
@@ -2005,19 +2013,6 @@ export const api = {
       'GET',
       `/projects/${projectId}/preview-progress`,
     ),
-  /** Whether `website.jsonDataUrl` actually resolves, from the snapshot the previews render with.
-   *  A failing source and an empty source both render as nothing, so this is the only place the
-   *  difference is visible before a publish 409s. Reads the cache — free to call after a save. */
-  jsonDataStatus: (projectId: string) =>
-    request<{
-      configured: boolean;
-      url?: string;
-      awaiting?: boolean;
-      ok?: boolean;
-      bytes?: number;
-      fetchedAt?: string;
-      error?: string;
-    }>('GET', `/projects/${projectId}/json-data`),
   /** Revocable, stable SHARE links for the draft preview (viewable by UNAUTHENTICATED clients). */
   listPreviewShares: (projectId: string) =>
     request<{ defaultExpiryDays: number; items: Array<{ id: string; label: string; createdAt: number; url: string; expiresAt?: number; expired?: boolean }> }>(
@@ -2415,12 +2410,24 @@ export const api = {
   /** Verify a stock-image provider key with a minimal search. A blank key tests the stored one. */
   testStockKey: (body: { provider: StockKeyedProvider; key?: string }) =>
     request<{ ok: boolean; error?: string }>('POST', '/admin/settings/stock/test', body),
-  /** Keyword rank tracking: the provider, its credentials (secrets reported as set/unset only) and the budget. */
+  /** Keyword rank tracking: which API provider runs it, the budget and what was spent. */
   getRankTracking: () => request<RankTrackingAdminView>('GET', '/admin/rank-tracking'),
   putRankTracking: (body: RankTrackingAdminInput) => request<RankTrackingAdminView>('PUT', '/admin/rank-tracking', body),
-  /** Try a provider's STORED credentials; the balance when the provider reports one. */
-  testRankProvider: (provider: RankProviderId) =>
-    request<{ ok: boolean; balanceUsd?: number | null; error?: string }>('POST', '/admin/rank-tracking/test', { provider }),
+  /** API providers (DataForSEO, Apify, Bright Data): credentials (secrets as set/unset only) and allowed purposes. */
+  getApiProviders: () => request<ApiProvidersAdminView>('GET', '/admin/api-providers'),
+  putApiProvider: (provider: ApiProviderId, body: ApiProviderInput) => request<ApiProvidersAdminView>('PUT', `/admin/api-providers/${provider}`, body),
+  deleteApiProvider: (provider: ApiProviderId) => request<ApiProvidersAdminView>('DELETE', `/admin/api-providers/${provider}`),
+  /** Try a provider's STORED credentials, once per allowed purpose. */
+  testApiProvider: (provider: ApiProviderId) => request<ApiProviderTestResult>('POST', `/admin/api-providers/${provider}/test`, {}),
+  /** Social feeds across the instance: the monthly budget and what was spent. */
+  getSocialFeedsAdmin: () => request<SocialFeedsAdminView>('GET', '/admin/social-feeds'),
+  putSocialFeedsAdmin: (body: { monthlyBudgetUsd: number }) => request<SocialFeedsAdminView>('PUT', '/admin/social-feeds', body),
+  /** A project's social feeds and their state (providers and spending for staff only). */
+  getSocialFeeds: (projectId: string) => request<ProjectSocialFeeds>('GET', `/projects/${projectId}/social-feeds`),
+  putSocialFeed: (projectId: string, channel: DataFeedChannel, body: SocialFeedInput) =>
+    request<{ feed: SocialFeedView }>('PUT', `/projects/${projectId}/social-feeds/${channel}`, body),
+  deleteSocialFeed: (projectId: string, channel: DataFeedChannel) => request<{ ok: true }>('DELETE', `/projects/${projectId}/social-feeds/${channel}`),
+  fetchSocialFeed: (projectId: string, channel: DataFeedChannel) => request<{ feed: SocialFeedView }>('POST', `/projects/${projectId}/social-feeds/${channel}/fetch`, {}),
   /** The platform's Google service account and Bing Webmaster account: who the key belongs to, never a secret. */
   getWebmasterAccounts: () => request<WebmasterAccountsView>('GET', '/admin/webmaster-accounts'),
   /** Store, replace (`{google: {keyFile}}`, `{bing: {apiKey}}`) or remove (null); a service left out is kept. */

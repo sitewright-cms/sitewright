@@ -77,6 +77,7 @@ import {
   bookingRenderContext,
   resolveFormEndpoints,
   type RenderImageMap,
+  type RenderSocialFeed,
   mediaForRender,
   RICH_CONTENT_SAFELIST,
   ciRichClasses,
@@ -395,6 +396,12 @@ export interface BuildSiteOptions {
   /** The PROJECT's captcha provider + site key (public); absent → captcha forms render inert. */
   captcha?: CaptchaRenderConfig;
   /**
+   * The project's SOCIAL FEEDS, one per channel: `{{#sw-feed}}` renders the channel's dataset, and — when `live` —
+   * points the page's runtime at the feed's public JSON beside the form endpoint (absolute with a `publicBaseUrl`,
+   * root-relative otherwise). Not live where the site cannot reach the platform (a remote host, no public address).
+   */
+  socialFeeds?: ReadonlyArray<{ channel: string; id: string; sourceUrl: string; sourceName: string | null; live: boolean }>;
+  /**
    * BUILT-IN STATISTICS: the project's route-signing key (see analytics/token.ts). With it, and with
    * `website.statistics.enabled` on, every page links the tracker and carries its signed route; without it
    * (the draft preview, the page-speed audit's throwaway build) no page does. The collector is
@@ -529,6 +536,9 @@ async function copyMedia(
       const target = resolve(dir, flatMediaName(a, file));
       /* v8 ignore next -- defensive: validated id + file name can't escape */
       if (!target.startsWith(resolve(dir) + sep)) continue;
+      // A social feed's media has its own sub-folder (`_assets/social/<channel>/`).
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- confined to base/_assets just above
+      if (dirname(target) !== resolve(dir)) await mkdir(dirname(target), { recursive: true });
       jobs.push({ id: asset.id, file, target });
     }
   }
@@ -1085,6 +1095,14 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
     const formEndpoint = (formId: string): string =>
       `${formBase}/f/${bundle.project.id}/${formId}${previewMode ? '/preview' : ''}`;
     const resolvedForms = resolveFormEndpoints(forms, formEndpoint);
+    // Each channel's feed for {{#sw-feed}}: its id and the public JSON the page refreshes from (beside the forms).
+    const socialFeeds: Record<string, RenderSocialFeed> = Object.fromEntries(
+      (opts.socialFeeds ?? []).map((f) => [
+        f.channel,
+        // The preview is served by the platform itself: its own origin. A published site: beside the forms.
+        { id: f.id, channel: f.channel, base: f.live ? (previewMode ? '' : formBase) : null, source: { url: f.sourceUrl, name: f.sourceName } },
+      ]),
+    );
     // The booking set-up as the booking helpers see it; the captcha is the project's, as for forms.
     const bookingForRender = bookingRenderContext(bundle.booking, opts.captcha);
     // The statistics collector lives beside the form endpoint, so it widens the page's `connect-src` the same
@@ -1427,6 +1445,7 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
           // contact.php endpoint). Slots render with this same ctx — chrome forms work too.
           forms: resolvedForms,
           imageMaps,
+          socialFeeds,
           captcha: opts.captcha,
           // {{sw-booking}} / {{sw-booking-status}}: the offerings, the spam gates and the status page.
           booking: bookingForRender,
@@ -1554,7 +1573,7 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
           frame: [...authorCspOrigins.frame, ...platformCspOrigins.frame],
           script: [...authorCspOrigins.script, ...platformCspOrigins.script],
           connect: [...authorCspOrigins.connect, ...platformCspOrigins.connect, ...(statsConnectHost ? [statsConnectHost] : [])],
-          media: authorCspOrigins.media,
+          media: [...authorCspOrigins.media, ...platformCspOrigins.media],
           style: platformCspOrigins.style,
         };
         const html = renderDocument(page, {

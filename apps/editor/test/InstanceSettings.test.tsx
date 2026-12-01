@@ -40,6 +40,17 @@ vi.mock('../src/views/settings/RankTrackingSettings', async () => {
     }),
   };
 });
+// The API providers and the social feeds budget have their own tests (Rankings.test.tsx, SocialFeeds.test.tsx).
+vi.mock('../src/views/settings/ApiProvidersSettings', () => ({ ApiProvidersSettings: () => <fieldset aria-label="API providers" /> }));
+vi.mock('../src/views/settings/SocialFeedsAdminSettings', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
+  return {
+    SocialFeedsAdminSettings: forwardRef(function SocialStub(_props, ref) {
+      useImperativeHandle(ref, () => ({ save: async () => undefined, validate: () => null }));
+      return <fieldset aria-label="Social feeds" />;
+    }),
+  };
+});
 // The instance-wide token list has its own tests; here it only has to open and close.
 vi.mock('../src/views/settings/MemberTokensAdminModal', () => ({
   MemberTokensAdminModal: ({ onClose }: { onClose: () => void }) => (

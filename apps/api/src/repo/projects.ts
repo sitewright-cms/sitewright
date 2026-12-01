@@ -30,6 +30,9 @@ import {
   rankChecks,
   rankKeywords,
   rankProjects,
+  socialFeedPosts,
+  socialFeeds,
+  dataFeedSnapshots,
   webmasterSites,
 } from '../db/schema.js';
 import { ConflictError, NotFoundError } from './context.js';
@@ -218,6 +221,11 @@ export class ProjectRepository {
       await tx.delete(rankChecks).where(eq(rankChecks.projectId, id));
       await tx.delete(rankKeywords).where(eq(rankKeywords.projectId, id));
       await tx.delete(rankProjects).where(eq(rankProjects.projectId, id));
+      // Social feeds: the posts' index rows, then the feeds. Their media and dataset are project content, gone with it;
+      // `social_charges` stays for the same reason `rank_charges` does.
+      await tx.delete(socialFeedPosts).where(inArray(socialFeedPosts.feedId, tx.select({ id: socialFeeds.id }).from(socialFeeds).where(eq(socialFeeds.projectId, id))));
+      await tx.delete(dataFeedSnapshots).where(inArray(dataFeedSnapshots.feedId, tx.select({ id: socialFeeds.id }).from(socialFeeds).where(eq(socialFeeds.projectId, id))));
+      await tx.delete(socialFeeds).where(eq(socialFeeds.projectId, id));
       // Search engine registration. The caller removed the site at Google/Bing first (`SiteRegistrar.removeOnPurge`);
       // what did not get through is queued in `webmaster_removals`, which has no FK and is NOT cleared here: it is the
       // only record of a site still registered once this row is gone.

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { ProjectRankings, RankTrackingAdminView } from '@sitewright/schema';
+import type { ApiProvidersAdminView, ProjectRankings, RankTrackingAdminView } from '@sitewright/schema';
 import { makeTestDb } from './helpers.js';
 import { createApp } from '../src/http/app.js';
 import { addProjectMember, registerAccount } from '../src/repo/accounts.js';
@@ -106,42 +106,65 @@ async function cast() {
 const as = (t: string) => ({ cookies: { sw_session: t } });
 
 async function configure(adminT: string): Promise<void> {
-  const r = await app.inject({
+  // The credentials go to API providers; keyword tracking then chooses the provider.
+  const creds = await app.inject({
     method: 'PUT',
-    url: '/admin/rank-tracking',
+    url: '/admin/api-providers/dataforseo',
     ...as(adminT),
-    payload: { credentials: { dataforseo: { login: 'api@agency.test', password: 'p4ss-word' } }, activeProvider: 'dataforseo', monthlyBudgetUsd: 5 },
+    payload: { credentials: { login: 'api@agency.test', password: 'p4ss-word' }, purposes: ['rank'] },
   });
+  expect(creds.statusCode).toBe(200);
+  const r = await app.inject({ method: 'PUT', url: '/admin/rank-tracking', ...as(adminT), payload: { activeProvider: 'dataforseo', monthlyBudgetUsd: 5 } });
   expect(r.statusCode).toBe(200);
 }
 
 describe('instance admin: provider, credentials, budget', () => {
-  it('stores credentials without ever returning the secret, keeps it on a later save, and tests them', async () => {
+  it('stores credentials under API providers without ever returning the secret, keeps it on a later save, and tests them', async () => {
     const { admin } = await cast();
     await configure(admin.t);
     const view = (await app.inject({ method: 'GET', url: '/admin/rank-tracking', ...as(admin.t) })).json() as RankTrackingAdminView;
     expect(view).toMatchObject({ activeProvider: 'dataforseo', monthlyBudgetUsd: 5, spentThisMonthUsd: 0, lastError: null });
     expect(view.recent).toEqual([]); // no checks yet
-    const dfs = view.providers.find((p) => p.id === 'dataforseo')!;
-    expect(dfs).toMatchObject({ configured: true, values: { login: 'api@agency.test', environment: 'production' }, secretsSet: { password: true } });
-    expect(JSON.stringify(view)).not.toContain('p4ss-word');
+    expect(view.providers.find((p) => p.id === 'dataforseo')).toEqual({ id: 'dataforseo', label: 'DataForSEO', usable: true });
+    const providers = (await app.inject({ method: 'GET', url: '/admin/api-providers', ...as(admin.t) })).json() as ApiProvidersAdminView;
+    const dfs = providers.providers.find((p) => p.id === 'dataforseo')!;
+    expect(dfs).toMatchObject({ configured: true, purposes: ['rank'], values: { login: 'api@agency.test', environment: 'production' }, secretsSet: { password: true }, usedBy: { rank: true, socialFeeds: 0 } });
+    expect(JSON.stringify(providers)).not.toContain('p4ss-word');
 
     // Switching to the sandbox without retyping the password keeps it.
-    const r = await app.inject({ method: 'PUT', url: '/admin/rank-tracking', ...as(admin.t), payload: { credentials: { dataforseo: { environment: 'sandbox' } } } });
+    const r = await app.inject({ method: 'PUT', url: '/admin/api-providers/dataforseo', ...as(admin.t), payload: { credentials: { environment: 'sandbox' } } });
     expect(r.statusCode).toBe(200);
-    const test = await app.inject({ method: 'POST', url: '/admin/rank-tracking/test', ...as(admin.t), payload: { provider: 'dataforseo' } });
-    expect(test.json()).toEqual({ ok: true, balanceUsd: 49.5 });
+    const test = await app.inject({ method: 'POST', url: '/admin/api-providers/dataforseo/test', ...as(admin.t), payload: {} });
+    expect(test.json()).toEqual({ ok: true, balanceUsd: 49.5, checks: [{ purpose: 'rank', ok: true }] });
     expect(calls.at(-1)!.url).toBe('https://sandbox.dataforseo.com/v3/appendix/user_data');
     expect(calls.at(-1)!.auth).toBe(`Basic ${Buffer.from('api@agency.test:p4ss-word').toString('base64')}`);
   });
 
-  it('refuses an unknown field, a provider without credentials, and a budget past the ceiling', async () => {
+  it('refuses an unknown field, a provider not set up or not allowed, and a budget past the ceiling', async () => {
     const { admin } = await cast();
     const put = (payload: unknown) => app.inject({ method: 'PUT', url: '/admin/rank-tracking', ...as(admin.t), payload: payload as object });
-    expect((await put({ credentials: { dataforseo: { login: 'a', password: 'b', apiKey: 'x' } } })).json()).toEqual({ error: 'DataForSEO has no field "apiKey"' });
-    expect((await put({ activeProvider: 'dataforseo' })).json()).toEqual({ error: 'add the DataForSEO credentials first' });
+    const putProvider = (id: string, payload: unknown) => app.inject({ method: 'PUT', url: `/admin/api-providers/${id}`, ...as(admin.t), payload: payload as object });
+    expect((await putProvider('dataforseo', { credentials: { login: 'a', password: 'b', apiKey: 'x' } })).json()).toEqual({ error: 'DataForSEO has no field "apiKey"' });
+    expect((await put({ activeProvider: 'dataforseo' })).json()).toEqual({ error: 'DataForSEO cannot track keywords: not set up under API providers' });
     expect((await put({ monthlyBudgetUsd: 1_000_000 })).statusCode).toBe(400);
-    expect((await put({ credentials: { dataforseo: { login: 'a' } } })).json()).toEqual({ error: 'Enter the DataForSEO API password' });
+    expect((await putProvider('dataforseo', { credentials: { login: 'a' } })).json()).toEqual({ error: 'Enter the DataForSEO API password' });
+    // DataForSEO serves keyword tracking only.
+    expect((await putProvider('dataforseo', { credentials: { login: 'a', password: 'b' }, purposes: ['social'] })).json()).toEqual({ error: 'DataForSEO cannot be used for social feeds' });
+    // Bright Data allowed for social feeds only cannot be chosen for keyword tracking, and needs no SERP zone.
+    expect((await putProvider('brightdata', { credentials: { apiKey: 'k' }, purposes: ['social'] })).statusCode).toBe(200);
+    expect((await put({ activeProvider: 'brightdata' })).json()).toEqual({ error: 'Bright Data (SERP API) cannot track keywords: not allowed for keyword tracking under API providers' });
+  });
+
+  it('keeps a purpose while it is in use: keyword tracking first chooses another provider', async () => {
+    const { admin } = await cast();
+    await configure(admin.t);
+    const r = await app.inject({ method: 'PUT', url: '/admin/api-providers/dataforseo', ...as(admin.t), payload: { purposes: [] } });
+    expect(r.statusCode).toBe(400);
+    const del = await app.inject({ method: 'DELETE', url: '/admin/api-providers/dataforseo', ...as(admin.t) });
+    expect(del.statusCode).toBe(409);
+    expect(del.json()).toEqual({ error: 'keyword tracking uses DataForSEO: choose another provider for it (or turn it off) first' });
+    expect((await app.inject({ method: 'PUT', url: '/admin/rank-tracking', ...as(admin.t), payload: { activeProvider: null } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'DELETE', url: '/admin/api-providers/dataforseo', ...as(admin.t) })).statusCode).toBe(200);
   });
 
   it('is for instance admins only: not developers, not clients, never a token', async () => {
@@ -151,6 +174,11 @@ describe('instance admin: provider, credentials, budget', () => {
       expect((await app.inject({ method: 'PUT', url: '/admin/rank-tracking', ...as(t), payload: { monthlyBudgetUsd: 1 } })).statusCode).toBe(403);
     }
     expect((await app.inject({ method: 'GET', url: '/admin/rank-tracking', headers: { authorization: 'Bearer swm_x' } })).statusCode).toBe(403);
+    for (const t of [dev.t, client.t]) {
+      expect((await app.inject({ method: 'GET', url: '/admin/api-providers', ...as(t) })).statusCode).toBe(403);
+      expect((await app.inject({ method: 'PUT', url: '/admin/api-providers/apify', ...as(t), payload: { credentials: { token: 'x' } } })).statusCode).toBe(403);
+    }
+    expect((await app.inject({ method: 'GET', url: '/admin/api-providers', headers: { authorization: 'Bearer swm_x' } })).statusCode).toBe(403);
   });
 });
 

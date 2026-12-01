@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ProjectRankings, RankKeywordView, RankTrackingAdminView } from '@sitewright/schema';
+import type { ApiProvidersAdminView, ProjectRankings, RankKeywordView, RankTrackingAdminView } from '@sitewright/schema';
 
 const api = vi.hoisted(() => ({
   getStats: vi.fn(),
@@ -14,7 +14,10 @@ const api = vi.hoisted(() => ({
   searchRankLocations: vi.fn(),
   getRankTracking: vi.fn(),
   putRankTracking: vi.fn(),
-  testRankProvider: vi.fn(),
+  getApiProviders: vi.fn(),
+  putApiProvider: vi.fn(),
+  deleteApiProvider: vi.fn(),
+  testApiProvider: vi.fn(),
   getSearchPerformanceAvailability: vi.fn(),
   getSearchPerformance: vi.fn(),
   getSiteRegistration: vi.fn(),
@@ -26,6 +29,7 @@ import type { StatisticsAccess } from '../src/lib/statistics-enabled';
 import { RankingsView } from '../src/views/stats/RankingsView';
 import { RankChart, RankSparkline, axisBottom, positionText } from '../src/views/stats/RankChart';
 import { RankTrackingSettings, type RankTrackingSettingsHandle } from '../src/views/settings/RankTrackingSettings';
+import { ApiProvidersSettings } from '../src/views/settings/ApiProvidersSettings';
 
 const project = { id: 'p1', name: 'Plumbers', slug: 'plumbers', role: 'owner' as const, siteUrl: 'https://www.plumbers.na/' };
 
@@ -601,23 +605,13 @@ describe('System Settings: rank tracking', () => {
       { day: '2026-10-19', provider: 'apify', checks: 2, found: 2, notFound: 0, failed: 0, running: 0, retried: 0, confirmed: 0, pages: 2, costUsd: 0.01 },
     ],
     providers: [
-      {
-        id: 'dataforseo',
-        label: 'DataForSEO',
-        signupUrl: 'https://app.dataforseo.com/register',
-        configured: true,
-        values: { login: 'api@agency.test' },
-        secretsSet: { password: true },
-        fields: [
-          { key: 'login', label: 'API login', type: 'text', required: true },
-          { key: 'password', label: 'API password', type: 'secret', required: true },
-          { key: 'environment', label: 'Searches', type: 'select', required: false, options: [{ value: 'production', label: 'Live' }, { value: 'sandbox', label: 'Sandbox' }] },
-        ],
-      },
+      { id: 'dataforseo', label: 'DataForSEO', usable: true },
+      { id: 'apify', label: 'Apify', usable: false, reason: 'not set up under API providers' },
+      { id: 'brightdata', label: 'Bright Data (SERP API)', usable: false, reason: 'not allowed for keyword tracking under API providers' },
     ],
   };
 
-  it('shows the spend and the last refusal, never a secret, and saves only what changed', async () => {
+  it('shows the spend and the last refusal, offers only usable providers, and saves only what changed', async () => {
     api.getRankTracking.mockResolvedValue(view);
     api.putRankTracking.mockResolvedValue({ ...view, activeProvider: 'dataforseo', monthlyBudgetUsd: 25 });
     const ref = createRef<RankTrackingSettingsHandle>();
@@ -633,19 +627,13 @@ describe('System Settings: rank tracking', () => {
     fireEvent.change(screen.getByLabelText('Monthly budget in US dollars'), { target: { value: '' } });
     expect(ref.current!.validate()).toMatch(/budget must be a number/);
 
+    // A provider that is not set up, or not allowed keyword tracking, says why and cannot be chosen.
+    expect(screen.getByRole('option', { name: 'Apify (not set up under API providers)' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Bright Data (SERP API) (not allowed for keyword tracking under API providers)' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Rank tracking provider'), { target: { value: 'dataforseo' } });
-    // The select shows the default the server assumes, and saving it untouched would not send it.
-    expect(screen.getByLabelText('Searches')).toHaveValue('production');
-    expect(screen.getByLabelText('API password')).toHaveValue('');
-    expect(screen.getByLabelText('API password')).toHaveAttribute('placeholder', '•••••• (leave blank to keep)');
     fireEvent.change(screen.getByLabelText('Monthly budget in US dollars'), { target: { value: '25' } });
-    fireEvent.change(screen.getByLabelText('Searches'), { target: { value: 'sandbox' } });
     await act(async () => ref.current!.save());
-    expect(api.putRankTracking).toHaveBeenCalledWith({
-      activeProvider: 'dataforseo',
-      monthlyBudgetUsd: 25,
-      credentials: { dataforseo: { environment: 'sandbox' } },
-    });
+    expect(api.putRankTracking).toHaveBeenCalledWith({ activeProvider: 'dataforseo', monthlyBudgetUsd: 25 });
   });
 
   it('shows each day’s checks per provider: failures in red, nothing as a dash', async () => {
@@ -666,12 +654,46 @@ describe('System Settings: rank tracking', () => {
     expect(await screen.findByText('No checks in the last 7 days.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
   });
+});
 
-  it('tests the saved credentials and shows the balance', async () => {
-    api.getRankTracking.mockResolvedValue({ ...view, activeProvider: 'dataforseo', lastError: null });
-    api.testRankProvider.mockResolvedValue({ ok: true, balanceUsd: 48.25 });
-    render(<RankTrackingSettings />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test saved credentials' }));
-    expect(await screen.findByText('✓ Connected · balance $48.25')).toBeInTheDocument();
+describe('System Settings: API providers', () => {
+  const providers: ApiProvidersAdminView = {
+    providers: [
+      {
+        id: 'brightdata',
+        label: 'Bright Data',
+        signupUrl: 'https://brightdata.com',
+        supportedPurposes: ['rank', 'social'],
+        purposes: ['social'],
+        configured: true,
+        values: {},
+        secretsSet: { apiKey: true },
+        usedBy: { rank: false, socialFeeds: 2 },
+        fields: [
+          { key: 'apiKey', label: 'API key', type: 'secret', required: true },
+          { key: 'zone', label: 'SERP API zone', type: 'text', required: true, purposes: ['rank'] },
+          { key: 'scraperPricePer1000', label: 'Web Scraper price per 1,000 records (USD)', type: 'text', required: false, purposes: ['social'] },
+        ],
+      },
+    ],
+  };
+
+  it('shows only the fields of the ticked uses, never a secret, and tests the saved credentials', async () => {
+    api.getApiProviders.mockResolvedValue(providers);
+    api.putApiProvider.mockResolvedValue(providers);
+    api.testApiProvider.mockResolvedValue({ ok: true, balanceUsd: null, checks: [{ purpose: 'social', ok: true }] });
+    render(<ApiProvidersSettings />);
+    expect(await screen.findByText('Used by 2 social feeds')).toBeInTheDocument();
+    expect(screen.getByLabelText('Bright Data API key')).toHaveValue('');
+    expect(screen.getByLabelText('Bright Data API key')).toHaveAttribute('placeholder', '•••••• (leave blank to keep)');
+    // Keyword tracking is not ticked: its zone is not asked for.
+    expect(screen.queryByLabelText('Bright Data SERP API zone')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Keyword tracking' }));
+    expect(screen.getByLabelText('Bright Data SERP API zone')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Bright Data SERP API zone'), { target: { value: 'serp_api1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.putApiProvider).toHaveBeenCalledWith('brightdata', { credentials: { zone: 'serp_api1' }, purposes: ['social', 'rank'] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test saved credentials' }));
+    expect(await screen.findByText('✓ Connected')).toBeInTheDocument();
   });
 });

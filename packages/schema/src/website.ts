@@ -1434,6 +1434,10 @@ const WebsiteSettingsObject = z.object({
    * Read at PUBLISH time (fresh, and a bad source fails the publish) and ALSO in the PREVIEW, from a
    * short-lived per-project cache warmed when this field is saved — so a page designed against a
    * remote feed renders with the real data before it goes live, without a fetch per keystroke.
+   *
+   * ★ SUPERSEDED by the project's JSON feed (Data feeds, channel `json`): setting one up clears this field, and while
+   * a JSON feed exists, `json_data` is its document and this field is not read. Kept so existing projects and imported
+   * bundles go on working; the editor no longer edits it (the JSON feed form offers it as the address to start from).
    */
   jsonDataUrl: z
     .string()

@@ -11,7 +11,7 @@ import {
   type RankKeywordView,
   type RankPoint,
   type RankProviderId,
-  type RankProviderView,
+  type RankProviderChoice,
   type RankTrackingAdminView,
 } from '@sitewright/schema';
 import type { z } from 'zod';
@@ -31,8 +31,10 @@ import type { RankTracker } from './tracker.js';
  *   POST   /projects/:id/rankings/check                check now — agency staff
  *   GET    /rank-tracking/locations                    the location picker — agency staff
  *   GET    /admin/rank-tracking                        provider, budget, spend — instance admin
- *   PUT    /admin/rank-tracking                        the same, and credentials — instance admin
- *   POST   /admin/rank-tracking/test                   try a provider's credentials — instance admin
+ *   PUT    /admin/rank-tracking                        the same — instance admin
+ *
+ * The providers' credentials, and whether each may track keywords at all, are set under API providers
+ * (`../providers/routes.ts`); here an admin only chooses among the ones allowed.
  *
  * ★ Every write is SESSION-ONLY agency staff: a client (a project `member`, or an owner without a platform role)
  * only reads, and no token — not even an admin's — changes what is tracked or spent.
@@ -301,38 +303,44 @@ export function registerRankRoutes(app: FastifyInstance, deps: RankRouteDeps): v
     return null;
   }
 
+  /** Each provider as keyword tracking's provider select offers it: usable, or why not. */
+  async function providerChoices(): Promise<RankProviderChoice[]> {
+    const purposes = await repo.providerPurposes();
+    const out: RankProviderChoice[] = [];
+    for (const id of RankProviderIdSchema.options) {
+      const provider = providers[id];
+      const allowed = purposes.get(id);
+      let reason: string | undefined;
+      if (!allowed) reason = 'not set up under API providers';
+      else if (!allowed.includes('rank')) reason = 'not allowed for keyword tracking under API providers';
+      else {
+        try {
+          const raw = await repo.getCredentials(id);
+          if (!raw) reason = 'its credentials cannot be read; enter them again under API providers';
+          else provider.parseCredentials(raw);
+        } catch (err) {
+          reason = err instanceof RankProviderError ? err.message : 'its credentials cannot be read; enter them again under API providers';
+        }
+      }
+      out.push(reason ? { id, label: provider.label, usable: false, reason } : { id, label: provider.label, usable: true });
+    }
+    return out;
+  }
+
   async function adminView(): Promise<RankTrackingAdminView> {
     const config = await repo.getConfig();
     const today = utcDay(new Date());
-    const [spent, totals, recent] = await Promise.all([repo.spentMicrosInMonth(new Date()), repo.totals(), repo.dailyStats(shiftDay(today, -(RECENT_DAYS - 1)))]);
-    const views: RankProviderView[] = [];
-    const configured = await repo.listConfiguredProviders();
-    for (const id of RankProviderIdSchema.options) {
-      const provider = providers[id];
-      // Unreadable (the encryption key changed): shown as configured with nothing set, so the admin re-enters it.
-      const stored = await repo.getCredentials(id).catch(() => null) ?? {};
-      const values: Record<string, string> = {};
-      const secretsSet: Record<string, boolean> = {};
-      for (const f of provider.fields) {
-        const v = stored[f.key];
-        if (f.type === 'secret') secretsSet[f.key] = typeof v === 'string' && v.length > 0;
-        else if (typeof v === 'string') values[f.key] = v;
-      }
-      views.push({
-        id,
-        label: provider.label,
-        signupUrl: provider.signupUrl,
-        fields: [...provider.fields],
-        configured: configured.has(id),
-        values,
-        secretsSet,
-      });
-    }
+    const [spent, totals, recent, choices] = await Promise.all([
+      repo.spentMicrosInMonth(new Date()),
+      repo.totals(),
+      repo.dailyStats(shiftDay(today, -(RECENT_DAYS - 1))),
+      providerChoices(),
+    ]);
     return {
       activeProvider: config.activeProvider,
       monthlyBudgetUsd: config.monthlyBudgetMicros / 1_000_000,
       spentThisMonthUsd: spent / 1_000_000,
-      providers: views,
+      providers: choices,
       projectsTracked: totals.projects,
       keywordsTracked: totals.keywords,
       lastError: config.lastError ? { message: config.lastError.message, at: config.lastError.at.toISOString() } : null,
@@ -351,65 +359,16 @@ export function registerRankRoutes(app: FastifyInstance, deps: RankRouteDeps): v
     if (!parsed.success) return reply.code(400).send({ error: firstIssue(parsed.error) });
     const input = parsed.data;
 
-    // Credentials first, so choosing a provider in the same request can rely on them.
-    let credentialsChanged = false;
-    for (const [id, fields] of Object.entries(input.credentials ?? {}) as Array<[RankProviderId, Record<string, string> | null]>) {
-      const provider = providers[id];
-      if (fields === null) {
-        await repo.putCredentials(id, null);
-        credentialsChanged = true;
-        continue;
-      }
-      const known = new Map(provider.fields.map((f) => [f.key, f]));
-      const unknown = Object.keys(fields).find((k) => !known.has(k));
-      if (unknown) return reply.code(400).send({ error: `${provider.label} has no field "${unknown}"` });
-      const stored = (await repo.getCredentials(id)) ?? {};
-      const merged: Record<string, string> = {};
-      for (const f of provider.fields) {
-        const given = fields[f.key];
-        // A secret left out (or sent empty) keeps the stored one: the form never shows it, so it never resends it.
-        const value = f.type === 'secret' && !given ? stored[f.key] : given !== undefined ? given : stored[f.key];
-        if (value !== undefined && value !== '') merged[f.key] = value;
-      }
-      let normalized: Readonly<Record<string, string>>;
-      try {
-        normalized = provider.parseCredentials(merged);
-      } catch (err) {
-        if (err instanceof RankProviderError) return reply.code(400).send({ error: err.message });
-        throw err;
-      }
-      await repo.putCredentials(id, { ...normalized });
-      credentialsChanged = true;
-    }
-
     if (input.activeProvider) {
-      const raw = await repo.getCredentials(input.activeProvider);
-      if (!raw) return reply.code(400).send({ error: `add the ${providers[input.activeProvider].label} credentials first` });
+      const choice = (await providerChoices()).find((c) => c.id === input.activeProvider);
+      if (!choice?.usable) return reply.code(400).send({ error: `${providers[input.activeProvider].label} cannot track keywords: ${choice?.reason ?? 'not set up'}` });
     }
     await repo.putConfig({
       ...(input.activeProvider !== undefined ? { activeProvider: input.activeProvider } : {}),
       ...(input.monthlyBudgetUsd !== undefined ? { monthlyBudgetMicros: Math.round(input.monthlyBudgetUsd * 1_000_000) } : {}),
     });
-    // New credentials or a new provider deserve a fresh try: the old refusal no longer describes them.
-    if (credentialsChanged || input.activeProvider !== undefined) await repo.setLastError(null);
+    // A new provider deserves a fresh try: the old refusal no longer describes it.
+    if (input.activeProvider !== undefined) await repo.setLastError(null);
     return reply.send(await adminView());
-  });
-
-  app.post('/admin/rank-tracking/test', { config: rl(10) }, async (req, reply) => {
-    await requireInstanceAdmin(req);
-    const parsed = RankProviderIdSchema.safeParse((req.body as { provider?: unknown } | undefined)?.provider);
-    if (!parsed.success) return reply.code(400).send({ error: 'provider is required' });
-    const provider = providers[parsed.data];
-    const raw = await repo.getCredentials(parsed.data);
-    if (!raw) return reply.send({ ok: false, error: `no ${provider.label} credentials are stored` });
-    try {
-      const { balanceUsd } = await provider.account(provider.parseCredentials(raw), io);
-      const config = await repo.getConfig();
-      if (config.activeProvider === parsed.data && config.lastError) await repo.setLastError(null);
-      return reply.send({ ok: true, balanceUsd });
-    } catch (err) {
-      if (err instanceof RankProviderError) return reply.send({ ok: false, error: err.message });
-      throw err;
-    }
   });
 }

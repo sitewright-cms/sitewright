@@ -64,6 +64,7 @@ describe('project reap', () => {
     'shop_filtered',
     'shop_stock',
     'shop_transactions',
+    'social_feeds',
     'webmaster_sites',
   ].sort();
 

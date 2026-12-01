@@ -17,13 +17,12 @@ import {
   rankChecks,
   rankKeywords,
   rankProjects,
-  rankProviderCredentials,
   rankTrackingConfig,
   RANK_TRACKING_CONFIG_ID,
 } from '../db/schema.js';
-import { decryptSecret, encryptSecret } from '../crypto/secret.js';
 import { newId } from '../id.js';
-import { EncryptionUnavailableError } from '../repo/instance-settings.js';
+import { ApiProviderStore } from '../providers/store.js';
+import type { ApiProviderPurpose } from '@sitewright/schema';
 import type { PageReading } from './match.js';
 
 /** The monthly budget until an admin sets one: small enough that a mistake is cheap. */
@@ -180,10 +179,15 @@ async function inBatches(batch: number, maxBatches: number, step: () => Promise<
 export const utcMonth = (at: Date): string => at.toISOString().slice(0, 7);
 
 export class RankRepository {
+  /** The providers' credentials, read for keyword tracking only (a provider not allowed for it reads as absent). */
+  private readonly providerStore: ApiProviderStore;
+
   constructor(
     private readonly db: Database,
-    private readonly encryptionKey?: Buffer,
-  ) {}
+    encryptionKey?: Buffer,
+  ) {
+    this.providerStore = new ApiProviderStore(db, encryptionKey);
+  }
 
   // ---- Instance config (admin) ----
 
@@ -228,37 +232,25 @@ export class RankRepository {
       .onConflictDoUpdate({ target: rankTrackingConfig.id, set: { lastError: message, lastErrorAt } });
   }
 
-  // ---- Provider credentials (admin) ----
+  // ---- Provider credentials (System Settings → API providers) ----
 
-  /** The decrypted fields, or null when none are stored. */
+  /** The decrypted fields, or null when none are stored or the provider is not allowed for keyword tracking. */
   async getCredentials(provider: RankProviderId): Promise<Record<string, string> | null> {
-    const [row] = await this.db.select().from(rankProviderCredentials).where(eq(rankProviderCredentials.provider, provider));
-    if (!row) return null;
-    if (!this.encryptionKey) throw new EncryptionUnavailableError();
-    const parsed = JSON.parse(decryptSecret(row.secret, this.encryptionKey)) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    return Object.fromEntries(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'));
+    return this.providerStore.credentialsFor(provider, 'rank');
   }
 
-  async listConfiguredProviders(): Promise<Set<string>> {
-    const rows = await this.db.select({ provider: rankProviderCredentials.provider }).from(rankProviderCredentials);
-    return new Set(rows.map((r) => r.provider));
+  /** Every stored provider with the purposes it is allowed (nothing decrypted). */
+  async providerPurposes(): Promise<Map<RankProviderId, ApiProviderPurpose[]>> {
+    return this.providerStore.list();
   }
 
-  /** Stores the fields (encrypted), or with null deletes them. */
+  /** Stores the fields (encrypted), keeping the provider's purposes — keyword tracking for a new one — or with null deletes them. */
   async putCredentials(provider: RankProviderId, fields: Record<string, string> | null): Promise<void> {
-    if (fields === null) {
-      await this.db.delete(rankProviderCredentials).where(eq(rankProviderCredentials.provider, provider));
-      return;
-    }
-    if (!this.encryptionKey) throw new EncryptionUnavailableError();
-    const secret = encryptSecret(JSON.stringify(fields), this.encryptionKey);
-    const now = new Date();
-    await this.db
-      .insert(rankProviderCredentials)
-      .values({ provider, secret, updatedAt: now })
-      .onConflictDoUpdate({ target: rankProviderCredentials.provider, set: { secret, updatedAt: now } });
+    if (fields === null) return this.providerStore.remove(provider);
+    const purposes = (await this.providerStore.list()).get(provider) ?? ['rank'];
+    await this.providerStore.put(provider, fields, purposes);
   }
+
 
   // ---- Project setup and keywords (staff) ----
 

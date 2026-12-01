@@ -1,0 +1,453 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import type { ProjectSocialFeeds, SocialFeedPublic, SocialFeedView } from '@sitewright/schema';
+import { makeTestDb } from './helpers.js';
+import { createApp } from '../src/http/app.js';
+import { addProjectMember, registerAccount } from '../src/repo/accounts.js';
+import type { PinnedResult } from '../src/import/pinned-fetch.js';
+import type { FetchLike } from '../src/payments/executor.js';
+import type { SocialFeedService } from '../src/social/service.js';
+
+/**
+ * Social feeds end to end, against a fake Bright Data, a fake RSS server and fake image hosts: who may set a feed up,
+ * a fetch into the dataset and the media library, the public JSON and its media, the dataset only the feed may
+ * create or delete, posts that stay as edited, retention, publishing into `_assets/social/<channel>/`.
+ */
+
+const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z/C/HgAGgwJ/lK3Q6wAAAABJRU5ErkJggg==', 'base64');
+const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(64)]);
+
+let app: FastifyInstance;
+let base: string;
+let service: SocialFeedService;
+let bdCalls: Array<{ url: string; body: unknown }>;
+let records: unknown[];
+let mediaFetches: string[];
+
+const fakeBrightData: FetchLike = async (url, init) => {
+  bdCalls.push({ url, body: init.body ? JSON.parse(init.body) : undefined });
+  const path = new URL(url).pathname;
+  const json = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
+  if (path === '/datasets/v3/trigger') return json({ snapshot_id: 'sd_test12345' });
+  if (path.startsWith('/datasets/v3/progress/')) return json({ status: 'ready' });
+  if (path.startsWith('/datasets/v3/snapshot/')) return json(records);
+  if (path === '/datasets/v3/snapshots') return json([]);
+  return { ok: false, status: 404, text: async () => '{}' };
+};
+
+/** What the JSON feed's address answers. */
+let jsonDoc = '';
+
+const ok = (body: Buffer | string, contentType: string): PinnedResult => ({ ok: true, status: 200, contentType, bytes: new Uint8Array(Buffer.from(body)) });
+
+const RSS = `<?xml version="1.0"?><rss version="2.0"><channel><title>The Paper</title><link>https://paper.example</link>
+  <item><title>First story</title><link>https://paper.example/one/</link><guid>p1</guid><pubDate>Mon, 30 Nov 2026 17:00:00 +0000</pubDate><description>One &amp; only</description></item>
+  <item><title>Second story</title><link>https://paper.example/two/</link><guid>p2</guid><pubDate>Sun, 29 Nov 2026 17:00:00 +0000</pubDate><description>Two</description></item>
+</channel></rss>`;
+
+/** Images, videos, the feed and its article pages — every outside fetch the platform makes for a feed. */
+const fakeFetch = async (url: string): Promise<PinnedResult> => {
+  mediaFetches.push(url);
+  if (url === 'https://paper.example/feed/') return ok(RSS, 'application/rss+xml');
+  if (url.startsWith('https://data.example/site.json')) return ok(jsonDoc, 'application/json');
+  if (url.endsWith('.png')) return ok(PNG_1X1, 'image/png');
+  if (url.startsWith('https://paper.example/')) return ok('<html><head><meta property="og:image" content="https://paper.example/cover.png"></head></html>', 'text/html');
+  if (url.endsWith('.mp4') || url.includes('video')) return ok(MP4, 'video/mp4');
+  return ok(PNG_1X1, 'image/png');
+};
+
+beforeEach(async () => {
+  base = await mkdtemp(join(tmpdir(), 'sw-social-'));
+  bdCalls = [];
+  mediaFetches = [];
+  records = [];
+  jsonDoc = '{"title":"Opening hours","days":["Mon","Tue"]}';
+  const db = await makeTestDb();
+  app = await createApp({
+    db,
+    previewRoot: join(base, 'preview'),
+    mediaRoot: join(base, 'media'),
+    publishRoot: join(base, 'sites'),
+    cookieSecret: 'social-test-secret',
+    encryptionKey: randomBytes(32),
+    rankTickMs: 0,
+    socialTickMs: 0,
+    socialFetch: fakeBrightData,
+    socialRssFetch: fakeFetch,
+    importUrlFetch: fakeFetch,
+    onSocialService: (s) => {
+      service = s;
+    },
+  });
+  await app.ready();
+  ctx = await cast(db);
+});
+afterEach(async () => {
+  await app.close();
+  await rm(base, { recursive: true, force: true });
+});
+
+let ctx: Awaited<ReturnType<typeof cast>>;
+
+async function cast(db: Awaited<ReturnType<typeof makeTestDb>>) {
+  const login = async (email: string, role?: 'admin' | 'developer') => {
+    const { userId } = await registerAccount(db, email, 'Pw-secret-1', role ? { platformRole: role } : {});
+    const r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'Pw-secret-1' } });
+    return { id: userId, t: r.cookies.find((c) => c.name === 'sw_session')!.value };
+  };
+  const admin = await login('admin@agency.test', 'admin');
+  const dev = await login('dev@agency.test', 'developer');
+  const client = await login('owner@client.test');
+  const created = await app.inject({ method: 'POST', url: '/projects', cookies: { sw_session: dev.t }, payload: { name: 'Pharmacy', slug: 'pharmacy' } });
+  const pid = (created.json() as { project: { id: string } }).project.id;
+  await addProjectMember(db, client.id, pid, 'owner');
+  return { admin, dev, client, pid };
+}
+
+const as = (t: string) => ({ cookies: { sw_session: t } });
+
+async function brightDataForSocial(): Promise<void> {
+  const r = await app.inject({ method: 'PUT', url: '/admin/api-providers/brightdata', ...as(ctx.admin.t), payload: { credentials: { apiKey: 'BD-KEY' }, purposes: ['social'] } });
+  expect(r.statusCode, r.body).toBe(200);
+}
+
+async function facebookFeed(extra: Record<string, unknown> = {}): Promise<SocialFeedView> {
+  await brightDataForSocial();
+  const r = await app.inject({
+    method: 'PUT',
+    url: `/projects/${ctx.pid}/social-feeds/facebook`,
+    ...as(ctx.dev.t),
+    payload: { sourceUrl: 'facebook.com/NamibPharmacy', provider: 'brightdata', ...extra },
+  });
+  expect(r.statusCode, r.body).toBe(201);
+  return (r.json() as { feed: SocialFeedView }).feed;
+}
+
+const POSTS = [
+  { post_id: '101', url: 'https://www.facebook.com/NamibPharmacy/posts/1', date_posted: '2026-11-26T07:18:20.000Z', content: 'New serum in store', page_name: 'Namib Pharmacy', attachments: [{ type: 'Photo', url: 'https://scontent.example.fbcdn.net/v/1_n.jpg?ctp=p526x296&oh=x' }] },
+  { post_id: '102', url: 'https://www.facebook.com/reel/2', date_posted: '2026-11-25T08:00:00.000Z', content: 'Watch this', attachments: [{ type: 'Video', video_url: 'https://video.example.fbcdn.net/2.mp4', thumbnail_url: 'https://scontent.example.fbcdn.net/v/2_n.jpg' }] },
+  { post_id: '103', url: 'https://www.facebook.com/NamibPharmacy/posts/3', date_posted: '2026-11-24T08:00:00.000Z', content: 'Visit our partner', post_external_link: 'https://partner.example/', post_external_title: 'Partner', post_external_image: 'https://external.example.fbcdn.net/emg1/3' },
+];
+
+async function entries(dataset: string): Promise<Array<{ id: string; values: Record<string, unknown> }>> {
+  const r = await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/entry?dataset=${dataset}`, ...as(ctx.dev.t) });
+  expect(r.statusCode, r.body).toBe(200);
+  return (r.json() as { items: Array<{ id: string; values: Record<string, unknown> }> }).items;
+}
+
+describe('who sets feeds up, who sees them', () => {
+  it('agency staff set a feed up; a client sees its state, never the providers or the spending, and cannot change it', async () => {
+    const feed = await facebookFeed();
+    expect(feed).toMatchObject({ channel: 'facebook', sourceUrl: 'https://www.facebook.com/NamibPharmacy/', provider: 'brightdata', dataset: 'social_facebook', hours: [6], postsPerFetch: 10, maxPosts: 30 });
+    expect(feed.postTypes).toEqual(['text', 'image', 'video', 'link', 'share']);
+    const forClient = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/social-feeds`, ...as(ctx.client.t) })).json() as ProjectSocialFeeds;
+    expect(forClient.canManage).toBe(false);
+    expect(forClient.providers).toBeUndefined();
+    expect(forClient.feeds[0]!.spentThisMonthUsd).toBeUndefined();
+    const refused = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/facebook`, ...as(ctx.client.t), payload: { enabled: false } });
+    expect(refused.statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.client.t) })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'DELETE', url: `/projects/${ctx.pid}/social-feeds/facebook`, ...as(ctx.client.t) })).statusCode).toBe(403);
+  });
+
+  it('refuses a provider not allowed for social feeds, an RSS feed with a provider, and a wrong address', async () => {
+    await app.inject({ method: 'PUT', url: '/admin/api-providers/apify', ...as(ctx.admin.t), payload: { credentials: { token: 'T' }, purposes: ['rank'] } });
+    const put = (channel: string, payload: object) => app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/${channel}`, ...as(ctx.dev.t), payload });
+    expect((await put('facebook', { sourceUrl: 'https://www.facebook.com/SomePage/', provider: 'apify' })).json()).toEqual({ error: 'Apify cannot read social feeds: not allowed for social feeds under System Settings → API providers' });
+    expect((await put('rss', { sourceUrl: 'https://paper.example/feed/', provider: 'apify' })).json()).toEqual({ error: 'an RSS feed is read directly, without a provider' });
+    expect((await put('instagram', { sourceUrl: 'https://www.instagram.com/p/ABC/', provider: 'apify' })).statusCode).toBe(400);
+  });
+});
+
+describe('a fetch, into the dataset and the media library', () => {
+  it('stores each post once, with its media; the public JSON serves them; an edit stays', async () => {
+    const feed = await facebookFeed();
+    records = POSTS;
+    const started = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    expect(started.statusCode, started.body).toBe(200);
+    expect(bdCalls.map((c) => new URL(c.url).pathname), JSON.stringify(bdCalls)).toEqual(['/datasets/v3/trigger']);
+    expect(bdCalls[0]!.body).toEqual([{ url: 'https://www.facebook.com/NamibPharmacy/', num_of_posts: 10 }]);
+    await service.tick();
+
+    const rows = await entries('social_facebook');
+    expect(rows.map((r) => r.values.post_id).sort()).toEqual(['101', '102', '103']);
+    const byId = Object.fromEntries(rows.map((r) => [r.values.post_id as string, r.values]));
+    // Listed by a label (not the post id), dated the way the editor's datetime field reads (UTC, no zone).
+    expect(byId['101']).toMatchObject({ label: 'New serum in store', posted_at: '2026-11-26T07:18:20', type: 'image', text: 'New serum in store', url: 'https://www.facebook.com/NamibPharmacy/posts/1' });
+    const dataset = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/dataset/social_facebook`, ...as(ctx.dev.t) })).json() as { item: { fields: Array<{ name: string }> } };
+    expect(dataset.item.fields[0]!.name).toBe('label');
+    expect(byId['102']).toMatchObject({ type: 'video' });
+    expect((byId['102']!.media as Array<{ type: string; poster: string }>)[0]).toMatchObject({ type: 'video' });
+    expect(byId['103']).toMatchObject({ type: 'link', link: { url: 'https://partner.example/', title: 'Partner' } });
+    // Facebook's full-size image was asked for first (the crop parameter dropped).
+    expect(mediaFetches).toContain('https://scontent.example.fbcdn.net/v/1_n.jpg?oh=x');
+
+    const view = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/social-feeds`, ...as(ctx.dev.t) })).json() as ProjectSocialFeeds;
+    expect(view.feeds[0]!.state).toMatchObject({ posts: 3, running: false, lastError: null, newestPostAt: '2026-11-26T07:18:20.000Z' });
+    // Bright Data's price per successful record: 3 × $1.50 / 1,000.
+    expect(view.feeds[0]!.spentThisMonthUsd).toEqual(expect.closeTo(0.0045, 6));
+
+    // Someone edits a post on the site: a later fetch of the same posts does not undo it.
+    const entry = rows.find((r) => r.values.post_id === '101')!;
+    const read = await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/entry/${entry.id}?dataset=social_facebook`, ...as(ctx.client.t) });
+    const { item, version } = read.json() as { item: Record<string, unknown> & { values: Record<string, unknown> }; version: string };
+    const edited = await app.inject({
+      method: 'PUT',
+      url: `/projects/${ctx.pid}/content/entry/${entry.id}?dataset=social_facebook`,
+      ...as(ctx.client.t),
+      headers: { 'if-match': version },
+      payload: { ...item, values: { ...item.values, text: 'Edited on the site' } },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    expect(bdCalls.at(-1)!.body).toEqual([{ url: 'https://www.facebook.com/NamibPharmacy/', num_of_posts: 10, start_date: '2026-11-26T07:18:20.000Z' }]);
+    await service.tick();
+    expect((await entries('social_facebook')).find((r) => r.values.post_id === '101')!.values.text).toBe('Edited on the site');
+
+    const pub = await app.inject({ method: 'GET', url: `/feeds/${feed.id}.json` });
+    expect(pub.statusCode).toBe(200);
+    expect(pub.headers['access-control-allow-origin']).toBe('*');
+    const body = pub.json() as SocialFeedPublic;
+    expect(body.source).toEqual({ url: 'https://www.facebook.com/NamibPharmacy/', name: 'Namib Pharmacy' });
+    expect(body.fetchedAt).not.toBeNull();
+    expect(body.posts.map((p) => p.id)).toEqual(['101', '102', '103']);
+    expect(body.posts[0]!.text).toBe('Edited on the site');
+    const src = body.posts[0]!.media[0]!.src;
+    expect(src).toMatch(new RegExp(`^/feeds/${feed.id}/media/[A-Za-z0-9]+-`));
+    const media = await app.inject({ method: 'GET', url: src });
+    expect(media.statusCode).toBe(200);
+    expect(media.headers['access-control-allow-origin']).toBe('*');
+    // A media file of the project that is not the feed's is not served through it.
+    const other = src.replace(/media\/[A-Za-z0-9]+-/, 'media/zzzzzz-');
+    expect((await app.inject({ method: 'GET', url: other })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/feeds/AAAAAAAAAAAAAAAAAAAAAAAA.json' })).statusCode).toBe(404);
+  });
+
+  it('keeps no more than the limit: the oldest go, with their media', async () => {
+    await facebookFeed();
+    records = POSTS;
+    await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    await service.tick();
+    const mediaBefore = ((await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/media`, ...as(ctx.dev.t) })).json() as { items: unknown[] }).items.length;
+    const r = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/facebook`, ...as(ctx.dev.t), payload: { maxPosts: 1 } });
+    expect(r.statusCode).toBe(200);
+    expect((await entries('social_facebook')).map((e) => e.values.post_id)).toEqual(['101']);
+    const mediaAfter = ((await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/media`, ...as(ctx.dev.t) })).json() as { items: Array<{ folder: string }> }).items;
+    expect(mediaAfter.length).toBeLessThan(mediaBefore);
+    expect(mediaAfter.every((m) => m.folder === 'social/facebook')).toBe(true);
+  });
+
+  it('keeps only the kinds of post asked for', async () => {
+    await facebookFeed({ postTypes: ['video', 'link'] });
+    records = POSTS;
+    await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    await service.tick();
+    expect((await entries('social_facebook')).map((e) => e.values.post_id).sort()).toEqual(['102', '103']);
+  });
+});
+
+describe('money and failures', () => {
+  it('a fetch the budget cannot cover is refused before the provider is asked; a client sees only that it failed', async () => {
+    await facebookFeed();
+    const budget = await app.inject({ method: 'PUT', url: '/admin/social-feeds', ...as(ctx.admin.t), payload: { monthlyBudgetUsd: 0.001 } });
+    expect(budget.statusCode).toBe(200);
+    const r = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    expect(r.statusCode).toBe(409);
+    expect((r.json() as { error: string }).error).toMatch(/^this month's social feeds budget is used up/);
+    expect(bdCalls).toEqual([]);
+    const forClient = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/social-feeds`, ...as(ctx.client.t) })).json() as ProjectSocialFeeds;
+    expect(forClient.feeds[0]!.state.lastError!.message).toBe('the last fetch did not succeed');
+    const forStaff = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/social-feeds`, ...as(ctx.dev.t) })).json() as ProjectSocialFeeds;
+    expect(forStaff.feeds[0]!.state.lastError!.message).toMatch(/budget is used up/);
+  });
+});
+
+describe('fetch on deploy', () => {
+  it('a publish fetches the feeds that ask for it first, so the build has their posts', async () => {
+    await facebookFeed({ fetchOnDeploy: true, enabled: false });
+    records = POSTS;
+    const page = await app.inject({
+      method: 'PUT',
+      url: `/projects/${ctx.pid}/content/page/posts`,
+      ...as(ctx.dev.t),
+      payload: { id: 'posts', path: 'posts', title: 'Posts', status: 'published', source: '<section>{{#sw-feed "facebook" limit=5}}<p data-sw-field="text"></p>{{/sw-feed}}</section>' },
+    });
+    expect(page.statusCode, page.body).toBe(200);
+    const published = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/publish`, ...as(ctx.dev.t), payload: {} });
+    expect(published.statusCode, published.body).toBe(200);
+    expect(bdCalls.map((c) => new URL(c.url).pathname)).toContain('/datasets/v3/trigger');
+    const html = await readFile(join(base, 'sites', 'pharmacy', 'posts', 'index.html'), 'utf8');
+    expect(html).toContain('>New serum in store</p>');
+  });
+});
+
+describe("the feed's dataset belongs to the feed", () => {
+  it('cannot be created, reshaped, renamed or deleted from outside the feed set-up; removing the feed deletes it', async () => {
+    await facebookFeed();
+    const dataset = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/dataset/social_facebook`, ...as(ctx.dev.t) })).json() as { item: Record<string, unknown> };
+    const reshape = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/content/dataset/social_facebook`, ...as(ctx.dev.t), payload: { ...dataset.item, fields: [] } });
+    expect(reshape.statusCode).toBe(403);
+    expect((await app.inject({ method: 'DELETE', url: `/projects/${ctx.pid}/content/dataset/social_facebook`, ...as(ctx.dev.t) })).statusCode).toBe(403);
+    const taken = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/content/dataset/social_instagram`, ...as(ctx.dev.t), payload: { id: 'social_instagram', name: 'Mine', slug: 'social_instagram', fields: [{ name: 'a', type: 'text' }] } });
+    expect(taken.statusCode).toBe(403);
+    const del = await app.inject({ method: 'DELETE', url: `/projects/${ctx.pid}/social-feeds/facebook`, ...as(ctx.dev.t) });
+    expect(del.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/dataset/social_facebook`, ...as(ctx.dev.t) })).statusCode).toBe(404);
+  });
+});
+
+describe('RSS, and publishing', () => {
+  it('reads an RSS feed with each article’s page image, and publishes the posts into _assets/social/rss/', async () => {
+    const put = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/rss`, ...as(ctx.dev.t), payload: { sourceUrl: 'http://paper.example/feed/' } });
+    expect(put.statusCode, put.body).toBe(201);
+    const feed = (put.json() as { feed: SocialFeedView }).feed;
+    expect(feed.sourceUrl).toBe('https://paper.example/feed/');
+    // RSS is read at once, without a provider.
+    const fetched = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/rss/fetch`, ...as(ctx.dev.t) });
+    expect(fetched.statusCode, fetched.body).toBe(200);
+    await service.settle(); // read in the background
+    // The public JSON names an RSS feed by its site only: a feed address can carry a private token.
+    const pub = (await app.inject({ method: 'GET', url: `/feeds/${feed.id}.json` })).json() as SocialFeedPublic;
+    expect(pub.source.url).toBe('https://paper.example/');
+    const rows = await entries('social_rss');
+    expect(rows.map((r) => r.values.title).sort()).toEqual(['First story', 'Second story']);
+    expect(rows.find((r) => r.values.title === 'First story')!.values).toMatchObject({ text: 'One & only', url: 'https://paper.example/one/', type: 'image' });
+    expect(mediaFetches).toContain('https://paper.example/one/');
+
+    const page = await app.inject({
+      method: 'PUT',
+      url: `/projects/${ctx.pid}/content/page/news`,
+      ...as(ctx.dev.t),
+      payload: { id: 'news', path: 'news', title: 'News', status: 'published', source: '<section>{{#sw-feed "rss" limit=5}}<article><h2 data-sw-field="title"></h2><img data-sw-field="image" alt=""><a data-sw-field="url">Read</a></article>{{else}}<p>Loading…</p>{{/sw-feed}}</section>' },
+    });
+    expect(page.statusCode, page.body).toBe(200);
+    const published = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/publish`, ...as(ctx.dev.t), payload: {} });
+    expect(published.statusCode, published.body).toBe(200);
+    const site = join(base, 'sites', 'pharmacy');
+    const html = await readFile(join(site, 'news', 'index.html'), 'utf8');
+    expect(html).toContain('data-sw-component="social-feed"');
+    // The feed's id and the platform's base (here the page's own origin), never a rebased address.
+    expect(html).toContain(`data-sw-feed-id="${feed.id}" data-sw-feed-base`);
+    expect(html).toContain('>First story</h2>');
+    expect(html).toContain('data-sw-post-id="p1"');
+    expect(html).toMatch(/src="(?:\.\.\/)?_assets\/social\/rss\/[A-Za-z0-9]+-/);
+    const files = await readdir(join(site, '_assets', 'social', 'rss'));
+    expect(files.length).toBeGreaterThan(0);
+    // The runtime ships on the page.
+    expect(html).toMatch(/c-socialfeed\.js/);
+  });
+});
+
+describe('the JSON feed', () => {
+  const view = async (t = ctx.dev.t) => (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/social-feeds`, ...as(t) })).json() as ProjectSocialFeeds;
+  const publishedHome = async () => {
+    const published = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/publish`, ...as(ctx.dev.t), payload: {} });
+    expect(published.statusCode, published.body).toBe(200);
+    return readFile(join(base, 'sites', 'pharmacy', 'hours', 'index.html'), 'utf8');
+  };
+
+  it('replaces the website settings’ JSON data URL: cleared there, fetched at once into a snapshot the build renders as website.json_data', async () => {
+    // The address set where it used to be.
+    const settings = await app.inject({
+      method: 'PUT',
+      url: `/projects/${ctx.pid}/content/settings/settings`,
+      ...as(ctx.dev.t),
+      payload: { identity: { name: 'Pharmacy' }, website: { jsonDataUrl: 'https://legacy.invalid/data.json', siteUrl: 'https://pharmacy.example' }, settings: {} },
+    });
+    expect(settings.statusCode, settings.body).toBe(200);
+    expect((await view()).legacyJsonDataUrl).toBe('https://legacy.invalid/data.json');
+
+    // Staff only: the address can carry a key.
+    expect((await view(ctx.client.t)).legacyJsonDataUrl).toBeUndefined();
+
+    const put = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { sourceUrl: 'https://data.example/site.json?key=SECRET' } });
+    expect(put.statusCode, put.body).toBe(201);
+    const feed = (put.json() as { feed: SocialFeedView }).feed;
+    expect(feed).toMatchObject({ channel: 'json', provider: null, dataset: null, endpointUrl: null });
+    // The first document is read at once: the site is without one for seconds, not until the schedule comes round.
+    expect(feed.state.running).toBe(true);
+    expect((await view()).legacyJsonDataUrl).toBeUndefined();
+    // The website settings no longer hold the old address; the rest of them stays as it was.
+    const stored = (await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/settings/settings`, ...as(ctx.dev.t) })).json() as { item: { website?: Record<string, unknown> } };
+    expect(stored.item.website).not.toHaveProperty('jsonDataUrl');
+    expect(stored.item.website?.siteUrl).toBe('https://pharmacy.example');
+    // A client sees the address by its site only.
+    expect((await view(ctx.client.t)).feeds[0]!.sourceUrl).toBe('https://data.example/');
+    expect((await view()).feeds[0]!.sourceUrl).toBe('https://data.example/site.json?key=SECRET');
+    const page = await app.inject({
+      method: 'PUT',
+      url: `/projects/${ctx.pid}/content/page/hours`,
+      ...as(ctx.dev.t),
+      payload: { id: 'hours', path: 'hours', title: 'Hours', status: 'published', source: '<section><h2>{{ website.json_data.title }}</h2>{{#each website.json_data.days}}<p>{{this}}</p>{{/each}}</section>' },
+    });
+    expect(page.statusCode, page.body).toBe(200);
+    // No dataset and no public endpoint: the document is the site's build data.
+    expect((await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/content/dataset/social_json`, ...as(ctx.dev.t) })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/feeds/${feed.id}.json` })).statusCode).toBe(404);
+    // A client cannot set it up.
+    expect((await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.client.t), payload: { sourceUrl: 'https://data.example/other.json' } })).statusCode).toBe(403);
+
+    await service.settle();
+    const state = (await view()).feeds[0]!.state;
+    expect(state).toMatchObject({ running: false, lastError: null, snapshotBytes: Buffer.byteLength(JSON.stringify(JSON.parse(jsonDoc))) });
+    expect(await publishedHome()).toContain('<h2>Opening hours</h2>');
+
+    expect((await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { fetchOnDeploy: true } })).statusCode).toBe(200);
+    // Fetch on deploy: the publish reads the document again first, so the site goes out with the newest one.
+    jsonDoc = '{"title":"Holiday hours","days":["Wed"],"__proto__":{"polluted":true}}';
+    const html = await publishedHome();
+    expect(html).toContain('<h2>Holiday hours</h2>');
+    expect(html).toContain('<p>Wed</p>');
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('a document that is not JSON is an error and keeps the last good one; removing the feed forgets it', async () => {
+    await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { sourceUrl: 'https://data.example/site.json' } });
+    await service.settle();
+    jsonDoc = '<html>not json</html>';
+    await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/json/fetch`, ...as(ctx.dev.t) });
+    await service.settle();
+    const state = (await view()).feeds[0]!.state;
+    expect(state.lastError?.message).toMatch(/did not answer with JSON/);
+    expect(state.snapshotBytes).toBeGreaterThan(0);
+    await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/content/page/hours`, ...as(ctx.dev.t), payload: { id: 'hours', path: 'hours', title: 'Hours', status: 'published', source: '<h2>{{ website.json_data.title }}</h2>' } });
+    expect(await publishedHome()).toContain('<h2>Opening hours</h2>');
+
+    // A new address drops the old address's document.
+    expect((await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { sourceUrl: 'https://data.example/other.json' } })).statusCode).toBe(200);
+    expect((await view()).feeds[0]!.state.snapshotBytes).toBeNull();
+    // A JSON data URL written to the website settings while the feed exists is not read (here it cannot resolve: if a
+    // publish read it, the publish would fail).
+    const settings = await app.inject({
+      method: 'PUT',
+      url: `/projects/${ctx.pid}/content/settings/settings`,
+      ...as(ctx.dev.t),
+      payload: { identity: { name: 'Pharmacy' }, website: { jsonDataUrl: 'https://legacy.invalid/data.json' }, settings: {} },
+    });
+    expect(settings.statusCode, settings.body).toBe(200);
+    expect(await publishedHome()).toContain('<h2></h2>');
+
+    expect((await app.inject({ method: 'DELETE', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t) })).statusCode).toBe(200);
+    expect((await view()).feeds).toEqual([]);
+    // Without a JSON feed, the website settings' address is the one read again, as before data feeds.
+    expect((await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/publish`, ...as(ctx.dev.t), payload: {} })).statusCode).toBe(409);
+  });
+
+  it('set up paused, it still reads its first document, so the site does not lose the data the old address gave it', async () => {
+    const put = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { sourceUrl: 'https://data.example/site.json', enabled: false } });
+    expect(put.statusCode, put.body).toBe(201);
+    await service.settle();
+    const feed = (await view()).feeds[0]!;
+    expect(feed).toMatchObject({ enabled: false, state: { nextFetchAt: null, lastError: null } });
+    expect(feed.state.snapshotBytes).toBeGreaterThan(0);
+  });
+
+  it('refuses a JSON feed that is not https', async () => {
+    const r = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { sourceUrl: 'http://data.example/site.json' } });
+    expect(r.statusCode).toBe(400);
+  });
+});

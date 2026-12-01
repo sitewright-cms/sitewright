@@ -552,14 +552,17 @@ describe('SettingsView — the boards', () => {
     }
     // Inline controls live on their tiles.
     for (const label of [
-      'Production URL (for sitemap.xml + robots.txt)', 'JSON data URL → {{ website.json_data }}',
+      'Production URL (for sitemap.xml + robots.txt)',
       'Nav effect', 'Preloader effect', 'Sticky header mode', 'Enable back-to-top button', 'Enable scrollspy', 'Solid backdrop behind the custom preloader',
       'Content width', 'Image delivery format', 'Upload size cap in pixels', 'Enable themes', 'Default theme',
       'Publish security.txt', 'Search: match accented letters loosely', 'Enable shop', 'Enable consent manager',
     ]) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
-    expect(screen.getByRole('button', { name: 'Clear thumbnail cache' })).toBeInTheDocument();
+    // The thumbnail cache is cleared from an icon beside the upload size cap, named by its tooltip.
+    expect(screen.getByRole('button', { name: 'Clear thumbnail cache' }).closest('[data-tip]')).toHaveAttribute('data-tip', 'Clear thumbnail cache');
+    // The JSON data URL moved to Data feeds (the JSON feed).
+    expect(screen.queryByLabelText('JSON data URL → {{ website.json_data }}')).toBeNull();
     expect(screen.getByRole('button', { name: 'Edit data' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /accent ·/ })).toBeInTheDocument();
   });
@@ -696,10 +699,10 @@ describe('SettingsView — the boards', () => {
     renderView();
     fireEvent.click(await screen.findByRole('tab', { name: 'Website' }));
     const site = await screen.findByRole('group', { name: 'Site tile' });
-    for (const tip of [/publish skips sitemap\.xml/, /Public https only/, /website\.data/]) {
+    for (const tip of [/publish skips sitemap\.xml/, /website\.data/]) {
       expect(within(site).getByRole('button', { name: tip })).toBeInTheDocument();
     }
-    expect(within(site).queryByText(/publish skips sitemap\.xml|Public https only/)).toBeNull();
+    expect(within(site).queryByText(/publish skips sitemap\.xml/)).toBeNull();
     // The label still names its input, and a validation error still shows inline (an error is not help).
     const url = within(site).getByLabelText('Production URL (for sitemap.xml + robots.txt)');
     fireEvent.change(url, { target: { value: 'ftp://acme.com' } });

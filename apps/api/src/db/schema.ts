@@ -1,4 +1,5 @@
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
 
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
@@ -1239,11 +1240,17 @@ export const rankTrackingConfig = sqliteTable('rank_tracking_config', {
 /** The fixed primary key of the rank-tracking config singleton. */
 export const RANK_TRACKING_CONFIG_ID = 'instance';
 
-/** A rank provider's credentials: its fields as one JSON object, encrypted with `SW_ENCRYPTION_KEY`. */
+/**
+ * An API provider's credentials (System Settings → API providers): its fields as one JSON object, encrypted with
+ * `SW_ENCRYPTION_KEY`, and the purposes an admin allows it. The table kept its first name: it began as keyword
+ * tracking's alone.
+ */
 export const rankProviderCredentials = sqliteTable('rank_provider_credentials', {
   provider: text('provider').primaryKey(),
   /** An `EncryptedSecret` ({iv, ct, tag}) of the JSON object of field → value. */
   secret: text('secret', { mode: 'json' }).$type<{ iv: string; ct: string; tag: string }>().notNull(),
+  /** What it may be used for (`rank`, `social`). Rows from before purposes existed served keyword tracking only. */
+  purposes: text('purposes', { mode: 'json' }).$type<string[]>().notNull().default(sql`'["rank"]'`),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
@@ -1406,6 +1413,111 @@ export const rankCharges = sqliteTable(
     costMicros: integer('cost_micros').notNull(),
   },
   (t) => [index('rank_charges_month').on(t.month)],
+);
+
+/** The social feeds' instance settings (one row, id `instance`): their monthly budget, apart from keyword tracking's. */
+export const socialFeedsConfig = sqliteTable('social_feeds_config', {
+  id: text('id').primaryKey(),
+  /** USD × 1,000,000. Fetches through a paid provider stop for the month once what was spent reaches it. */
+  monthlyBudgetMicros: integer('monthly_budget_micros').notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+/**
+ * A project's social feed: one per channel (facebook, instagram, linkedin, rss), its settings and its state. The id is
+ * random and long: it names the feed in the PUBLIC endpoint (`/feeds/<id>.json`) that published sites read.
+ */
+export const socialFeeds = sqliteTable(
+  'social_feeds',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id),
+    channel: text('channel', { enum: ['facebook', 'instagram', 'linkedin', 'rss', 'json'] }).notNull(),
+    sourceUrl: text('source_url').notNull(),
+    /** The provider that reads it (`brightdata`, `apify`); NULL for RSS. */
+    provider: text('provider'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull(),
+    /** `{ hours, days, weekday, timeZone, fetchOnDeploy, postsPerFetch, maxPosts, postTypes }` — see `SocialFeedInputSchema`. */
+    config: text('config', { mode: 'json' })
+      .$type<{ hours: number[]; days?: number; weekday?: number; timeZone: string; fetchOnDeploy?: boolean; postsPerFetch: number; maxPosts: number; postTypes: string[] }>()
+      .notNull(),
+    /** The page's or account's display name, as the last fetch read it. */
+    sourceName: text('source_name'),
+    lastFetchAt: integer('last_fetch_at', { mode: 'timestamp_ms' }),
+    lastSuccessAt: integer('last_success_at', { mode: 'timestamp_ms' }),
+    /** Why the last fetch failed; cleared by the next success. Never a secret. */
+    lastError: text('last_error'),
+    lastErrorAt: integer('last_error_at', { mode: 'timestamp_ms' }),
+    /** The newest post kept: a fetch asks only for posts after it. */
+    newestPostAt: integer('newest_post_at', { mode: 'timestamp_ms' }),
+    /** The hour slot (UTC ms of its start) the last scheduled fetch served, so a slot runs once. */
+    lastSlotAt: integer('last_slot_at', { mode: 'timestamp_ms' }),
+    /**
+     * A fetch under way at the provider: its provider, its reference there (a snapshot or run id), what it asked for
+     * (`new` = posts after `jobSince`, `full` = the latest), and when it was sent. NULL when none is.
+     */
+    jobProvider: text('job_provider'),
+    jobRef: text('job_ref'),
+    jobKind: text('job_kind', { enum: ['new', 'full'] }),
+    jobSince: integer('job_since', { mode: 'timestamp_ms' }),
+    jobStartedAt: integer('job_started_at', { mode: 'timestamp_ms' }),
+    /** The `social_charges` row booked for it (the estimate, settled when the read is collected). */
+    jobChargeId: text('job_charge_id'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [uniqueIndex('social_feeds_project_channel').on(t.projectId, t.channel), index('social_feeds_job').on(t.jobRef)],
+);
+
+/**
+ * The posts a feed holds: the post's own id on the network (the same whichever provider read it), the dataset entry it
+ * became, its date, and the media assets the feed downloaded for it — what retention deletes with it, and the only
+ * media the public endpoint serves.
+ */
+export const socialFeedPosts = sqliteTable(
+  'social_feed_posts',
+  {
+    feedId: text('feed_id').notNull(),
+    postId: text('post_id').notNull(),
+    entryId: text('entry_id').notNull(),
+    postedAt: integer('posted_at', { mode: 'timestamp_ms' }).notNull(),
+    mediaIds: text('media_ids', { mode: 'json' }).$type<string[]>().notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.feedId, t.postId] }), index('social_feed_posts_feed_posted').on(t.feedId, t.postedAt)],
+);
+
+/** A JSON feed's document as last fetched: what the build renders as `{{ website.json_data }}`. One row per feed. */
+export const dataFeedSnapshots = sqliteTable('data_feed_snapshots', {
+  feedId: text('feed_id').primaryKey(),
+  /** The parsed document, as JSON text. */
+  data: text('data').notNull(),
+  bytes: integer('bytes').notNull(),
+  fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+/**
+ * ★ MONEY — what each paid fetch cost, kept apart from the feed (a removed feed's spending still counts for its month).
+ * Booked as an estimate BEFORE the provider is called, replaced by the provider's own figure when it states one.
+ */
+export const socialCharges = sqliteTable(
+  'social_charges',
+  {
+    id: text('id').primaryKey(),
+    feedId: text('feed_id').notNull(),
+    projectId: text('project_id').notNull(),
+    provider: text('provider').notNull(),
+    /** The UTC month the fetch was claimed in (YYYY-MM): the budget it counts against. */
+    month: text('month').notNull(),
+    /** USD × 1,000,000. */
+    costMicros: integer('cost_micros').notNull(),
+    /** The provider's own figure (true) or still the estimate (false). */
+    settled: integer('settled', { mode: 'boolean' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [index('social_charges_month').on(t.month), index('social_charges_feed').on(t.feedId)],
 );
 
 /**

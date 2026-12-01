@@ -1194,6 +1194,26 @@ export class SitewrightClient {
     return this.request('GET', this.projectPath(`/rankings${query ? `?${query}` : ''}`));
   }
 
+  /** The project's social feeds and their state (`GET /projects/:id/social-feeds`). */
+  async socialFeeds(): Promise<unknown> {
+    return this.request('GET', this.projectPath('/social-feeds'));
+  }
+
+  /** Set a social feed up or change it (`PUT /projects/:id/social-feeds/:channel`) — agency staff. */
+  async putSocialFeed(channel: string, body: Record<string, unknown>): Promise<unknown> {
+    return this.request('PUT', this.projectPath(`/social-feeds/${encodeURIComponent(channel)}`), body);
+  }
+
+  /** Fetch a social feed now (`POST /projects/:id/social-feeds/:channel/fetch`) — agency staff. */
+  async fetchSocialFeed(channel: string): Promise<unknown> {
+    return this.request('POST', this.projectPath(`/social-feeds/${encodeURIComponent(channel)}/fetch`), {});
+  }
+
+  /** Remove a social feed with its dataset and media (`DELETE /projects/:id/social-feeds/:channel`) — agency staff. */
+  async removeSocialFeed(channel: string): Promise<unknown> {
+    return this.request('DELETE', this.projectPath(`/social-feeds/${encodeURIComponent(channel)}`));
+  }
+
   /** The search engines the site has search data at (`GET /projects/:id/search-performance/available`). */
   async searchPerformanceAvailable(): Promise<{ services: Array<'google' | 'bing'> }> {
     return this.request('GET', this.projectPath('/search-performance/available')) as Promise<{ services: Array<'google' | 'bing'> }>;

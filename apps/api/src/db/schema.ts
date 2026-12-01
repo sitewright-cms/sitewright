@@ -1455,13 +1455,23 @@ export const socialFeeds = sqliteTable(
     /** The hour slot (UTC ms of its start) the last scheduled fetch served, so a slot runs once. */
     lastSlotAt: integer('last_slot_at', { mode: 'timestamp_ms' }),
     /**
+     * What is left to fill in with a quiet read's spare posts (ms): `{ gaps: [{after, before}], olderBefore, olderDone,
+     * olderRead, failedAt }` — the windows a full read may have skipped, how far back the read for older posts has got
+     * and how many it has read, and when a fill last failed. NULL: none.
+     */
+    fill: text('fill', { mode: 'json' }).$type<{ gaps?: Array<{ after: number; before: number }>; olderBefore?: number | null; olderDone?: boolean; olderRead?: number; failedAt?: number | null }>(),
+    /**
      * A fetch under way at the provider: its provider, its reference there (a snapshot or run id), what it asked for
-     * (`new` = posts after `jobSince`, `full` = the latest), and when it was sent. NULL when none is.
+     * (`new` = posts after `jobSince`, `full` = the latest, `fill` = posts after `jobSince` (when set) and before
+     * `jobUntil`), and when it was sent. NULL when none is.
      */
     jobProvider: text('job_provider'),
     jobRef: text('job_ref'),
-    jobKind: text('job_kind', { enum: ['new', 'full'] }),
+    jobKind: text('job_kind', { enum: ['new', 'full', 'fill'] }),
     jobSince: integer('job_since', { mode: 'timestamp_ms' }),
+    jobUntil: integer('job_until', { mode: 'timestamp_ms' }),
+    /** The most posts a fill read asked for (whether it came back short says whether anything is left). */
+    jobLimit: integer('job_limit'),
     jobStartedAt: integer('job_started_at', { mode: 'timestamp_ms' }),
     /** The `social_charges` row booked for it (the estimate, settled when the read is collected). */
     jobChargeId: text('job_charge_id'),

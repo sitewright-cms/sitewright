@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { brightDataSocial, readBrightDataRecord } from '../src/social/providers/brightdata.js';
+import { brightDataInput, brightDataSocial, instagramMediaId, pacificDate, readBrightDataRecord } from '../src/social/providers/brightdata.js';
 import { apifySocial, readApifyItem } from '../src/social/providers/apify.js';
+import { toDate } from '../src/social/providers/common.js';
 import { SocialFeedService, classifyPost, entryIdFor, fullSizeImageUrl, postLabel } from '../src/social/service.js';
-import type { Feed } from '../src/social/repo.js';
+import { EMPTY_FILL, type Feed } from '../src/social/repo.js';
 import type { FetchedPost } from '../src/social/providers/types.js';
 import { isDue, slotsAround } from '../src/social/schedule.js';
 import { ogImageOf, parseFeed } from '../src/social/rss.js';
@@ -182,7 +183,19 @@ function fakeApi(routes: Record<string, (body: unknown, url: string) => { status
   return { fetch, calls };
 }
 
-const fbRequest = (since: Date | null): SocialFetchRequest => ({ channel: 'facebook', sourceUrl: 'https://www.facebook.com/P/', handle: 'P', limit: 10, since });
+const ALL_TYPES = ['text', 'image', 'video', 'link', 'share'] as const;
+const request = (channel: SocialFetchRequest['channel'], over: Partial<SocialFetchRequest> = {}): SocialFetchRequest => ({
+  channel,
+  sourceUrl: channel === 'facebook' ? 'https://www.facebook.com/P/' : channel === 'instagram' ? 'https://www.instagram.com/a/' : 'https://www.linkedin.com/company/acme/',
+  handle: channel === 'facebook' ? 'P' : channel === 'instagram' ? 'a' : 'acme',
+  limit: 10,
+  since: null,
+  until: null,
+  types: [...ALL_TYPES],
+  held: [],
+  ...over,
+});
+const fbRequest = (since: Date | null): SocialFetchRequest => request('facebook', { since });
 
 describe('Bright Data: trigger, wait, read the snapshot', () => {
   it('asks for posts after the newest one held, with a cap, the key in the header', async () => {
@@ -194,17 +207,83 @@ describe('Bright Data: trigger, wait, read the snapshot', () => {
     expect(call.url).toContain('limit_per_input=10');
     expect(call.url).not.toContain('KEY');
     expect(call.auth).toBe('Bearer KEY');
-    expect(call.body).toEqual([{ url: 'https://www.facebook.com/P/', num_of_posts: 10, start_date: '2026-11-26T07:16:00.000Z' }]);
+    // A second after it: that post (read already) does not come back.
+    expect(call.body).toEqual([{ url: 'https://www.facebook.com/P/', num_of_posts: 10, start_date: '2026-11-26T07:16:01.000Z' }]);
   });
 
-  it('Instagram starts a day early (it honours only days, not their first one); a LinkedIn profile is discovered by profile', async () => {
+  it('a LinkedIn profile is discovered by profile, a company by company', async () => {
     const api = fakeApi({ '/datasets/v3/trigger': () => ({ body: { snapshot_id: 'sd_abc123def' } }) });
-    await brightDataSocial.submit({ apiKey: 'K' }, { channel: 'instagram', sourceUrl: 'https://www.instagram.com/a/', handle: 'a', limit: 5, since: new Date('2026-11-26T07:16:00.000Z') }, { fetch: api.fetch });
-    expect((api.calls[0]!.body as Array<{ start_date: string }>)[0]!.start_date).toBe('2026-11-25T00:00:00.000Z');
-    await brightDataSocial.submit({ apiKey: 'K' }, { channel: 'linkedin', sourceUrl: 'https://www.linkedin.com/in/someone/', handle: 'someone', limit: 5, since: null }, { fetch: api.fetch });
-    expect(api.calls[1]!.url).toContain('discover_by=profile_url');
-    await brightDataSocial.submit({ apiKey: 'K' }, { channel: 'linkedin', sourceUrl: 'https://www.linkedin.com/company/acme/', handle: 'acme', limit: 5, since: null }, { fetch: api.fetch });
-    expect(api.calls[2]!.url).toContain('discover_by=company_url');
+    await brightDataSocial.submit({ apiKey: 'K' }, request('linkedin', { sourceUrl: 'https://www.linkedin.com/in/someone/', handle: 'someone', limit: 5 }), { fetch: api.fetch });
+    expect(api.calls[0]!.url).toContain('discover_by=profile_url');
+    await brightDataSocial.submit({ apiKey: 'K' }, request('linkedin', { limit: 5 }), { fetch: api.fetch });
+    expect(api.calls[1]!.url).toContain('discover_by=company_url');
+  });
+
+  it('a date out of range is no date', () => {
+    expect(toDate(9e15)).toBeNull();
+    expect(toDate(1_764_000_000)).toEqual(new Date(1_764_000_000_000));
+  });
+
+  it('an Instagram shortcode is its numeric media id in base 64 (checked against Bright Data records)', () => {
+    expect(instagramMediaId('DgYGeiJvX-U')).toBe('4042009152099024788');
+    expect(instagramMediaId('DYvyjVYSbAZ')).toBe('3904561732416811033');
+    expect(instagramMediaId('not a shortcode')).toBeUndefined();
+  });
+
+  it('Instagram reads whole days in California: the window starts on the Pacific date, held posts in it left out by media id', () => {
+    // 26 Nov 07:16 UTC is still 25 Nov in California (PST, UTC−8).
+    expect(pacificDate(new Date('2026-11-26T07:16:00Z'))).toBe('2026-11-25');
+    expect(pacificDate(new Date('2026-07-01T06:59:00Z'))).toBe('2026-06-30'); // PDT, UTC−7
+    const since = new Date('2026-11-30T18:59:49Z');
+    const held = [
+      { id: 'DgYGeiJvX-U', postedAt: since },
+      { id: 'DgXXXXXXXXX', postedAt: new Date('2026-11-30T09:00:00Z') }, // 01:00 in California: in the day's window
+      { id: 'DfAAAAAAAAA', postedAt: new Date('2026-11-30T07:00:00Z') }, // 29 Nov there: outside it
+    ];
+    const { input, perInput } = brightDataInput(request('instagram', { since, held }));
+    expect(input).toEqual({ url: 'https://www.instagram.com/a/', start_date: '2026-11-30', num_of_posts: 10, posts_to_not_include: [instagramMediaId('DgYGeiJvX-U'), instagramMediaId('DgXXXXXXXXX')] });
+    expect(perInput).toBe(10);
+  });
+
+  it('Facebook starts a second after the newest post read, so "nothing new" comes back empty — and free', () => {
+    const since = new Date('2026-11-04T14:17:25Z');
+    const { input } = brightDataInput(request('facebook', { since, held: [{ id: '1668379648313196', postedAt: since }, { id: '1655480136269814', postedAt: new Date('2026-10-22T15:28:44Z') }] }));
+    expect(input).toEqual({ url: 'https://www.facebook.com/P/', start_date: '2026-11-04T14:17:26.000Z', num_of_posts: 10 });
+  });
+
+  it('a read for older posts ends a second before the oldest read on Facebook, so that post (kept or not) cannot crowd it', () => {
+    const until = new Date('2024-05-19T18:10:23Z');
+    const { input, perInput } = brightDataInput(request('facebook', { until, limit: 4, held: [{ id: '973101591174342', postedAt: until }] }));
+    expect(input).toEqual({ url: 'https://www.facebook.com/P/', end_date: '2024-05-19T18:10:22.000Z', num_of_posts: 4 });
+    expect(perInput).toBe(4);
+    // Instagram's end is a whole Pacific day; it leaves the held posts of that day out before counting.
+    const igUntil = new Date('2026-05-25T03:36:07Z'); // 24 May in California
+    const ig = brightDataInput(request('instagram', { until: igUntil, limit: 2, held: [{ id: 'DYvyjVYSbAZ', postedAt: igUntil }, { id: 'DYx4N_iy6VA', postedAt: new Date('2026-05-25T23:05:54Z') }] }));
+    expect(ig.input).toMatchObject({ end_date: '2026-05-24', num_of_posts: 2, posts_to_not_include: [instagramMediaId('DYvyjVYSbAZ')] });
+    // Before a day's very start: the day before.
+    expect(brightDataInput(request('instagram', { until: new Date('2026-05-25T07:00:00Z') })).input).toMatchObject({ end_date: '2026-05-24' });
+  });
+
+  it('a crowded read steps past its edge: a second (Facebook), the Pacific day (Instagram, across a change of clocks), a day (LinkedIn)', () => {
+    const at = new Date('2026-11-01T09:30:00Z'); // 1 Nov, 01:30 PST — the clocks went back at 02:00 PDT that night
+    expect(brightDataSocial.earlierEdge('facebook', at)).toEqual(new Date('2026-11-01T09:29:59Z'));
+    expect(brightDataSocial.earlierEdge('instagram', at)).toEqual(new Date('2026-11-01T07:00:00Z')); // midnight PDT
+    expect(brightDataSocial.earlierEdge('instagram', new Date('2026-11-01T07:00:00Z'))).toEqual(new Date('2026-10-31T07:00:00Z'));
+    expect(brightDataSocial.earlierEdge('instagram', new Date('2026-03-08T12:00:00Z'))).toEqual(new Date('2026-03-08T08:00:00Z')); // midnight PST, clocks go forward at 02:00
+    expect(brightDataSocial.earlierEdge('linkedin', at)).toEqual(new Date('2026-10-31T09:30:00Z'));
+    expect(apifySocial.earlierEdge('facebook', at)).toEqual(new Date('2026-11-01T09:29:00Z'));
+  });
+
+  it('a read for the latest (no window) leaves nothing out: on Facebook that would cost it posts it should read', () => {
+    const { input } = brightDataInput(request('facebook', { held: [{ id: '1', postedAt: new Date('2026-11-04T14:17:25Z') }] }));
+    expect(input).toEqual({ url: 'https://www.facebook.com/P/', num_of_posts: 10 });
+  });
+
+  it('LinkedIn takes no ids to leave out (Bright Data refuses the field); Instagram without videos reads photo posts only', () => {
+    const li = brightDataInput(request('linkedin', { since: new Date('2026-11-30T08:02:36.803Z'), held: [{ id: '7533078015870865409', postedAt: new Date('2026-11-30T08:02:36.803Z') }] }));
+    expect(li.input).toEqual({ url: 'https://www.linkedin.com/company/acme/', start_date: '2026-11-30T08:02:36.803Z' });
+    expect(brightDataInput(request('instagram', { types: ['image', 'text'] })).input).toMatchObject({ post_type: 'Post' });
+    expect(brightDataInput(request('instagram', { types: ['video'] })).input).not.toHaveProperty('post_type');
   });
 
   it('"nothing new" is an empty answer at no cost; a real error fails the read', async () => {
@@ -266,9 +345,26 @@ describe('Apify: run, wait, read the dataset', () => {
 
   it('starts the actor of the channel with its input, capped', async () => {
     const api = fakeApi({ '/v2/acts/': () => ({ body: { data: { id: 'AbCdEfGhIjKlMnOpQ' } } }) });
-    await apifySocial.submit({ token: 'T' }, { channel: 'linkedin', sourceUrl: 'https://www.linkedin.com/in/me/', handle: 'me', limit: 15, since: null }, { fetch: api.fetch });
+    await apifySocial.submit({ token: 'T' }, request('linkedin', { sourceUrl: 'https://www.linkedin.com/in/me/', handle: 'me', limit: 15 }), { fetch: api.fetch });
     expect(api.calls[0]!.url).toContain('/v2/acts/harvestapi~linkedin-company-posts/runs?maxTotalChargeUsd=0.5000');
     expect(api.calls[0]!.body).toEqual({ targetUrls: ['https://www.linkedin.com/in/me/'], maxPosts: 15, includeReposts: true, includeQuotePosts: true });
+    // Shared posts not kept: not read, so not paid for.
+    await apifySocial.submit({ token: 'T' }, request('linkedin', { types: ['text', 'image'] }), { fetch: api.fetch });
+    expect(api.calls[1]!.body).toMatchObject({ includeReposts: false, includeQuotePosts: false });
+    // Facebook reads older posts; Instagram and LinkedIn cannot.
+    await apifySocial.submit({ token: 'T' }, request('facebook', { until: new Date('2024-05-19T18:10:23Z'), limit: 3 }), { fetch: api.fetch });
+    expect(api.calls[2]!.body).toEqual({ startUrls: [{ url: 'https://www.facebook.com/P/' }], resultsLimit: 3, onlyPostsOlderThan: '2024-05-19T18:10:23.000Z' });
+    expect([apifySocial.canFill('facebook'), apifySocial.canFill('instagram'), apifySocial.canFill('linkedin')]).toEqual([true, false, false]);
+  });
+
+  it('Instagram counts the "post details" charged with every post', async () => {
+    const api = fakeApi({
+      '/v2/actor-runs/': () => ({ body: { data: { status: 'SUCCEEDED', defaultDatasetId: 'ds1', usageTotalUsd: 0 } } }),
+      '/v2/datasets/ds1/items': () => ({ body: [{ shortCode: 'A1', url: 'https://www.instagram.com/p/A1/', timestamp: '2026-11-26T07:18:20.000Z', displayUrl: 'https://cdn.example/a.jpg' }] }),
+    });
+    const out = await apifySocial.collect({ token: 'T' }, 'AbCdEfGhIjKlMnOpQ', request('instagram'), { fetch: api.fetch });
+    // $0.0005 start + $0.0017 post + $0.001 post details.
+    expect((out as { costUsd: number }).costUsd).toEqual(expect.closeTo(0.0032, 6));
   });
 });
 
@@ -353,6 +449,7 @@ describe('storing posts', () => {
     lastError: null,
     newestPostAt: new Date('2026-11-01T00:00:00Z'),
     lastSlotAt: null,
+    fill: EMPTY_FILL,
     job: null,
     createdAt: new Date(),
   };

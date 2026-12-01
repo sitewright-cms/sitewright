@@ -17,7 +17,11 @@ export function cleanMessage(raw: unknown): string {
 
 /** A date from an ISO string or a Unix time in seconds or milliseconds; null when it is none. */
 export function toDate(v: unknown): Date | null {
-  if (typeof v === 'number' && Number.isFinite(v)) return new Date(v < 1e12 ? v * 1000 : v);
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    // Out of a Date's range (a provider's garbage) is no date: an Invalid Date would throw where it is formatted.
+    const d = new Date(v < 1e12 ? v * 1000 : v);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
   if (typeof v === 'string' && v.trim()) {
     const d = new Date(v);
     return Number.isNaN(d.getTime()) ? null : d;

@@ -473,6 +473,7 @@ import { SiteRegistrar } from '../webmaster/sites.js';
 import { registerRankRoutes } from '../rank/routes.js';
 import { SocialFeedRepository } from '../social/repo.js';
 import { SocialFeedService, publicSourceUrl, type SocialContentOps } from '../social/service.js';
+import { dataFeedChannels, exportDataFeeds, importDataFeeds } from '../social/transfer.js';
 import { JsonSnapshotCache } from '../social/json-snapshot-cache.js';
 import { isPostChannel } from '@sitewright/schema';
 import { registerSocialRoutes } from '../social/routes.js';
@@ -6125,7 +6126,10 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       if (activeExports >= MAX_CONCURRENT_EXPORTS) {
         return reply.code(429).send({ error: 'too many project exports in progress; retry shortly' });
       }
-      const bundle = await contentRepo.assembleExportBundle(ctx, project);
+      // The data feeds' settings and progress (their posts and media are content, in the bundle already). An RSS or
+      // JSON address can carry a key: whole only in an export by agency staff, who alone see it.
+      const feeds = await exportDataFeeds(socialRepo, project.id, { staff: (await getPlatformRole(db, ctx.userId)) !== null });
+      const bundle = { ...(await contentRepo.assembleExportBundle(ctx, project)), ...(feeds.length > 0 ? { dataFeeds: feeds } : {}) };
       // Fail loudly if any section is past its (import-side) cap — better than shipping a backup
       // that can't be re-imported.
       const over = exportBundleOverCap(bundle);
@@ -6264,7 +6268,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
             const ownerCtx = { userId, projectId: project.id, role: 'owner' as const, actor: creator.actor };
             onProgress({ phase: 'content', detail: 'importing content' });
             // A creator is staff today; the rule is applied anyway, so a looser creator gate cannot reopen it.
-            const { imported } = await contentRepo.importBundle(ownerCtx, project, rewritten, await importOptionsFor(ownerCtx));
+            const { imported } = await contentRepo.importBundle(ownerCtx, project, rewritten, { ...(await importOptionsFor(ownerCtx)), dataFeedChannels: dataFeedChannels(rewritten.dataFeeds) });
             onProgress({ phase: 'media', detail: 'restoring media' });
             const media = await extractProjectMedia(
               parsed.zip,
@@ -6273,7 +6277,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
               DEFAULT_PROJECT_ZIP_LIMITS,
               (done, total) => onProgress({ phase: 'media', detail: `media ${done}/${total}` }),
             );
-            return { projectId: project.id, slug: newSlug, name: newName, imported, media };
+            const dataFeeds = await importDataFeeds(socialRepo, project.id, rewritten.dataFeeds ?? [], { media: new Set(rewritten.media.map((m) => m.id)) });
+            return { projectId: project.id, slug: newSlug, name: newName, imported, media, dataFeeds };
           } catch (err) {
             // Roll back the half-built project so a failed import leaves nothing behind.
             await projects.remove(project.id).catch((e) => req.log.warn({ err: e }, 'import rollback failed'));
@@ -6319,7 +6324,9 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         const source = await projects.get(req.params.projectId);
         if (source.deletedAt) throw new NotFoundError('project not found');
         const srcCtx = { userId, projectId: source.id, role, actor: creator.actor };
-        const bundle = await contentRepo.assembleExportBundle(srcCtx, source);
+        // As the export route: RSS and JSON addresses (they can carry a key) whole only for agency staff.
+        const feeds = await exportDataFeeds(socialRepo, source.id, { staff: (await getPlatformRole(db, userId)) !== null });
+        const bundle = { ...(await contentRepo.assembleExportBundle(srcCtx, source)), ...(feeds.length > 0 ? { dataFeeds: feeds } : {}) };
         const newSlug = await projects.availableSlug(source.slug);
         const newName = `${source.name} (copy)`.slice(0, 200);
         const project = await projects.create({ name: newName, slug: newSlug }, userId);
@@ -6327,8 +6334,10 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           // Inside the rollback: a creation that cannot be recorded must not leave a project behind.
           await creator.settle(project.id);
           const ownerCtx = { userId, projectId: project.id, role: 'owner' as const, actor: creator.actor };
-          await contentRepo.importBundle(ownerCtx, project, rewriteMediaSlug(bundle, source.slug, newSlug), await importOptionsFor(ownerCtx));
+          const copy = rewriteMediaSlug(bundle, source.slug, newSlug);
+          await contentRepo.importBundle(ownerCtx, project, copy, { ...(await importOptionsFor(ownerCtx)), dataFeedChannels: dataFeedChannels(copy.dataFeeds) });
           if (mediaStorage) await mediaStorage.copyProjectMedia(source.slug, newSlug);
+          await importDataFeeds(socialRepo, project.id, copy.dataFeeds ?? [], { media: new Set(copy.media.map((m) => m.id)) });
           return reply.code(201).send({ project: { ...project, role: 'owner' as const } });
         } catch (err) {
           await projects.remove(project.id).catch((e) => req.log.warn({ err: e }, 'duplicate rollback failed'));

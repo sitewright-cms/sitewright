@@ -15,10 +15,13 @@ import {
  * measured 2026-11-30).
  *
  * - Facebook: `apify/facebook-posts-scraper` (startUrls, resultsLimit, onlyPostsNewerThan as an ISO time — honoured to
- *   the minute). A video's file is `browser_native_hd_url` (or `_sd_`) somewhere inside its media object.
- * - Instagram: `apify/instagram-post-scraper` (username, resultsLimit, onlyPostsNewerThan).
- * - LinkedIn: `harvestapi/linkedin-company-posts` (targetUrls — a company page or a profile —, maxPosts, postedLimitDate). Its videos
- *   come as a streaming playlist, not a file: the download keeps their poster and link instead.
+ *   the minute —, onlyPostsOlderThan, which fills in older posts). A video's file is `browser_native_hd_url` (or `_sd_`)
+ *   somewhere inside its media object.
+ * - Instagram: `apify/instagram-post-scraper` (username, resultsLimit, onlyPostsNewerThan; nothing for older posts).
+ *   Its default `detailedData` charges a "post details" event on top of each post (measured: 10 posts, 10 of each).
+ * - LinkedIn: `harvestapi/linkedin-company-posts` (targetUrls — a company page or a profile —, maxPosts, postedLimitDate
+ *   for newer posts only; includeReposts / includeQuotePosts, off when shared posts are not kept). Its videos come as a
+ *   streaming playlist, not a file: the download keeps their poster and link instead.
  * - Pay per event, at the run's own prices (`pricingInfo`): each item written (★ including the "no_items" item a
  *   Facebook read with nothing new writes — measured: charged as a post), the run's start, and the date filter's
  *   add-on. The run's `chargedEventCounts` lag behind when it finishes, so the cost is counted from the items, and the
@@ -39,12 +42,14 @@ interface Actor {
   post: number;
   start: number;
   filter: number;
+  /** The "post details" event charged with each post, if the actor has one. */
+  details: number;
 }
 
 const ACTORS: Readonly<Record<SocialFetchRequest['channel'], Actor>> = {
-  facebook: { id: 'apify~facebook-posts-scraper', post: 0.005, start: 0.001, filter: 0.002 },
-  instagram: { id: 'apify~instagram-post-scraper', post: 0.0017, start: 0.0005, filter: 0 },
-  linkedin: { id: 'harvestapi~linkedin-company-posts', post: 0.002, start: 0.0001, filter: 0 },
+  facebook: { id: 'apify~facebook-posts-scraper', post: 0.005, start: 0.001, filter: 0.002, details: 0 },
+  instagram: { id: 'apify~instagram-post-scraper', post: 0.0017, start: 0.0005, filter: 0, details: 0.001 },
+  linkedin: { id: 'harvestapi~linkedin-company-posts', post: 0.002, start: 0.0001, filter: 0, details: 0 },
 };
 
 function errorFor(status: number, body: unknown): SocialProviderError {
@@ -231,20 +236,33 @@ export const apifySocial: SocialProvider = {
     return { token };
   },
 
+  canFill(channel) {
+    // Only the Facebook actor reads posts older than a date; the others read from the newest down.
+    return channel === 'facebook';
+  },
+
+  earlierEdge(_channel, at) {
+    // Its date filters are honoured to the minute.
+    return new Date(at.getTime() - 60_000);
+  },
+
   estimateCostUsd(posts, request) {
     const a = ACTORS[request.channel];
-    return a.start + posts * (a.post + (request.since ? a.filter : 0));
+    return a.start + posts * (a.post + a.details + (request.since || request.until ? a.filter : 0));
   },
 
   async submit(creds: SocialCredentials, request, io) {
     const a = ACTORS[request.channel];
     const since = request.since ? iso(request.since) : undefined;
+    const until = request.until && request.channel === 'facebook' ? iso(request.until) : undefined;
+    // Shared posts cost like any other: when the feed does not keep them, they are not read.
+    const shares = request.types.includes('share');
     const input: Json =
       request.channel === 'facebook'
-        ? { startUrls: [{ url: request.sourceUrl }], resultsLimit: request.limit, ...(since ? { onlyPostsNewerThan: since } : {}) }
+        ? { startUrls: [{ url: request.sourceUrl }], resultsLimit: request.limit, ...(since ? { onlyPostsNewerThan: since } : {}), ...(until ? { onlyPostsOlderThan: until } : {}) }
         : request.channel === 'instagram'
           ? { username: [request.handle], resultsLimit: request.limit, ...(since ? { onlyPostsNewerThan: since } : {}) }
-          : { targetUrls: [request.sourceUrl], maxPosts: request.limit, includeReposts: true, includeQuotePosts: true, ...(since ? { postedLimitDate: since } : {}) };
+          : { targetUrls: [request.sourceUrl], maxPosts: request.limit, includeReposts: shares, includeQuotePosts: shares, ...(since ? { postedLimitDate: since } : {}) };
     const cap = Math.max(MIN_RUN_CAP_USD, 3 * this.estimateCostUsd(request.limit, request, creds));
     const { body } = await callJson(
       'Apify',
@@ -273,7 +291,9 @@ export const apifySocial: SocialProvider = {
     const items = arr(
       (await callJson('Apify', fetchOf(io, true), `${API}/datasets/${dataset}/items?clean=true&format=json&limit=${ITEMS_MAX}`, token, { method: 'GET', timeoutMs: io.timeoutMs }, errorFor)).body,
     ).filter(isRecord);
-    const counted = eventPrice(run, 'actor-start', a.start) + items.length * (eventPrice(run, 'post', a.post) + (request.since ? eventPrice(run, 'filter-applied', a.filter) : 0));
+    const counted =
+      eventPrice(run, 'actor-start', a.start) +
+      items.length * (eventPrice(run, 'post', a.post) + (a.details > 0 ? eventPrice(run, 'post-details', a.details) : 0) + (request.since || request.until ? eventPrice(run, 'filter-applied', a.filter) : 0));
     const costUsd = Math.max(usage, counted);
     const read = READERS[request.channel];
     const posts: FetchedPost[] = [];

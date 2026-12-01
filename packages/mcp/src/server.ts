@@ -1724,7 +1724,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
         weekday: z.number().int().min(0).max(6).optional().describe('For a weekly feed: 0 = Monday … 6 = Sunday.'),
         fetchOnDeploy: z.boolean().optional().describe('Also fetch before every publish and deploy (they wait up to three minutes for the posts).'),
         timeZone: z.string().max(60).optional().describe('IANA time zone for hours, e.g. Africa/Windhoek.'),
-        postsPerFetch: z.number().int().min(1).max(50).optional(),
+        postsPerFetch: z.number().int().min(1).max(50).optional().describe('The most posts one fetch reads (and pays for). A fetch with fewer new posts spends the rest at once filling in skipped and older posts, up to maxPosts (Bright Data on every network, Apify on Facebook).'),
         maxPosts: z.number().int().min(1).max(200).optional().describe('Posts kept; older ones are deleted with their images and videos.'),
         postTypes: z.array(z.enum(['text', 'image', 'video', 'link', 'share'])).min(1).optional().describe('Kinds of post to keep.'),
       },

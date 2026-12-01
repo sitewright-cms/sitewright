@@ -61,7 +61,7 @@ import {
 import type { Database } from '../db/client.js';
 import { BOOKING_ENTITY_ID, content, projects, type ContentKind } from '../db/schema.js';
 import { ConflictError, ForbiddenError, NotFoundError, type ProjectContext } from './context.js';
-import { isSocialFeedDataset } from '@sitewright/schema';
+import { SOCIAL_CHANNEL_DATASETS, isSocialFeedDataset } from '@sitewright/schema';
 
 /** Why a feed's dataset refuses a write that did not come from the feed. */
 const SOCIAL_DATASET_MANAGED =
@@ -284,6 +284,11 @@ export interface ImportBundleOptions {
    * the built-in statistics for a non-staff caller.
    */
   keepStoredWebsite?: readonly (keyof WebsiteSettings)[];
+  /**
+   * The data feed channels the bundle brings a feed for (an export or a duplicate): their datasets, reserved to a
+   * feed, come in with it. Every other `social_*` dataset (a bundle without its feed) stays out.
+   */
+  dataFeedChannels?: ReadonlySet<string>;
 }
 
 /**
@@ -1464,15 +1469,17 @@ export class ContentRepository {
         await this.writeRow(exec, ctx, 'template', template.id, template);
         imported += 1;
       }
-      // A social feed's dataset is the feed's alone (see SOCIAL_CHANNEL_DATASETS): an import neither creates one nor
-      // writes over the project's own, and its posts stay out with it — a feed set up here fetches them again.
+      // A social feed's dataset is the feed's alone (see SOCIAL_CHANNEL_DATASETS): an import creates one, with its posts,
+      // only when the bundle brings its feed too (written after this, by the caller); never without.
+      const feedDatasets = new Set(Object.entries(SOCIAL_CHANNEL_DATASETS).filter(([channel]) => opts.dataFeedChannels?.has(channel)).map(([, dataset]) => dataset));
+      const reservedOut = (slug: string): boolean => isSocialFeedDataset(slug) && !feedDatasets.has(slug);
       for (const dataset of input.datasets) {
-        if (isSocialFeedDataset(dataset.slug) || isSocialFeedDataset(dataset.id)) continue;
+        if (reservedOut(dataset.slug) || reservedOut(dataset.id)) continue;
         await this.writeRow(exec, ctx, 'dataset', dataset.id, dataset);
         imported += 1;
       }
       for (const entry of importEntries) {
-        if (isSocialFeedDataset(entry.dataset)) continue;
+        if (reservedOut(entry.dataset)) continue;
         await this.writeRow(exec, ctx, 'entry', entry.id, entry);
         imported += 1;
       }

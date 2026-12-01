@@ -18,9 +18,22 @@ import {
  * - Instagram: "Posts" (`gd_lk5ns7kz21pck8jpis`), discovered by the account address.
  * - LinkedIn: "posts" (`gd_lyy3tktm25m4avu764`), discovered by the company address. Without a limit it reads every
  *   post it finds (70 for one company), so `limit_per_input` always caps it.
- * - `start_date` (an ISO time) narrows a `new` read to later posts. Facebook and LinkedIn honour it to the minute.
- *   Instagram honours only the DAY, and leaves that day itself out (a start of 26 Nov found none of 26 Nov's posts; a
- *   start of 25 Nov found them), so an Instagram read starts the day before; the posts already held drop out here.
+ * - `start_date` / `end_date` narrow a read to a window, both ends INCLUDED (measured 2026-12-01):
+ *   - Facebook: to the second. A start AT the newest post held returns that post again (and bills it); a start one
+ *     second later returns none. So a Facebook window starts a second after and ends a second before its edges, and
+ *     the posts at them (read already, kept or not) never come back.
+ *   - Instagram: whole days in US Pacific time. A start of 2026-11-30 found a post of 30 Nov 18:59 UTC; a start and end
+ *     of 2026-11-12 did not find one of 12 Nov 02:14 UTC (still 11 Nov in California).
+ *   - LinkedIn: loose. A start a millisecond after the newest post returned the one before it.
+ * - `posts_to_not_include` leaves posts out by id: Facebook takes the post id, Instagram only the NUMERIC media id (its
+ *   shortcode or address does not work), LinkedIn refuses the field. Instagram leaves them out before counting
+ *   `num_of_posts`, so the posts held that its day-wide window takes in are left out, and a read with nothing new
+ *   comes back empty — and free. Facebook leaves them out AFTER counting (one post asked for, the newest in the window
+ *   left out: none came back), which would make a read look short and end a fill early: it is not used there (the
+ *   one-second edges keep the posts read out of a Facebook window).
+ * - Instagram's `post_type: "Post"` reads only photo and carousel posts (no reels), newest first. "Reel" reads reels,
+ *   but not the newest first, so it is not used.
+ * - `num_of_posts` (`limit_per_input` for LinkedIn) counts newest first within the window.
  * - When nothing matches, the snapshot holds one ERROR record ("… for the specified period …", `dead_page`) instead
  *   of posts. That is an empty answer, not a failure — and a real dead page says otherwise.
  * - Billed per SUCCESSFUL record ($1.50 per 1,000 pay as you go); an error record is not. No price comes back, so each
@@ -35,15 +48,94 @@ interface Dataset {
   id: string;
   /** `type=discover_new&discover_by=…` for a dataset that discovers posts from a profile. */
   discover: string;
-  /** How `start_date` narrows it: to the minute, or only from the following day on. */
-  since: 'exact' | 'nextDay';
+  /** How its date window works: to the second, by Pacific day, or loosely. */
+  dates: 'exact' | 'pacificDay' | 'loose';
+  /** What `posts_to_not_include` takes, where it is used. */
+  exclude: 'mediaId' | null;
 }
 
 const DATASETS: Readonly<Record<SocialFetchRequest['channel'], Dataset>> = {
-  facebook: { id: 'gd_lkaxegm826bjpoo9m5', discover: '', since: 'exact' },
-  instagram: { id: 'gd_lk5ns7kz21pck8jpis', discover: '&type=discover_new&discover_by=url', since: 'nextDay' },
-  linkedin: { id: 'gd_lyy3tktm25m4avu764', discover: '&type=discover_new&discover_by=company_url', since: 'exact' },
+  facebook: { id: 'gd_lkaxegm826bjpoo9m5', discover: '', dates: 'exact', exclude: null },
+  instagram: { id: 'gd_lk5ns7kz21pck8jpis', discover: '&type=discover_new&discover_by=url', dates: 'pacificDay', exclude: 'mediaId' },
+  linkedin: { id: 'gd_lyy3tktm25m4avu764', discover: '&type=discover_new&discover_by=company_url', dates: 'loose', exclude: null },
 };
+
+/** Where Bright Data's Instagram dataset reads its dates. */
+const PACIFIC = 'America/Los_Angeles';
+const SHORTCODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/**
+ * An Instagram shortcode's numeric media id (what `posts_to_not_include` takes): the shortcode IS that number, written
+ * in base 64. Undefined for anything that is not a plain shortcode.
+ */
+export function instagramMediaId(shortcode: string): string | undefined {
+  if (!/^[A-Za-z0-9_-]{1,12}$/.test(shortcode)) return undefined;
+  let n = 0n;
+  for (const ch of shortcode) n = n * 64n + BigInt(SHORTCODE_ALPHABET.indexOf(ch));
+  return n.toString();
+}
+
+/** The calendar date (YYYY-MM-DD) an instant falls on in California. */
+export function pacificDate(at: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: PACIFIC, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+}
+
+/** The instant a California calendar date (YYYY-MM-DD) begins. */
+function pacificMidnight(date: string): Date {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  // Midnight UTC of that date, moved by California's offset there (−7 or −8 hours); asked twice across a change of clocks.
+  let at = Date.UTC(y, m - 1, d);
+  for (let i = 0; i < 2; i++) {
+    const wall = new Intl.DateTimeFormat('en-US', { timeZone: PACIFIC, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(at));
+    const get = (t: string): number => Number(wall.find((p) => p.type === t)?.value ?? 0);
+    const offset = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute')) - at;
+    at = Date.UTC(y, m - 1, d) - offset;
+  }
+  return new Date(at);
+}
+
+/** The calendar date after a YYYY-MM-DD date. */
+function nextDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * What a read asks Bright Data for: the window its dates can express, the posts held that window takes in (left out by
+ * id where the dataset can), and how many more posts to ask for so those cannot crowd out the ones wanted.
+ */
+export function brightDataInput(request: SocialFetchRequest): { input: Json; perInput: number } {
+  const ds = DATASETS[request.channel];
+  const input: Json = { url: request.sourceUrl };
+  // The window as the dataset reads it, which can take in posts outside the one asked for.
+  let from = request.since;
+  let to = request.until;
+  if (ds.dates === 'pacificDay') {
+    // Posts BEFORE `until`: its day, unless it is that day's very start.
+    const lastDay = request.until ? pacificDate(new Date(request.until.getTime() - 1)) : null;
+    if (request.since) input.start_date = pacificDate(request.since);
+    if (lastDay) input.end_date = lastDay;
+    from = request.since ? pacificMidnight(pacificDate(request.since)) : null;
+    to = lastDay ? new Date(pacificMidnight(nextDate(lastDay)).getTime() - 1) : null;
+  } else if (ds.dates === 'exact') {
+    from = request.since ? new Date(request.since.getTime() + 1000) : null;
+    to = request.until ? new Date(request.until.getTime() - 1000) : null;
+    if (from) input.start_date = iso(from);
+    if (to) input.end_date = iso(to);
+  } else {
+    if (request.since) input.start_date = iso(request.since);
+    if (request.until) input.end_date = iso(request.until);
+  }
+  // Only a window's edges take in posts held; a read for the latest (no window) asks for them as they come.
+  const inWindow = from || to ? request.held.filter((p) => (!from || p.postedAt >= from) && (!to || p.postedAt <= to)) : [];
+  const ids = ds.exclude === 'mediaId' ? inWindow.map((p) => instagramMediaId(p.id)).filter((x): x is string => x !== undefined) : [];
+  if (ids.length > 0) input.posts_to_not_include = ids;
+  const perInput = request.limit;
+  if (request.channel !== 'linkedin') input.num_of_posts = perInput;
+  // Photos and carousels only, when videos are not kept: Instagram's reels are then not read, nor paid for.
+  if (request.channel === 'instagram' && !request.types.includes('video') && request.types.includes('image')) input.post_type = 'Post';
+  return { input, perInput };
+}
 
 const NO_POSTS_RE = /for the specified period/i;
 
@@ -194,22 +286,28 @@ export const brightDataSocial: SocialProvider = {
     return out;
   },
 
+  canFill() {
+    return true;
+  },
+
+  earlierEdge(channel, at) {
+    const dates = DATASETS[channel].dates;
+    if (dates === 'exact') return new Date(at.getTime() - 1000);
+    // The start of `at`'s Pacific day (a read before it ends on the day before); a loose window steps a whole day.
+    return dates === 'pacificDay' ? pacificMidnight(pacificDate(new Date(at.getTime() - 1))) : new Date(at.getTime() - 86_400_000);
+  },
+
   estimateCostUsd(posts, _request, creds) {
     return posts * pricePerRecord(creds);
   },
 
   async submit(creds, request, io) {
     const ds = DATASETS[request.channel];
-    const input: Json = { url: request.sourceUrl };
-    if (request.channel !== 'linkedin') input.num_of_posts = request.limit;
-    if (request.since) {
-      // A start that counts only from the next day goes one day back (the UTC midnight before), so nothing newer is missed.
-      input.start_date = ds.since === 'exact' ? iso(request.since) : `${iso(new Date(request.since.getTime() - 86_400_000)).slice(0, 10)}T00:00:00.000Z`;
-    }
+    const { input, perInput } = brightDataInput(request);
     const { body } = await callJson(
       'Bright Data',
       fetchOf(io),
-      `${API}/datasets/v3/trigger?dataset_id=${ds.id}&include_errors=true&limit_per_input=${request.limit}${request.channel === 'linkedin' && /linkedin\.com\/in\//.test(request.sourceUrl) ? '&type=discover_new&discover_by=profile_url' : ds.discover}`,
+      `${API}/datasets/v3/trigger?dataset_id=${ds.id}&include_errors=true&limit_per_input=${perInput}${request.channel === 'linkedin' && /linkedin\.com\/in\//.test(request.sourceUrl) ? '&type=discover_new&discover_by=profile_url' : ds.discover}`,
       creds.apiKey ?? '',
       { method: 'POST', body: [input], timeoutMs: io.timeoutMs },
       errorFor,

@@ -31,6 +31,32 @@ export interface FeedConfig {
   postTypes: SocialPostType[];
 }
 
+/** A window a read may have skipped: posts after `after` and before `before`. */
+export interface FillGap {
+  after: Date;
+  before: Date;
+}
+
+/**
+ * What a quiet read's spare posts fill in (see `SocialFeedService`): the windows a full read may have skipped, newest
+ * first; how far back the read for older posts has got (`olderBefore`), how many posts it has read (`olderRead`) and
+ * whether it is done (`olderDone`); when a fill last failed (`failedAt`: the next waits a while).
+ */
+export interface FeedFill {
+  gaps: FillGap[];
+  olderBefore: Date | null;
+  olderDone: boolean;
+  olderRead: number;
+  failedAt: Date | null;
+}
+
+/** The most skipped windows a feed remembers: past that, the oldest is given up. */
+export const FILL_GAPS_MAX = 5;
+
+export const EMPTY_FILL: FeedFill = { gaps: [], olderBefore: null, olderDone: false, olderRead: 0, failedAt: null };
+
+export type FeedJobKind = 'new' | 'full' | 'fill';
+
 export interface Feed {
   id: string;
   projectId: string;
@@ -45,7 +71,8 @@ export interface Feed {
   lastError: { message: string; at: Date } | null;
   newestPostAt: Date | null;
   lastSlotAt: Date | null;
-  job: { provider: string; ref: string | null; kind: 'new' | 'full'; since: Date | null; startedAt: Date; chargeId: string | null } | null;
+  fill: FeedFill;
+  job: { provider: string; ref: string | null; kind: FeedJobKind; since: Date | null; until: Date | null; limit: number | null; startedAt: Date; chargeId: string | null } | null;
   createdAt: Date;
 }
 
@@ -76,6 +103,36 @@ function configOf(raw: unknown): FeedConfig {
   };
 }
 
+/** A stored fill state, read leniently: anything unreadable starts over empty. */
+function fillOf(raw: unknown): FeedFill {
+  const f = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const ms = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+  const gaps = (Array.isArray(f.gaps) ? f.gaps : [])
+    .map((g): FillGap | null => {
+      const after = ms((g as Record<string, unknown> | null)?.after);
+      const before = ms((g as Record<string, unknown> | null)?.before);
+      return after !== null && before !== null && before > after ? { after: new Date(after), before: new Date(before) } : null;
+    })
+    .filter((g): g is FillGap => g !== null)
+    .slice(0, FILL_GAPS_MAX);
+  const olderBefore = ms(f.olderBefore);
+  const failedAt = ms(f.failedAt);
+  const olderRead = typeof f.olderRead === 'number' && Number.isInteger(f.olderRead) && f.olderRead > 0 ? f.olderRead : 0;
+  return { gaps, olderBefore: olderBefore === null ? null : new Date(olderBefore), olderDone: f.olderDone === true, olderRead, failedAt: failedAt === null ? null : new Date(failedAt) };
+}
+
+/** The fill state as stored: NULL when there is nothing to remember. */
+function fillRow(fill: FeedFill): FeedRow['fill'] {
+  if (fill.gaps.length === 0 && fill.olderBefore === null && !fill.olderDone && fill.olderRead === 0 && fill.failedAt === null) return null;
+  return {
+    gaps: fill.gaps.slice(0, FILL_GAPS_MAX).map((g) => ({ after: g.after.getTime(), before: g.before.getTime() })),
+    olderBefore: fill.olderBefore?.getTime() ?? null,
+    olderDone: fill.olderDone,
+    olderRead: fill.olderRead,
+    failedAt: fill.failedAt?.getTime() ?? null,
+  };
+}
+
 function feedOf(r: FeedRow): Feed {
   const provider = SocialProviderIdSchema.safeParse(r.provider);
   return {
@@ -92,9 +149,10 @@ function feedOf(r: FeedRow): Feed {
     lastError: r.lastError && r.lastErrorAt ? { message: r.lastError, at: r.lastErrorAt } : null,
     newestPostAt: r.newestPostAt,
     lastSlotAt: r.lastSlotAt,
+    fill: fillOf(r.fill),
     job:
       r.jobStartedAt && r.jobProvider && r.jobKind
-        ? { provider: r.jobProvider, ref: r.jobRef, kind: r.jobKind, since: r.jobSince, startedAt: r.jobStartedAt, chargeId: r.jobChargeId }
+        ? { provider: r.jobProvider, ref: r.jobRef, kind: r.jobKind, since: r.jobSince, until: r.jobUntil, limit: r.jobLimit, startedAt: r.jobStartedAt, chargeId: r.jobChargeId }
         : null,
     createdAt: r.createdAt,
   };
@@ -136,15 +194,44 @@ export class SocialFeedRepository {
     return (await this.getById(id))!;
   }
 
-  async update(id: string, patch: Partial<{ sourceUrl: string; provider: SocialProviderId | null; enabled: boolean; config: FeedConfig; resetSource: boolean }>): Promise<void> {
-    const { resetSource, ...set } = patch;
+  /**
+   * Changes a feed's settings. `resetSource` starts it over (a new page or account, or kinds of post wanted that were
+   * not before); `resetOlder` lets the read for older posts go on again (more posts kept than before).
+   */
+  async update(id: string, patch: Partial<{ sourceUrl: string; provider: SocialProviderId | null; enabled: boolean; config: FeedConfig; resetSource: boolean; resetOlder: boolean }>): Promise<void> {
+    const { resetSource, resetOlder, ...set } = patch;
+    let fill: FeedRow['fill'] | undefined;
+    if (resetSource) fill = null;
+    else if (resetOlder) {
+      // From the oldest post held: retention may have deleted posts newer than where the read for older ones had got.
+      const current = await this.getById(id);
+      if (current) fill = fillRow({ ...current.fill, olderBefore: null, olderDone: false, olderRead: 0 });
+    }
     await this.db
       .update(socialFeeds)
       .set({
         ...set,
         // A new page or account starts over: its posts are not the old one's, and its first read takes the latest.
         ...(resetSource ? { newestPostAt: null, lastSlotAt: null, sourceName: null, lastError: null, lastErrorAt: null } : {}),
+        ...(fill !== undefined ? { fill } : {}),
         updatedAt: new Date(),
+      })
+      .where(eq(socialFeeds.id, id));
+  }
+
+  /**
+   * Sets where a feed's reads had got (a feed brought in by an import or a duplicate): its source's name, its newest
+   * post and when its posts were fetched — and, for one that came without its address, why it needs one.
+   */
+  async restore(id: string, state: { sourceName: string | null; newestPostAt: Date | null; lastSuccessAt: Date | null; lastSlotAt: Date | null; lastError?: string }): Promise<void> {
+    await this.db
+      .update(socialFeeds)
+      .set({
+        sourceName: state.sourceName,
+        newestPostAt: state.newestPostAt,
+        lastSuccessAt: state.lastSuccessAt,
+        lastSlotAt: state.lastSlotAt,
+        ...(state.lastError ? { lastError: state.lastError.slice(0, 500), lastErrorAt: new Date() } : {}),
       })
       .where(eq(socialFeeds.id, id));
   }
@@ -223,7 +310,7 @@ export class SocialFeedRepository {
    */
   async claim(
     feed: Feed,
-    job: { provider: string; kind: 'new' | 'full'; since: Date | null; estimateMicros: number; budgetMicros?: number; slotAt?: Date | null },
+    job: { provider: string; kind: FeedJobKind; since: Date | null; until?: Date | null; limit?: number | null; estimateMicros: number; budgetMicros?: number; slotAt?: Date | null },
     now = new Date(),
   ): Promise<string | null | 'budget'> {
     let chargeId: string | null = null;
@@ -238,7 +325,7 @@ export class SocialFeedRepository {
     }
     const res = await this.db
       .update(socialFeeds)
-      .set({ jobProvider: job.provider, jobRef: null, jobKind: job.kind, jobSince: job.since, jobStartedAt: now, jobChargeId: chargeId, ...(job.slotAt ? { lastSlotAt: job.slotAt } : {}) })
+      .set({ jobProvider: job.provider, jobRef: null, jobKind: job.kind, jobSince: job.since, jobUntil: job.until ?? null, jobLimit: job.limit ?? null, jobStartedAt: now, jobChargeId: chargeId, ...(job.slotAt ? { lastSlotAt: job.slotAt } : {}) })
       .where(and(eq(socialFeeds.id, feed.id), isNull(socialFeeds.jobStartedAt)));
     if (res.rowsAffected !== 1) {
       // Someone else holds the feed: the estimate booked a moment ago was for nothing.
@@ -254,7 +341,8 @@ export class SocialFeedRepository {
 
   /**
    * Ends the read: the job is cleared and the outcome recorded. `costMicros` (when known) replaces the estimate;
-   * `refund` deletes it (the provider refused before anything ran).
+   * `refund` deletes it (the provider refused before anything ran). `quiet` (a read that fills in older posts) leaves
+   * the feed's last fetch, success and error as they were.
    */
   async finish(
     feed: Feed,
@@ -266,6 +354,9 @@ export class SocialFeedRepository {
       slotAt?: Date | null;
       costMicros?: number;
       refund?: boolean;
+      /** What is left to fill in, as the read leaves it. */
+      fill?: FeedFill;
+      quiet?: boolean;
     },
     now = new Date(),
   ): Promise<void> {
@@ -283,13 +374,20 @@ export class SocialFeedRepository {
         jobRef: null,
         jobKind: null,
         jobSince: null,
+        jobUntil: null,
+        jobLimit: null,
         jobStartedAt: null,
         jobChargeId: null,
-        lastFetchAt: now,
-        ...(outcome.ok ? { lastSuccessAt: now, lastError: null, lastErrorAt: null } : { lastError: (outcome.error ?? 'the read failed').slice(0, 500), lastErrorAt: now }),
+        ...(outcome.quiet
+          ? {}
+          : {
+              lastFetchAt: now,
+              ...(outcome.ok ? { lastSuccessAt: now, lastError: null, lastErrorAt: null } : { lastError: (outcome.error ?? 'the read failed').slice(0, 500), lastErrorAt: now }),
+            }),
         ...(outcome.newestPostAt !== undefined ? { newestPostAt: outcome.newestPostAt } : {}),
         ...(outcome.sourceName ? { sourceName: outcome.sourceName } : {}),
         ...(outcome.slotAt !== undefined ? { lastSlotAt: outcome.slotAt } : {}),
+        ...(outcome.fill !== undefined ? { fill: fillRow(outcome.fill) } : {}),
       })
       .where(eq(socialFeeds.id, feed.id));
   }
@@ -369,10 +467,14 @@ export class SocialFeedRepository {
    * Their estimate stays booked: whether the provider got the request is not known.
    */
   async releaseStale(olderThan: Date, now = new Date()): Promise<number> {
-    const res = await this.db
+    const stale = and(isNotNull(socialFeeds.jobStartedAt), isNull(socialFeeds.jobRef), lt(socialFeeds.jobStartedAt, olderThan));
+    const cleared = { jobProvider: null, jobKind: null, jobSince: null, jobUntil: null, jobLimit: null, jobStartedAt: null, jobChargeId: null };
+    // A fill is quiet (see `finish`): an interrupted one leaves the feed's shown state alone.
+    const fills = await this.db.update(socialFeeds).set(cleared).where(and(stale, eq(socialFeeds.jobKind, 'fill')));
+    const reads = await this.db
       .update(socialFeeds)
-      .set({ jobProvider: null, jobKind: null, jobSince: null, jobStartedAt: null, jobChargeId: null, lastError: 'the fetch was interrupted', lastErrorAt: now, lastFetchAt: now })
-      .where(and(isNotNull(socialFeeds.jobStartedAt), isNull(socialFeeds.jobRef), lt(socialFeeds.jobStartedAt, olderThan)));
-    return res.rowsAffected;
+      .set({ ...cleared, lastError: 'the fetch was interrupted', lastErrorAt: now, lastFetchAt: now })
+      .where(stale);
+    return fills.rowsAffected + reads.rowsAffected;
   }
 }

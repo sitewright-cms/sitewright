@@ -264,14 +264,37 @@ describe('Bright Data: trigger, wait, read the snapshot', () => {
     expect(brightDataInput(request('instagram', { until: new Date('2026-05-25T07:00:00Z') })).input).toMatchObject({ end_date: '2026-05-24' });
   });
 
-  it('a crowded read steps past its edge: a second (Facebook), the Pacific day (Instagram, across a change of clocks), a day (LinkedIn)', () => {
+  it('a crowded read steps past its edge: a second (Facebook), the Pacific day (Instagram, across a change of clocks), the UTC day (LinkedIn)', () => {
     const at = new Date('2026-11-01T09:30:00Z'); // 1 Nov, 01:30 PST — the clocks went back at 02:00 PDT that night
     expect(brightDataSocial.earlierEdge('facebook', at)).toEqual(new Date('2026-11-01T09:29:59Z'));
     expect(brightDataSocial.earlierEdge('instagram', at)).toEqual(new Date('2026-11-01T07:00:00Z')); // midnight PDT
     expect(brightDataSocial.earlierEdge('instagram', new Date('2026-11-01T07:00:00Z'))).toEqual(new Date('2026-10-31T07:00:00Z'));
     expect(brightDataSocial.earlierEdge('instagram', new Date('2026-03-08T12:00:00Z'))).toEqual(new Date('2026-03-08T08:00:00Z')); // midnight PST, clocks go forward at 02:00
-    expect(brightDataSocial.earlierEdge('linkedin', at)).toEqual(new Date('2026-10-31T09:30:00Z'));
+    expect(brightDataSocial.earlierEdge('linkedin', at)).toEqual(new Date('2026-11-01T00:00:00Z'));
+    expect(brightDataSocial.earlierEdge('linkedin', new Date('2026-11-01T00:00:00Z'))).toEqual(new Date('2026-10-31T00:00:00Z'));
     expect(apifySocial.earlierEdge('facebook', at)).toEqual(new Date('2026-11-01T09:29:00Z'));
+  });
+
+  it('LinkedIn reads whole UTC days: a read for older posts asks on top for each held post its last day brings back first', () => {
+    // Held: the newest of four posts on 26 Nov (the read's end), one on a later day, the newest before them (its start).
+    const until = new Date('2026-11-26T18:55:55.764Z');
+    const since = new Date('2026-11-23T07:02:14.369Z');
+    const held = [
+      { id: '7531792876763058176', postedAt: until },
+      { id: '7533032335890587648', postedAt: new Date('2026-11-30T05:01:05.848Z') },
+      { id: '7530526107218071552', postedAt: since },
+    ];
+    const li = request('linkedin', { since, until, limit: 1, held });
+    expect(brightDataInput(li)).toEqual({ input: { url: 'https://www.linkedin.com/company/acme/', start_date: '2026-11-23T07:02:14.369Z', end_date: '2026-11-26T18:55:55.763Z' }, perInput: 1 });
+    // The one at `until` comes back first; the later day's is outside the window, the start's comes after the wanted ones.
+    expect(brightDataSocial.heldAhead(li)).toBe(1);
+    // Ending at a day's very start: the day before, and nothing of the day it ends at comes back.
+    expect(brightDataSocial.heldAhead(request('linkedin', { until: new Date('2026-11-26T00:00:00Z'), held: [{ id: '1', postedAt: new Date('2026-11-26T00:00:00Z') }] }))).toBe(0);
+    // A read for the latest has no end; Facebook's ends a second before, Instagram leaves them out by id; Apify steps past.
+    expect(brightDataSocial.heldAhead(request('linkedin', { since: until, held }))).toBe(0);
+    expect(brightDataSocial.heldAhead(request('facebook', { until, held }))).toBe(0);
+    expect(brightDataSocial.heldAhead(request('instagram', { until, held }))).toBe(0);
+    expect(apifySocial.heldAhead(request('facebook', { until, held }))).toBe(0);
   });
 
   it('a read for the latest (no window) leaves nothing out: on Facebook that would cost it posts it should read', () => {

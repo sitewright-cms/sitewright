@@ -1455,11 +1455,12 @@ export const socialFeeds = sqliteTable(
     /** The hour slot (UTC ms of its start) the last scheduled fetch served, so a slot runs once. */
     lastSlotAt: integer('last_slot_at', { mode: 'timestamp_ms' }),
     /**
-     * What is left to fill in with a quiet read's spare posts (ms): `{ gaps: [{after, before}], olderBefore, olderDone,
-     * olderRead, failedAt }` — the windows a full read may have skipped, how far back the read for older posts has got
-     * and how many it has read, and when a fill last failed. NULL: none.
+     * What is left to fill in with a quiet read's spare posts (ms): `{ gaps: [{after, before, ahead}], olderBefore,
+     * olderAhead, olderDone, olderRead, failedAt }` — the windows a full read may have skipped, how far back the read
+     * for older posts has got and how many it has read, how many posts crowded a window's last read, and when a fill
+     * last failed. NULL: none.
      */
-    fill: text('fill', { mode: 'json' }).$type<{ gaps?: Array<{ after: number; before: number }>; olderBefore?: number | null; olderDone?: boolean; olderRead?: number; failedAt?: number | null }>(),
+    fill: text('fill', { mode: 'json' }).$type<{ gaps?: Array<{ after: number; before: number; ahead?: number }>; olderBefore?: number | null; olderAhead?: number; olderDone?: boolean; olderRead?: number; failedAt?: number | null }>(),
     /**
      * A fetch under way at the provider: its provider, its reference there (a snapshot or run id), what it asked for
      * (`new` = posts after `jobSince`, `full` = the latest, `fill` = posts after `jobSince` (when set) and before

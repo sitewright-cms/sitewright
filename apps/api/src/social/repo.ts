@@ -31,20 +31,26 @@ export interface FeedConfig {
   postTypes: SocialPostType[];
 }
 
-/** A window a read may have skipped: posts after `after` and before `before`. */
+/**
+ * A window a read may have skipped: posts after `after` and before `before`; `ahead`, how many posts from `before` on
+ * crowded its last read (they come back first: the next asks for them on top).
+ */
 export interface FillGap {
   after: Date;
   before: Date;
+  ahead: number;
 }
 
 /**
  * What a quiet read's spare posts fill in (see `SocialFeedService`): the windows a full read may have skipped, newest
- * first; how far back the read for older posts has got (`olderBefore`), how many posts it has read (`olderRead`) and
- * whether it is done (`olderDone`); when a fill last failed (`failedAt`: the next waits a while).
+ * first; how far back the read for older posts has got (`olderBefore`), how many posts crowded its last read
+ * (`olderAhead`, as a gap's `ahead`), how many posts it has read (`olderRead`) and whether it is done (`olderDone`);
+ * when a fill last failed (`failedAt`: the next waits a while).
  */
 export interface FeedFill {
   gaps: FillGap[];
   olderBefore: Date | null;
+  olderAhead: number;
   olderDone: boolean;
   olderRead: number;
   failedAt: Date | null;
@@ -53,7 +59,7 @@ export interface FeedFill {
 /** The most skipped windows a feed remembers: past that, the oldest is given up. */
 export const FILL_GAPS_MAX = 5;
 
-export const EMPTY_FILL: FeedFill = { gaps: [], olderBefore: null, olderDone: false, olderRead: 0, failedAt: null };
+export const EMPTY_FILL: FeedFill = { gaps: [], olderBefore: null, olderAhead: 0, olderDone: false, olderRead: 0, failedAt: null };
 
 export type FeedJobKind = 'new' | 'full' | 'fill';
 
@@ -107,26 +113,35 @@ function configOf(raw: unknown): FeedConfig {
 function fillOf(raw: unknown): FeedFill {
   const f = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const ms = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+  const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0);
   const gaps = (Array.isArray(f.gaps) ? f.gaps : [])
     .map((g): FillGap | null => {
-      const after = ms((g as Record<string, unknown> | null)?.after);
-      const before = ms((g as Record<string, unknown> | null)?.before);
-      return after !== null && before !== null && before > after ? { after: new Date(after), before: new Date(before) } : null;
+      const raw = (g ?? {}) as Record<string, unknown>;
+      const after = ms(raw.after);
+      const before = ms(raw.before);
+      return after !== null && before !== null && before > after ? { after: new Date(after), before: new Date(before), ahead: count(raw.ahead) } : null;
     })
     .filter((g): g is FillGap => g !== null)
     .slice(0, FILL_GAPS_MAX);
   const olderBefore = ms(f.olderBefore);
   const failedAt = ms(f.failedAt);
-  const olderRead = typeof f.olderRead === 'number' && Number.isInteger(f.olderRead) && f.olderRead > 0 ? f.olderRead : 0;
-  return { gaps, olderBefore: olderBefore === null ? null : new Date(olderBefore), olderDone: f.olderDone === true, olderRead, failedAt: failedAt === null ? null : new Date(failedAt) };
+  return {
+    gaps,
+    olderBefore: olderBefore === null ? null : new Date(olderBefore),
+    olderAhead: count(f.olderAhead),
+    olderDone: f.olderDone === true,
+    olderRead: count(f.olderRead),
+    failedAt: failedAt === null ? null : new Date(failedAt),
+  };
 }
 
 /** The fill state as stored: NULL when there is nothing to remember. */
 function fillRow(fill: FeedFill): FeedRow['fill'] {
-  if (fill.gaps.length === 0 && fill.olderBefore === null && !fill.olderDone && fill.olderRead === 0 && fill.failedAt === null) return null;
+  if (fill.gaps.length === 0 && fill.olderBefore === null && fill.olderAhead === 0 && !fill.olderDone && fill.olderRead === 0 && fill.failedAt === null) return null;
   return {
-    gaps: fill.gaps.slice(0, FILL_GAPS_MAX).map((g) => ({ after: g.after.getTime(), before: g.before.getTime() })),
+    gaps: fill.gaps.slice(0, FILL_GAPS_MAX).map((g) => ({ after: g.after.getTime(), before: g.before.getTime(), ...(g.ahead > 0 ? { ahead: g.ahead } : {}) })),
     olderBefore: fill.olderBefore?.getTime() ?? null,
+    ...(fill.olderAhead > 0 ? { olderAhead: fill.olderAhead } : {}),
     olderDone: fill.olderDone,
     olderRead: fill.olderRead,
     failedAt: fill.failedAt?.getTime() ?? null,
@@ -205,7 +220,7 @@ export class SocialFeedRepository {
     else if (resetOlder) {
       // From the oldest post held: retention may have deleted posts newer than where the read for older ones had got.
       const current = await this.getById(id);
-      if (current) fill = fillRow({ ...current.fill, olderBefore: null, olderDone: false, olderRead: 0 });
+      if (current) fill = fillRow({ ...current.fill, olderBefore: null, olderAhead: 0, olderDone: false, olderRead: 0 });
     }
     await this.db
       .update(socialFeeds)

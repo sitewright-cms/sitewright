@@ -46,15 +46,37 @@ function readPage(input: { start_date?: string; end_date?: string; num_of_posts?
   return posts.length > 0 ? posts : [{ error: 'Posts for the specified period were not found', error_code: 'dead_page' }];
 }
 
+/** When set, a LINKEDIN COMPANY PAGE as Bright Data reads it: the snapshot answers the last trigger's window from these. */
+let liPage: Array<{ id: string; url: string; date_posted: string; post_text: string; use_url: string; user_id: string }> | null;
+
+/**
+ * Bright Data's LinkedIn dataset as measured (2026-12-01): start and end dates are whole UTC days, both included;
+ * newest first, at most `limit_per_input`; no record at all when nothing matches.
+ */
+function readLinkedIn(input: { start_date?: string; end_date?: string }, limit: number): unknown[] {
+  const day = (at: string): string => at.slice(0, 10);
+  return (liPage ?? [])
+    .filter((p) => (!input.start_date || day(p.date_posted) >= day(input.start_date)) && (!input.end_date || day(p.date_posted) <= day(input.end_date)))
+    .sort((a, b) => b.date_posted.localeCompare(a.date_posted))
+    .slice(0, limit);
+}
+
 const fakeBrightData: FetchLike = async (url, init) => {
   bdCalls.push({ url, body: init.body ? JSON.parse(init.body) : undefined });
   const path = new URL(url).pathname;
   const json = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
-  if (path === '/datasets/v3/trigger') return json({ snapshot_id: 'sd_test12345' });
+  if (path === '/datasets/v3/trigger') {
+    const input = (JSON.parse(init.body ?? '[{}]') as Array<Record<string, unknown>>)[0]!;
+    // LinkedIn refuses the field.
+    if (url.includes('gd_lyy3tktm25m4avu764') && 'posts_to_not_include' in input) return { ok: false, status: 400, text: async () => '{"error":"validation_error"}' };
+    return json({ snapshot_id: 'sd_test12345' });
+  }
   if (path.startsWith('/datasets/v3/progress/')) return json({ status: progress });
   if (path.startsWith('/datasets/v3/snapshot/')) {
     const trigger = [...bdCalls].reverse().find((c) => new URL(c.url).pathname === '/datasets/v3/trigger');
-    return json(page ? readPage((trigger?.body as Array<Record<string, never>>)[0]!) : records);
+    const input = (trigger?.body as Array<Record<string, never>>)[0]!;
+    if (liPage && trigger?.url.includes('gd_lyy3tktm25m4avu764')) return json(readLinkedIn(input, Number(new URL(trigger.url).searchParams.get('limit_per_input'))));
+    return json(page ? readPage(input) : records);
   }
   if (path === '/datasets/v3/snapshots') return json([]);
   return { ok: false, status: 404, text: async () => '{}' };
@@ -87,6 +109,7 @@ beforeEach(async () => {
   mediaFetches = [];
   records = [];
   page = null;
+  liPage = null;
   progress = 'ready';
   jsonDoc = '{"title":"Opening hours","days":["Mon","Tue"]}';
   const db = await makeTestDb();
@@ -335,6 +358,117 @@ describe('quiet reads fill in', () => {
     await fetchNow();
     expect(await held()).toEqual(['900', '901', '902', 'n900', 'n901', 'n902', 'n903', 'n904']);
     expect(triggers().at(-1)).toMatchObject({ start_date: new Date(Date.parse(page[5]!.date_posted) + 1000).toISOString(), end_date: new Date(Date.parse(page[2]!.date_posted) - 1000).toISOString() });
+  });
+
+  it("LinkedIn's whole-day windows: a busy day comes in a post a quiet fetch, asking on top for the held ones its day brings back first", async () => {
+    const post = (n: number, at: string) => ({
+      id: `753100000000000${n}`,
+      url: `https://www.linkedin.com/posts/namibpharmacy_x-activity-753100000000000${n}-AAAA`,
+      date_posted: at,
+      post_text: `Post ${n}`,
+      use_url: 'https://www.linkedin.com/company/namibpharmacy',
+      user_id: 'namibpharmacy',
+    });
+    liPage = [post(1010, '2026-11-20T09:00:00.000Z')];
+    await brightDataForSocial();
+    const put = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/linkedin`, ...as(ctx.dev.t), payload: { sourceUrl: 'linkedin.com/company/namibpharmacy', provider: 'brightdata', postsPerFetch: 1, maxPosts: 5 } });
+    expect(put.statusCode, put.body).toBe(201);
+    await service.tick(); // the first, scheduled read
+    await service.tick();
+    const fetchLinkedIn = async (): Promise<void> => {
+      const r = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/linkedin/fetch`, ...as(ctx.dev.t) });
+      expect(r.statusCode, r.body).toBe(200);
+      await service.tick();
+      await service.tick();
+    };
+    const heldIds = async (): Promise<string[]> => (await entries('social_linkedin')).map((e) => e.values.post_id as string).sort();
+    const liTriggers = (): Array<Record<string, unknown>> =>
+      bdCalls.filter((c) => new URL(c.url).pathname === '/datasets/v3/trigger').map((c) => ({ limit: Number(new URL(c.url).searchParams.get('limit_per_input')), ...(c.body as Array<Record<string, unknown>>)[0]! }));
+
+    // Four posts on one day; a fetch takes one, the newest.
+    liPage = [post(1014, '2026-11-26T14:00:00.000Z'), post(1013, '2026-11-26T12:00:00.000Z'), post(1012, '2026-11-26T10:00:00.000Z'), post(1011, '2026-11-26T08:00:00.000Z'), ...liPage];
+    await fetchLinkedIn();
+    expect(await heldIds()).toEqual(['7531000000000001010', '7531000000000001014']);
+
+    // A quiet fetch fills in: the day's window brings the held ones back first, so it asks for them on top — and, paying
+    // for them again, takes as many skipped ones with them.
+    await fetchLinkedIn();
+    expect(await heldIds()).toContain('7531000000000001013');
+    await fetchLinkedIn();
+    expect(await heldIds()).toEqual(['7531000000000001010', '7531000000000001011', '7531000000000001012', '7531000000000001013', '7531000000000001014']);
+    const fills = liTriggers().filter((t) => t.end_date);
+    expect(fills.map((t) => t.limit)).toEqual([2, 4]);
+    expect(fills[0]).toMatchObject({ start_date: '2026-11-20T09:00:00.000Z', end_date: '2026-11-26T13:59:59.999Z' });
+
+    // The next fill comes back short (the post before the window and no more): read through, it closes.
+    await fetchLinkedIn();
+    expect(liTriggers().at(-1)).toMatchObject({ limit: 8 });
+    const before = liTriggers().length;
+    await fetchLinkedIn();
+    expect(liTriggers()).toHaveLength(before + 1); // nothing left to fill in (and no room for older posts)
+  });
+
+  it('a fill crowded by posts of kinds the feed does not keep asks for them on top next time, rather than giving the day up', async () => {
+    const own = (n: number, at: string) => ({ id: `753200000000000${n}`, url: `https://www.linkedin.com/posts/namibpharmacy_x-activity-753200000000000${n}-AAAA`, date_posted: at, post_text: `Post ${n}`, use_url: 'https://www.linkedin.com/company/namibpharmacy', user_id: 'namibpharmacy' });
+    // Someone else's post passed on: a shared post, which this feed does not keep.
+    const repost = (n: number, at: string) => ({ ...own(n, at), url: `https://www.linkedin.com/posts/someone_x-activity-753200000000000${n}-AAAA`, use_url: 'https://www.linkedin.com/in/someone', user_id: 'someone' });
+    liPage = [own(1000, '2026-11-20T09:00:00.000Z')];
+    await brightDataForSocial();
+    const put = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/linkedin`, ...as(ctx.dev.t), payload: { sourceUrl: 'linkedin.com/company/namibpharmacy', provider: 'brightdata', postsPerFetch: 2, maxPosts: 10, postTypes: ['text', 'image', 'video', 'link'] } });
+    expect(put.statusCode, put.body).toBe(201);
+    await service.tick();
+    await service.tick();
+    const fetchLinkedIn = async (): Promise<void> => {
+      const r = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/linkedin/fetch`, ...as(ctx.dev.t) });
+      expect(r.statusCode, r.body).toBe(200);
+      await service.tick();
+      await service.tick();
+    };
+    const heldIds = async (): Promise<string[]> => (await entries('social_linkedin')).map((e) => e.values.post_id as string).sort();
+    const triggerCount = () => bdCalls.filter((c) => new URL(c.url).pathname === '/datasets/v3/trigger').length;
+
+    // A busy day: two reposts, the newest, then three posts of its own. The fetch reads the two reposts (and keeps neither).
+    liPage = [repost(1006, '2026-11-26T16:00:00.000Z'), repost(1005, '2026-11-26T15:00:00.000Z'), own(1004, '2026-11-26T14:00:00.000Z'), own(1003, '2026-11-26T12:00:00.000Z'), own(1002, '2026-11-26T10:00:00.000Z'), ...liPage];
+    await fetchLinkedIn();
+    expect(await heldIds()).toEqual(['7532000000000001000']);
+    // Quiet fetches: the first fill gets the two reposts back and nothing else; the next asks for them on top and moves
+    // on, still counting them (they come back first again) — and the day's own posts are all in after three.
+    for (let i = 0; i < 3; i++) await fetchLinkedIn();
+    expect(await heldIds()).toEqual(['7532000000000001000', '7532000000000001002', '7532000000000001003', '7532000000000001004']);
+    const limits = bdCalls.filter((c) => new URL(c.url).pathname === '/datasets/v3/trigger' && (c.body as Array<Record<string, unknown>>)[0]!.end_date).map((c) => Number(new URL(c.url).searchParams.get('limit_per_input')));
+    expect(limits).toEqual([2, 4, 8]);
+    const before = triggerCount();
+    await fetchLinkedIn();
+    expect(triggerCount()).toBe(before + 1); // the window is read through
+  });
+
+  it('a crowd of posts it does not keep past three times the posts kept gives the rest of that day up, asking for no more', async () => {
+    const at = (n: number, iso: string, who = 'namibpharmacy') => ({ id: `753300000000000${n}`, url: `https://www.linkedin.com/posts/${who}_x-activity-753300000000000${n}-AAAA`, date_posted: iso, post_text: `Post ${n}`, use_url: who === 'namibpharmacy' ? 'https://www.linkedin.com/company/namibpharmacy' : `https://www.linkedin.com/in/${who}`, user_id: who });
+    liPage = [at(1000, '2026-11-20T09:00:00.000Z')];
+    await brightDataForSocial();
+    const put = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/linkedin`, ...as(ctx.dev.t), payload: { sourceUrl: 'linkedin.com/company/namibpharmacy', provider: 'brightdata', postsPerFetch: 1, maxPosts: 1, postTypes: ['text'] } });
+    expect(put.statusCode, put.body).toBe(201);
+    await service.tick();
+    await service.tick();
+    let asked = 0;
+    const fetchLinkedIn = async (): Promise<void> => {
+      // Taking turns, the two members of staff stay under the fetch route's rate limit.
+      const r = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/linkedin/fetch`, ...as(asked++ % 2 ? ctx.admin.t : ctx.dev.t) });
+      expect(r.statusCode, r.body).toBe(200);
+      await service.tick();
+      await service.tick();
+    };
+    // Four reposts (not kept), then a post of its own, on one day.
+    liPage = [at(1016, '2026-11-26T16:00:00.000Z', 'a'), at(1015, '2026-11-26T15:00:00.000Z', 'b'), at(1014, '2026-11-26T14:00:00.000Z', 'c'), at(1013, '2026-11-26T13:00:00.000Z', 'd'), at(1010, '2026-11-26T10:00:00.000Z'), ...liPage];
+    for (let i = 0; i < 7; i++) await fetchLinkedIn();
+    const fills = bdCalls.filter((c) => new URL(c.url).pathname === '/datasets/v3/trigger' && (c.body as Array<Record<string, unknown>>)[0]!.end_date);
+    // Never more than three times the posts kept; the crowd stopped growing, so the day was given up and the rest read through.
+    expect(Math.max(...fills.map((c) => Number(new URL(c.url).searchParams.get('limit_per_input'))))).toBe(3);
+    expect(fills.at(-1)!.body).toMatchObject([{ end_date: '2026-11-25T23:59:59.999Z' }]);
+    const before = bdCalls.length;
+    await fetchLinkedIn();
+    expect(bdCalls.filter((c, i) => i >= before && new URL(c.url).pathname === '/datasets/v3/trigger')).toHaveLength(1);
+    expect((await entries('social_linkedin')).map((e) => e.values.post_id)).toEqual(['7533000000000001000']);
   });
 
   it('the read for older posts reads at most three times the posts kept, looking for the kinds kept', async () => {

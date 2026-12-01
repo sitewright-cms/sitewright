@@ -23,7 +23,7 @@ import {
 import { NotFoundError, type ProjectContext } from '../repo/context.js';
 import type { ApiProviderStore } from '../providers/store.js';
 import { isDue } from './schedule.js';
-import type { Feed, SocialFeedRepository } from './repo.js';
+import { FILL_GAPS_MAX, type Feed, type FeedFill, type FeedJobKind, type SocialFeedRepository } from './repo.js';
 import { readRssFeed, RssError, type PinnedFetch, FEED_USER_AGENT } from './rss.js';
 import { SocialProviderError, type FetchedPost, type SocialFetchRequest, type SocialProvider, type SocialProviderIo } from './providers/types.js';
 
@@ -37,6 +37,10 @@ import { SocialProviderError, type FetchedPost, type SocialFetchRequest, type So
  * ★ A post already held is never written again: its entry is the site's to edit, and a later read must not undo that.
  *   A read asks only for posts after the newest one held (its first read takes the latest), so a deleted entry does
  *   not come back either.
+ * ★ QUIET READS FILL IN: a read that finds fewer new posts than it may read spends the rest, at once, on posts the feed
+ *   is missing — the windows a read that came back full may have skipped (newest first), then posts older than any
+ *   read so far, until the feed holds as many as it keeps (see `fillPlan`). Each fill is a read of its own, booked and
+ *   settled like any other; it never changes the feed's shown state, and a failed one is tried at the next quiet read.
  */
 
 /** The longest post text the public JSON carries (an edited entry can hold more). */
@@ -82,6 +86,10 @@ const PASS_CONCURRENCY = 3;
 const RETRY_AFTER_MS = 15 * 60_000;
 /** A claim whose request never left (the process stopped in between) is released after this. */
 const STALE_CLAIM_MS = 10 * 60_000;
+/** After a fill failed, quiet reads fill nothing in for this long (a failing provider is not paid at every read). */
+const FILL_RETRY_MS = 24 * 3_600_000;
+/** The read for older posts reads at most this many times the posts kept, looking for the kinds the feed keeps. */
+const OLDER_READ_FACTOR = 3;
 
 export interface SocialMediaOps {
   /** Downloads an image or video into the project's media library; null when it could not be fetched or stored. */
@@ -121,6 +129,21 @@ export interface SocialFeedServiceDeps {
 }
 
 export type FetchNowOutcome = { started: true } | { started: false; error: string };
+
+/** A read that fills in: posts after `since` (when set) and before `until`, at most `limit` of them. */
+interface FillPlan {
+  since: Date | null;
+  until: Date;
+  limit: number;
+}
+
+type FeedJob = NonNullable<Feed['job']>;
+
+/** Newest first. */
+const byNewest = (a: FetchedPost, b: FetchedPost): number => b.postedAt.getTime() - a.postedAt.getTime();
+
+/** The oldest date among posts, or null. */
+const oldestOf = (posts: readonly FetchedPost[]): Date | null => (posts.length > 0 ? new Date(Math.min(...posts.map((p) => p.postedAt.getTime()))) : null);
 
 /** What a post IS, for the post-type filter (see `SOCIAL_POST_TYPES`). */
 export function classifyPost(p: Pick<FetchedPost, 'media' | 'link' | 'shared'>): SocialPostType {
@@ -241,19 +264,29 @@ export class SocialFeedService {
     return this.start(feed, null);
   }
 
-  private request(feed: Feed, since: Date | null): SocialFetchRequest | null {
+  /** What a read asks the provider for. `held` only matters when it is sent (a coarse window leaves those out). */
+  private request(feed: Feed, window: { since: Date | null; until?: Date | null; limit?: number }, held: SocialFetchRequest['held'] = []): SocialFetchRequest | null {
     const channel = feed.channel;
     if (channel === 'rss' || channel === 'json') return null;
     const source = normalizeSocialSource(channel, feed.sourceUrl);
     if ('error' in source) return null;
-    return { channel, sourceUrl: source.url, handle: source.handle, limit: feed.config.postsPerFetch, since };
+    return {
+      channel,
+      sourceUrl: source.url,
+      handle: source.handle,
+      limit: window.limit ?? feed.config.postsPerFetch,
+      since: window.since,
+      until: window.until ?? null,
+      types: feed.config.postTypes,
+      held,
+    };
   }
 
-  private async start(feed: Feed, slot: Date | null): Promise<FetchNowOutcome> {
+  private async start(feed: Feed, slot: Date | null, fill?: FillPlan): Promise<FetchNowOutcome> {
     const { repo } = this.deps;
     if (!(await this.deps.ctxFor(feed.projectId))) return { started: false, error: 'the project is deleted' };
-    const since = feed.newestPostAt;
-    const kind = since ? 'new' : 'full';
+    const since = fill ? fill.since : feed.newestPostAt;
+    const kind: FeedJobKind = fill ? 'fill' : since ? 'new' : 'full';
     if (feed.channel === 'rss' || feed.channel === 'json') {
       const local = feed.channel;
       const claimed = await repo.claim(feed, { provider: local, kind, since, estimateMicros: 0, slotAt: slot }, new Date(this.now()));
@@ -267,7 +300,8 @@ export class SocialFeedService {
     }
 
     const refuse = async (error: string): Promise<FetchNowOutcome> => {
-      await repo.refuse(feed, error, slot, new Date(this.now()));
+      // A fill is extra: one that cannot start leaves the feed as the read before it left it.
+      if (!fill) await repo.refuse(feed, error, slot, new Date(this.now()));
       return { started: false, error };
     };
     if (!feed.provider) return refuse('choose a provider for this feed');
@@ -280,13 +314,14 @@ export class SocialFeedService {
     } catch (err) {
       return refuse(err instanceof SocialProviderError ? err.message : `${provider.label}'s credentials cannot be read`);
     }
-    const request = this.request(feed, since);
+    const held = (await repo.posts(feed.id)).map((p) => ({ id: p.postId, postedAt: p.postedAt }));
+    const request = this.request(feed, { since, until: fill?.until ?? null, limit: fill?.limit }, held);
     if (!request) return refuse('the feed’s address is not valid any more; enter it again');
     const estimate = Math.ceil(provider.estimateCostUsd(request.limit, request, creds) * 1_000_000);
     const at = new Date(this.now());
     const budget = await repo.getBudgetMicros();
     // The slot is served the moment the read is claimed: a pass while it runs must not start a second one.
-    const claimed = await repo.claim(feed, { provider: feed.provider, kind, since, estimateMicros: estimate, budgetMicros: budget, slotAt: slot }, at);
+    const claimed = await repo.claim(feed, { provider: feed.provider, kind, since, until: fill?.until ?? null, limit: request.limit, estimateMicros: estimate, budgetMicros: budget, slotAt: slot }, at);
     if (claimed === 'budget') {
       const spent = await repo.spentMicrosInMonth(at);
       return refuse(`this month's social feeds budget is used up ($${(spent / 1e6).toFixed(2)} of $${(budget / 1e6).toFixed(2)})`);
@@ -304,7 +339,12 @@ export class SocialFeedService {
       // Refused before anything ran (auth, funds, invalid, a rate limit): nothing to pay. Unreachable or unknown: it may
       // have started, so the estimate stays. A rate limit or an outage gives the slot back, to be tried again shortly.
       const transient = !known || err.kind === 'unavailable' || err.kind === 'rate';
-      await repo.finish(job, { ok: false, error: message, refund: known && err.kind !== 'unavailable', ...(transient && slot ? { slotAt: feed.lastSlotAt } : {}) }, new Date(this.now()));
+      if (fill) this.deps.log.warn({ feed: feed.id, error: message }, 'a social feed read that fills in older posts could not be started');
+      await repo.finish(
+        job,
+        { ok: false, error: message, refund: known && err.kind !== 'unavailable', ...(fill ? { quiet: true, fill: { ...feed.fill, failedAt: new Date(this.now()) } } : {}), ...(transient && slot ? { slotAt: feed.lastSlotAt } : {}) },
+        new Date(this.now()),
+      );
       return { started: false, error: message };
     }
   }
@@ -401,11 +441,13 @@ export class SocialFeedService {
       feeds.map(async (feed) => {
         try {
           if (!feed.job && !(await this.fetchNow(feed)).started) return;
+          // A fill under way (older posts) is not waited for: the newest posts are in already.
+          const waiting = (f: Feed | null): f is Feed & { job: FeedJob } => f?.job != null && f.job.kind !== 'fill';
           for (;;) {
             const current = await this.deps.repo.getById(feed.id);
-            if (!current?.job) return;
+            if (!waiting(current)) return;
             if (!isLocalJob(current.job.provider) && current.job.ref) await this.collectOnce(current);
-            if (!(await this.deps.repo.getById(feed.id))?.job) return;
+            if (!waiting(await this.deps.repo.getById(feed.id))) return;
             // A read of our own (RSS, the JSON feed) ends when its promise does: wait for exactly that.
             const read = this.reading.get(feed.id);
             if (read) {
@@ -430,37 +472,113 @@ export class SocialFeedService {
     const providerId = job.provider as SocialProviderId;
     const provider = this.deps.providers[providerId];
     const now = this.now();
-    if (!provider) return repo.finish(feed, { ok: false, error: 'the read’s provider is unknown' }, new Date(now));
+    // A fill's failure is logged, not shown (the feed's state is the read's before it), and fills wait a while.
+    const fail = async (error: string, cost: { costMicros?: number } = {}): Promise<void> => {
+      if (job.kind !== 'fill') return repo.finish(feed, { ok: false, error, ...cost }, new Date(this.now()));
+      this.deps.log.warn({ feed: feed.id, error }, 'a social feed read that fills in older posts failed');
+      const current = (await repo.getById(feed.id)) ?? feed;
+      return repo.finish(feed, { ok: false, error, quiet: true, fill: { ...current.fill, failedAt: new Date(this.now()) }, ...cost }, new Date(this.now()));
+    };
+    if (!provider) return fail('the read’s provider is unknown');
     const raw = await this.deps.providerStore.credentialsFor(providerId, 'social').catch(() => null);
-    const request = this.request(feed, job.since);
-    if (!raw || !request) return repo.finish(feed, { ok: false, error: `${provider.label} is no longer set up for social feeds; the read was given up` }, new Date(now));
+    const request = this.request(feed, { since: job.since, until: job.until });
+    if (!raw || !request) return fail(`${provider.label} is no longer set up for social feeds; the read was given up`);
     let outcome;
     try {
       outcome = await provider.collect(provider.parseCredentials(raw), job.ref, request, this.deps.io);
     } catch (err) {
       if (err instanceof SocialProviderError && (err.kind === 'unavailable' || err.kind === 'rate')) {
-        if (now - job.startedAt.getTime() > READ_DEADLINE_MS) return repo.finish(feed, { ok: false, error: err.message }, new Date(now));
+        if (now - job.startedAt.getTime() > READ_DEADLINE_MS) return fail(err.message);
         return; // asked again on the next pass
       }
       // A refusal, or an answer the platform could not read: asking again would not help.
       if (!(err instanceof SocialProviderError)) this.deps.log.warn({ err, feed: feed.id }, 'a social feed read could not be collected');
-      return repo.finish(feed, { ok: false, error: err instanceof SocialProviderError ? err.message : 'the provider’s answer could not be read' }, new Date(now));
+      return fail(err instanceof SocialProviderError ? err.message : 'the provider’s answer could not be read');
     }
     if (outcome.state === 'running') {
-      if (now - job.startedAt.getTime() > READ_DEADLINE_MS) await repo.finish(feed, { ok: false, error: `${provider.label} did not finish the read within 30 minutes` }, new Date(now));
+      if (now - job.startedAt.getTime() > READ_DEADLINE_MS) await fail(`${provider.label} did not finish the read within 30 minutes`);
       return;
     }
     const costMicros = outcome.costUsd !== undefined ? outcome.costUsd * 1_000_000 : undefined;
     const cost = costMicros !== undefined ? { costMicros } : {};
-    if (outcome.state === 'failed') return repo.finish(feed, { ok: false, error: outcome.error, ...cost }, new Date(now));
+    if (outcome.state === 'failed') return fail(outcome.error, cost);
+    if (job.kind === 'fill') {
+      let fill: FeedFill | null;
+      try {
+        fill = await this.syncFill(feed, job, outcome.posts, (at) => provider.earlierEdge(request.channel, at));
+      } catch (err) {
+        this.deps.log.warn({ err, feed: feed.id }, 'social feed posts could not be stored');
+        return fail('the posts could not be stored', cost);
+      }
+      if (fill === null) return fail('the posts could not be stored', cost);
+      return repo.finish(feed, { ok: true, quiet: true, sourceName: outcome.sourceName, fill, ...cost }, new Date(this.now()));
+    }
     let newest: Date | null;
     try {
       newest = await this.sync(feed, outcome.posts);
     } catch (err) {
       this.deps.log.warn({ err, feed: feed.id }, 'social feed posts could not be stored');
-      return repo.finish(feed, { ok: false, error: 'the posts could not be stored', ...cost }, new Date(this.now()));
+      return fail('the posts could not be stored', cost);
     }
-    await repo.finish(feed, { ok: true, newestPostAt: newest, sourceName: outcome.sourceName, ...cost }, new Date(this.now()));
+    // What is left to fill in as stored NOW: settings changed during the read (more posts kept, a new address) count.
+    const current = (await repo.getById(feed.id)) ?? feed;
+    const read = this.afterRead(current, job, outcome.posts, job.limit ?? request.limit, provider.canFill(request.channel));
+    await repo.finish(feed, { ok: true, newestPostAt: newest, sourceName: outcome.sourceName, fill: read.fill, ...cost }, new Date(this.now()));
+    try {
+      await this.continueWithFill(feed.id, read.spare);
+    } catch (err) {
+      this.deps.log.warn({ err, feed: feed.id }, 'a social feed read that fills in older posts could not be started');
+    }
+  }
+
+  /**
+   * After a read for the newest posts: what it leaves to fill in, and how many posts it had to spare. One that came
+   * back FULL may have skipped posts between the newest held and the oldest it read: that window is remembered. The
+   * first read (the latest, whatever their date) that came back short says there is nothing older.
+   */
+  private afterRead(feed: Feed, job: FeedJob, posts: readonly FetchedPost[], limit: number, canFill: boolean): { fill: FeedFill; spare: number } {
+    const since = job.since;
+    const read = posts.filter((p) => !p.undated && (!since || p.postedAt > since));
+    const oldest = oldestOf(read);
+    let fill = feed.fill;
+    // A window only a provider that reads older posts can fill is worth remembering.
+    if (canFill && since && oldest && read.length >= limit) fill = { ...fill, gaps: [{ after: since, before: oldest }, ...fill.gaps].slice(0, FILL_GAPS_MAX) };
+    if (!since) fill = { ...fill, olderBefore: oldest, olderDone: read.length < limit, olderRead: 0 };
+    return { fill, spare: Math.max(0, limit - read.length) };
+  }
+
+  /**
+   * What a quiet read's `spare` posts fill in: the newest skipped window first; else, while the feed holds fewer posts
+   * than it keeps, the posts older than any read so far (never more than it has room for: retention would delete them
+   * at once). Null when there is nothing to fill in.
+   */
+  async fillPlan(feed: Feed, spare: number): Promise<FillPlan | null> {
+    if (spare <= 0) return null;
+    const gap = feed.fill.gaps[0];
+    if (gap) return { since: gap.after, until: gap.before, limit: spare };
+    if (feed.fill.olderDone) return null;
+    const held = await this.deps.repo.posts(feed.id);
+    const room = feed.config.maxPosts - held.length;
+    // How far back reads have got since the feed (re)started; a feed from before fills began goes by its oldest post.
+    const until = feed.fill.olderBefore ?? held.at(-1)?.postedAt ?? null;
+    if (room <= 0 || !until) return null;
+    return { since: null, until, limit: Math.min(spare, room) };
+  }
+
+  /**
+   * Starts the read a quiet read's spare posts fill in: for a feed that fetches on schedule (a paused one reads only
+   * when asked), whose provider can read older posts there, and whose last fill did not fail lately.
+   */
+  private async continueWithFill(feedId: string, spare: number): Promise<void> {
+    if (spare <= 0) return;
+    const feed = await this.deps.repo.getById(feedId);
+    if (!feed || feed.job || !feed.provider || !feed.enabled) return;
+    if (feed.fill.failedAt && this.now() - feed.fill.failedAt.getTime() < FILL_RETRY_MS) return;
+    const channel = feed.channel;
+    if (channel !== 'facebook' && channel !== 'instagram' && channel !== 'linkedin') return;
+    if (!this.deps.providers[feed.provider].canFill(channel)) return;
+    const plan = await this.fillPlan(feed, spare);
+    if (plan) await this.start(feed, null, plan);
   }
 
   // ---- Into the dataset ----
@@ -471,20 +589,77 @@ export class SocialFeedService {
    * does not pay for the same ones again.
    */
   async sync(feed: Feed, posts: readonly FetchedPost[]): Promise<Date | null> {
-    const { repo, content } = this.deps;
+    const { repo } = this.deps;
     const channel = feed.channel;
     if (!isPostChannel(channel)) return feed.newestPostAt;
     const ctx = await this.deps.ctxFor(feed.projectId);
     // A project gone (or in the recycle bin) stores nothing — and moves nothing on, so a restore fetches them again.
     if (!ctx) return feed.newestPostAt;
-    await content.ensureDataset(ctx, channel);
-    const dataset = SOCIAL_CHANNEL_DATASETS[channel];
     const held = new Set((await repo.posts(feed.id)).map((p) => p.postId));
     const fresh = posts
       .filter((p) => !held.has(p.id) && (!feed.newestPostAt || p.postedAt > feed.newestPostAt))
       .filter((p) => feed.config.postTypes.includes(classifyPost(p)))
-      .sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime())
+      .sort(byNewest)
       .slice(0, feed.config.maxPosts);
+    const failedFrom = await this.store(feed, ctx, fresh);
+    // The newest post seen — of every post read, kept or not, so the next read does not pay for the same ones — but
+    // never past one that could not be stored: the next read asks for it again.
+    let newest = feed.newestPostAt;
+    for (const p of posts) {
+      if (p.undated || (failedFrom !== null && p.postedAt.getTime() >= failedFrom)) continue;
+      if (!newest || p.postedAt > newest) newest = p.postedAt;
+    }
+    return newest;
+  }
+
+  /**
+   * Stores what a fill read found inside its window (the kinds kept, not held yet, newest first) and moves the window
+   * on. A read that came back SHORT (fewer posts than it asked for) has read all there is: a skipped window closes, the
+   * read for older posts is done. Otherwise the window ends at the oldest post read in it — or, when the read came back
+   * full of posts at its newer edge and none inside (a provider's window can be coarser than the one asked for), just
+   * before that edge's second, minute or day (`edge`). The read for older posts also ends once it has read
+   * `OLDER_READ_FACTOR` times the posts kept: a feed that keeps few kinds would otherwise pay its way through a page's
+   * whole history. Null when a post could not be stored (the fill failed; the window stays, to be read again).
+   */
+  private async syncFill(feed: Feed, job: FeedJob, posts: readonly FetchedPost[], edge: (at: Date) => Date): Promise<FeedFill | null> {
+    const current = (await this.deps.repo.getById(feed.id)) ?? feed;
+    const after = job.since;
+    const before = job.until;
+    if (!before || !isPostChannel(feed.channel)) return current.fill;
+    const ctx = await this.deps.ctxFor(feed.projectId);
+    if (!ctx) return current.fill;
+    const rows = await this.deps.repo.posts(feed.id);
+    const held = new Set(rows.map((p) => p.postId));
+    const inRange = posts.filter((p) => !p.undated && (!after || p.postedAt > after) && p.postedAt < before);
+    const wanted = inRange.filter((p) => !held.has(p.id) && current.config.postTypes.includes(classifyPost(p))).sort(byNewest);
+    // Older posts only as many as there is room for; a skipped window's are newer than some held, and push those out.
+    const fresh = after ? wanted : wanted.slice(0, Math.max(0, current.config.maxPosts - rows.length));
+    if ((await this.store(current, ctx, fresh)) !== null) return null;
+    const short = posts.length < (job.limit ?? posts.length + 1);
+    // Posts left out for want of room are not gone past: more kept later, they are read again.
+    const next = inRange.length > 0 ? (fresh.length < wanted.length ? oldestOf(fresh) : oldestOf(inRange)) : short ? null : edge(before);
+    const fill = { ...current.fill, failedAt: null };
+    if (after) {
+      const gaps = fill.gaps
+        .map((g) => (g.after.getTime() !== after.getTime() || g.before.getTime() !== before.getTime() ? g : !short && next && next > after ? { after, before: next } : null))
+        .filter((g): g is { after: Date; before: Date } => g !== null);
+      return { ...fill, gaps };
+    }
+    // Every post the read paid for counts, inside the window or not.
+    const olderRead = fill.olderRead + posts.length;
+    return { ...fill, olderBefore: next ?? fill.olderBefore, olderRead, olderDone: short || next === null || olderRead >= OLDER_READ_FACTOR * current.config.maxPosts };
+  }
+
+  /**
+   * Stores posts as dataset entries with their media, then drops what is past the feed's limit. Returns the date of
+   * the oldest post that could not be stored (ms), or null when all were.
+   */
+  private async store(feed: Feed, ctx: ProjectContext, fresh: readonly FetchedPost[]): Promise<number | null> {
+    const { repo, content } = this.deps;
+    const channel = feed.channel;
+    if (!isPostChannel(channel)) return null;
+    await content.ensureDataset(ctx, channel);
+    const dataset = SOCIAL_CHANNEL_DATASETS[channel];
     let failedFrom: number | null = null;
     for (const post of fresh) {
       const mediaIds: string[] = [];
@@ -503,14 +678,7 @@ export class SocialFeedService {
       }
     }
     await this.enforceRetention(feed, ctx);
-    // The newest post seen — of every post read, kept or not, so the next read does not pay for the same ones — but
-    // never past one that could not be stored: the next read asks for it again.
-    let newest = feed.newestPostAt;
-    for (const p of posts) {
-      if (p.undated || (failedFrom !== null && p.postedAt.getTime() >= failedFrom)) continue;
-      if (!newest || p.postedAt > newest) newest = p.postedAt;
-    }
-    return newest;
+    return failedFrom;
   }
 
   /** The entry for a post, its images and videos downloaded (their ids pushed to `mediaIds` as they land). */

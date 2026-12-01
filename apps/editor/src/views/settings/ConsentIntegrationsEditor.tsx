@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { COOKIELESS_PRESETS, SELF_HOSTABLE_PRESETS, type ConsentIntegration } from '@sitewright/schema';
-import { glassInput, ghostButton } from '../../theme';
+import { glassInput, ghostButton, toggleInput } from '../../theme';
 import { newConsentIntegration } from './model';
 
 /** Glass select styling WITHOUT a width util, so a native <select> auto-sizes to its widest option. */
@@ -126,7 +126,7 @@ export function ConsentIntegrationsEditor({
                   <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200 sm:col-span-2">
                     <input
                       type="checkbox"
-                      className="checkbox checkbox-sm"
+                      className={toggleInput}
                       checked={r.requireConsent === false}
                       onChange={(e) => set(r.id, { requireConsent: e.target.checked ? false : undefined })}
                     />

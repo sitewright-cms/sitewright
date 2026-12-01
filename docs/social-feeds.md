@@ -26,12 +26,59 @@ Bright Data or Apify — and RSS is read directly, at no cost.
 | Provider | Bright Data or Apify (not for RSS). Both read every network into the same shape, so switching keeps the posts |
 | Schedule | Every hour, every 3 or 6 hours, twice a day, once a day, every other day, once a week (on a weekday), or at chosen hours — in a time zone. Default: once a day at 06:00. A slot runs once; a server down over several fetches once on its return |
 | Fetch on deploy | Also fetch before every publish and deploy; the build waits up to three minutes for the posts (a Bright Data read takes one to two and a half), then goes ahead with what there is |
-| Posts per fetch | The most posts one fetch reads (and pays for) |
+| Posts per fetch | The most posts one fetch reads (and pays for). A fetch that finds fewer new ones spends the rest [filling in](#filling-in) |
 | Posts kept | Older posts are deleted, with the images and videos the feed downloaded for them |
-| Kinds of post | text, image, video, link (with its preview), share (someone else's post passed on) |
+| Kinds of post | text, image, video, link (with its preview), share (someone else's post passed on). See [what a fetch costs](#what-a-fetch-costs) for which are skipped before they are paid for |
 
 A new feed creates its dataset at once and fetches within a minute. **Fetch now** fetches outside the schedule.
 **Remove feed** deletes the dataset, its posts and the feed's media.
+
+## Filling in
+
+A fetch asks only for posts newer than the newest one the feed holds. When it finds fewer than *Posts per fetch*, it
+spends the rest at once, in a read of its own, on posts the feed is missing:
+
+1. **Posts a busy day skipped.** A fetch that came back full (as many new posts as it may read) may have left some
+   out between the newest post held before and the oldest one it read. That window is filled first, newest first.
+2. **Older posts**, from the oldest one held back, while the feed holds fewer than *Posts kept*, and never more than
+   there is room for.
+
+So a feed with 10 per fetch and 30 kept holds 30 posts after three fetches, even when the page posts nothing new.
+Filling in for older posts stops when a read comes back short (there is nothing older), or once it has read three
+times *Posts kept* looking for the kinds of post the feed keeps (a feed that keeps few kinds would otherwise pay its
+way through the page's whole history); keeping more posts starts it again. It works through Bright Data on all three
+networks and through Apify on Facebook; Apify's Instagram and LinkedIn readers cannot read older posts. Only feeds that
+fetch on schedule fill in (a paused feed reads only what *Fetch now* asks for). A fill never changes the feed's shown
+state; a failed one is logged, and quiet fetches fill nothing in for a day after it. A deploy does not wait for one.
+
+## What a fetch costs
+
+A provider bills the posts a fetch reads. A fetch with nothing new (measured 2026-12-01):
+
+| | Bright Data | Apify |
+|---|---|---|
+| Facebook | nothing: the read starts a second after the newest post read, and the empty answer is not billed | about $0.006: the "nothing found" item is charged as a post, with the date filter and the start |
+| Instagram | nothing: the posts held in the day's window are left out by their numeric media id | the run's start at least (not measured) |
+| LinkedIn | about one post ($0.0015): its date filter is loose and it takes no ids to leave out | the run's start at least (not measured) |
+
+Kinds of post a feed does not keep are skipped before they are read where the provider allows it: Instagram reels
+through Bright Data when videos are not kept, LinkedIn reposts and quote posts through Apify when shared posts are not
+kept. Elsewhere they are read, paid for and dropped, but never read again (the next fetch starts after them).
+
+## Export, import and duplicate
+
+A project export (`export.zip`) carries its data feeds: each feed's settings (address, provider, schedule, posts per
+fetch, posts kept, kinds of post), where its reads had got, the posts it holds — with their entries and their media,
+which travel as the project's own — and the JSON feed's document. Importing the zip, or duplicating the project, sets
+the feeds up again in the new project under new ids (a feed's id names its public endpoint). A feed reads at its next
+scheduled time, not the moment it is imported (a duplicate would otherwise pay for a read at once); that read asks only
+for posts newer than the ones it brought, and stores none twice. Provider accounts are the instance's and never travel:
+on another instance the feeds read through its own Bright Data or Apify, once they are set up there. A feed whose
+address is not one a feed takes comes in paused, asking for a new one; the rest of the import stands.
+
+An RSS or JSON address can carry a key, so only an export made by agency staff carries it whole. Anyone else's export
+carries only the address's site and leaves the JSON document out; those feeds come in paused, saying their address has
+to be entered again. A bundle without a feed (an older export) brings no `social_*` dataset either.
 
 ## The JSON feed
 
@@ -55,7 +102,7 @@ forgets it. Clients see an RSS or JSON feed's address by its site only (it can c
 
 Each feed has its own dataset: `social_facebook`, `social_instagram`, `social_linkedin`, `social_rss`. These names are
 reserved: only the feed set-up creates, reshapes, renames or deletes them. Their **entries are editable** like any
-others, and a later fetch never overwrites an edit (a fetch asks only for posts newer than the newest it holds).
+others, and a later fetch never overwrites an edit (a post the feed holds is never written again).
 
 Fields: `label` (what the editor lists a post by: the title, the first line, what it shares or links to, else its
 kind and date), `type`, `posted_at` (UTC, as a datetime field holds it: `2026-11-26T07:18:20`), `title` (RSS),
@@ -109,6 +156,8 @@ Measured against real pages on 2026-11-30:
 | LinkedIn | dataset `gd_lyy3tktm25m4avu764` (company or profile) | `harvestapi/linkedin-company-posts` |
 | Price | $1.50 per 1,000 records (pay as you go), errors free | per post: Facebook $0.004–0.005 (+ start, + date filter), Instagram ~$0.0015, LinkedIn $0.002 |
 | "Nothing new" | one error record, not charged | Facebook: one `no_items` item, charged as a post |
+| Date window | start and end both included: Facebook to the second, Instagram by whole days in US Pacific time, LinkedIn loosely | newer than (all three), older than (Facebook only) |
+| Leaving posts out | `posts_to_not_include`: Facebook post ids, Instagram numeric media ids (the shortcode decoded); not LinkedIn | — |
 
 A post's id is the network's own (Facebook post id, Instagram shortcode, LinkedIn activity id from its address), so a
 feed switched between providers recognises the posts it holds. Each paid fetch is booked against the budget before it

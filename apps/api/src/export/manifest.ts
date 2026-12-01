@@ -73,6 +73,7 @@ export function buildExportManifest(
       forms: bundle.forms.length,
       media: bundle.media.length,
       mediaFolders: bundle.mediaFolders.length,
+      dataFeeds: bundle.dataFeeds?.length ?? 0,
     },
     omitted: [...OMITTED],
   };

@@ -366,7 +366,7 @@ function FeedForm({
         <label className={label}>
           Posts per fetch
           <input className={glassInput} aria-label="Posts per fetch" type="number" min={1} max={SOCIAL_POSTS_PER_FETCH_MAX} value={postsPerFetch} onChange={(e) => setPostsPerFetch(e.target.value)} />
-          <span>The most posts one fetch reads (and pays for).</span>
+          <span>The most posts one fetch reads (and pays for). A fetch with fewer new posts spends the rest filling in older ones, up to the posts kept.</span>
         </label>
         <label className={label}>
           Posts kept

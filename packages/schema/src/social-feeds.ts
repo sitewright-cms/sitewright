@@ -224,6 +224,39 @@ export const SocialFeedInputSchema = z.object({
 });
 export type SocialFeedInput = z.input<typeof SocialFeedInputSchema>;
 
+const IsoDateTimeSchema = z.string().max(40).datetime();
+
+/**
+ * A data feed as a project export carries it (`dataFeeds` in the bundle): its settings, where its reads have got, the
+ * posts it holds (their entries and media travel as the project's own) and, for the JSON feed, its document. Never a
+ * provider credential (those are the instance's). An RSS or JSON address can carry a key: exported by anyone but agency
+ * staff it is only its site (`addressWithheld`), and the JSON document stays out — the feed comes in paused.
+ */
+export const DataFeedExportSchema = z.object({
+  channel: DataFeedChannelSchema,
+  sourceUrl: z.string().min(1).max(500),
+  addressWithheld: z.boolean().optional(),
+  provider: SocialProviderIdSchema.nullable(),
+  enabled: z.boolean(),
+  config: SocialFeedInputSchema.pick({ hours: true, timeZone: true, postsPerFetch: true, maxPosts: true, days: true, weekday: true, fetchOnDeploy: true, postTypes: true }),
+  sourceName: z.string().max(200).nullable(),
+  newestPostAt: IsoDateTimeSchema.nullable(),
+  lastSuccessAt: IsoDateTimeSchema.nullable(),
+  posts: z
+    .array(
+      z.object({
+        postId: z.string().min(1).max(500),
+        entryId: z.string().regex(/^post_[a-z0-9]{1,60}$/),
+        postedAt: IsoDateTimeSchema,
+        mediaIds: z.array(z.string().min(1).max(128)).max(100),
+      }),
+    )
+    .max(SOCIAL_MAX_POSTS_MAX)
+    .default([]),
+  snapshot: z.object({ data: z.unknown(), fetchedAt: IsoDateTimeSchema }).optional(),
+});
+export type DataFeedExport = z.infer<typeof DataFeedExportSchema>;
+
 /** What a feed is doing and has done — every project member sees it. */
 export interface SocialFeedState {
   /** The last fetch that finished, successfully or not. */

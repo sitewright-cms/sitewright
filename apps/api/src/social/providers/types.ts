@@ -1,4 +1,4 @@
-import type { ApiProviderField, SocialChannel, SocialProviderId } from '@sitewright/schema';
+import type { ApiProviderField, SocialChannel, SocialPostType, SocialProviderId } from '@sitewright/schema';
 import type { FetchLike } from '../../payments/executor.js';
 
 export type { FetchLike };
@@ -27,6 +27,15 @@ export interface SocialFetchRequest {
   limit: number;
   /** Only posts published after this (a `new` read); null reads the latest whatever their date (a `full` read). */
   since: Date | null;
+  /** Only posts published before this (a read that fills in older or skipped posts); null: up to now. */
+  until: Date | null;
+  /** The kinds of post the feed keeps: a provider that can ask for only those does, so the others cost nothing. */
+  types: readonly SocialPostType[];
+  /**
+   * The posts the feed holds, newest first. A provider whose date filter is coarser than the window (whole days, say)
+   * leaves out by id those its window takes in, where it can, so they are not paid for again.
+   */
+  held: ReadonlyArray<{ id: string; postedAt: Date }>;
 }
 
 /** One image or video of a post, at the network's (expiring) address. */
@@ -102,8 +111,16 @@ export interface SocialProvider {
   fields: readonly ApiProviderField[];
   /** Validates and normalises the fields social feeds use; throws `SocialProviderError('invalid')`. */
   parseCredentials(raw: Readonly<Record<string, string>>): SocialCredentials;
+  /** Whether it can read only posts older than a date on that network (`until`), to fill in older or skipped posts. */
+  canFill(channel: SocialFetchRequest['channel']): boolean;
+  /**
+   * Where a read for posts before `at` goes next when one came back crowded (as many posts as it asked for, none of
+   * them before `at`): the latest date its window can end at that leaves out everything from `at`'s own unit (second,
+   * minute, day) on. Posts in that unit before `at` are given up; a crowded read would otherwise be asked again forever.
+   */
+  earlierEdge(channel: SocialFetchRequest['channel'], at: Date): Date;
   /** The price of reading `posts` posts, for the budget check before sending. */
-  estimateCostUsd(posts: number, request: Pick<SocialFetchRequest, 'channel' | 'since'>, creds: SocialCredentials): number;
+  estimateCostUsd(posts: number, request: Pick<SocialFetchRequest, 'channel' | 'since' | 'until'>, creds: SocialCredentials): number;
   submit(creds: SocialCredentials, request: SocialFetchRequest, io: SocialProviderIo): Promise<{ ref: string }>;
   collect(creds: SocialCredentials, ref: string, request: SocialFetchRequest, io: SocialProviderIo): Promise<SocialCollectOutcome>;
   /** Proves the credentials work for reading posts; the balance, when the provider reports one. */

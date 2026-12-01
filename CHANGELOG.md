@@ -9,6 +9,43 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Added
+
+- **Data feeds fill in posts on quiet fetches.** A fetch that finds fewer new posts than *Posts per fetch* spends the
+  rest at once on posts the feed is missing: first any posts a busy day skipped (a fetch that came back full, with
+  more posted since the last one), then posts older than the oldest held, until the feed holds *Posts kept*. A feed
+  set up with 10 per fetch and 30 kept holds 30 posts after three fetches, even when the page posts nothing new. It
+  stops when there is nothing older, or once it has read three times *Posts kept* looking for the kinds of post the
+  feed keeps; keeping more posts later starts it again. Through Bright Data for all three networks, and through Apify
+  for Facebook (Apify's Instagram and LinkedIn readers cannot read older posts). Only feeds that fetch on schedule
+  fill in. A fill never changes the feed's shown state, a failed one pauses filling for a day, and a deploy does not
+  wait for one.
+
+- **Data feeds travel with a project export, import and duplicate**: their settings, the posts they hold (entries
+  and media, as before), where their reads had got, and the JSON feed's document. The imported feeds pick up where
+  they were, at their next scheduled time: the first read asks only for newer posts, and none is stored twice. Until
+  now an import dropped the feeds and their datasets. An RSS or JSON address, which can carry a key, travels whole only in an export by agency staff;
+  from anyone else's export those feeds come in paused, asking for their address again.
+
+### Changed
+
+- **A data feed fetch with nothing new costs nothing through Bright Data (Facebook and Instagram).** Each fetch asked
+  again for the newest post the feed held — and an Instagram fetch for every post of the day before and that day —
+  and Bright Data billed them. A Facebook fetch now starts a second after the newest post read, and an Instagram fetch
+  leaves the posts held out by id (measured: an empty answer, which is not billed).
+  LinkedIn takes no ids to leave out and its dates are loose, so a quiet LinkedIn fetch still costs about one post.
+- **Kinds of post a feed does not keep are no longer read where the provider can skip them**: Instagram reels
+  through Bright Data when videos are not kept, and LinkedIn reposts and quote posts through Apify when shared posts
+  are not kept. Elsewhere they are still read (and paid for) and then dropped, but never read again.
+- **System Settings → API providers: each provider starts collapsed**, showing only whether it is set up and what it
+  is used for; its uses are switched with toggles, as everywhere else. So is an analytics integration's "Load without
+  consent", the last plain checkbox among the settings.
+
+### Fixed
+
+- **Apify Instagram fetches are booked at their real cost**: the "post details" charge on every post was missing from
+  the platform's count, so the budget saw about two thirds of the spend.
+
 ## [0.89.0] — 2026-12-01
 
 ### Added

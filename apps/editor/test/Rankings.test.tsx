@@ -680,19 +680,34 @@ describe('System Settings: API providers', () => {
 
   it('shows only the fields of the ticked uses, never a secret, and tests the saved credentials', async () => {
     api.getApiProviders.mockResolvedValue(providers);
-    api.putApiProvider.mockResolvedValue(providers);
+    // The saved view differs (a new use), so the card is re-keyed: it must stay open.
+    api.putApiProvider.mockResolvedValue({ providers: [{ ...providers.providers[0]!, purposes: ['social', 'rank'] }] });
     api.testApiProvider.mockResolvedValue({ ok: true, balanceUsd: null, checks: [{ purpose: 'social', ok: true }] });
     render(<ApiProvidersSettings />);
-    expect(await screen.findByText('Used by 2 social feeds')).toBeInTheDocument();
+    // Collapsed at first: the provider, its state and its uses, nothing to fill in.
+    const head = await screen.findByRole('button', { name: /Bright Data/ });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    expect(head).toHaveTextContent('Set up');
+    expect(head).toHaveTextContent('Social feeds');
+    expect(head).not.toHaveTextContent('Keyword tracking');
+    expect(screen.queryByLabelText('Bright Data API key')).toBeNull();
+    expect(screen.queryByText('Used by 2 social feeds')).toBeNull();
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Used by 2 social feeds')).toBeInTheDocument();
     expect(screen.getByLabelText('Bright Data API key')).toHaveValue('');
     expect(screen.getByLabelText('Bright Data API key')).toHaveAttribute('placeholder', '•••••• (leave blank to keep)');
-    // Keyword tracking is not ticked: its zone is not asked for.
+    // The uses are DaisyUI toggles, not plain checkboxes.
+    expect(screen.getByRole('switch', { name: 'Social feeds' })).toHaveClass('toggle');
+    // Keyword tracking is switched off: its zone is not asked for.
     expect(screen.queryByLabelText('Bright Data SERP API zone')).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Keyword tracking' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Keyword tracking' }));
     expect(screen.getByLabelText('Bright Data SERP API zone')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Bright Data SERP API zone'), { target: { value: 'serp_api1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.putApiProvider).toHaveBeenCalledWith('brightdata', { credentials: { zone: 'serp_api1' }, purposes: ['social', 'rank'] }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Bright Data/ })).toHaveTextContent('Keyword tracking'));
+    expect(screen.getByRole('button', { name: /Bright Data/ })).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Test saved credentials' }));
     expect(await screen.findByText('✓ Connected')).toBeInTheDocument();
   });

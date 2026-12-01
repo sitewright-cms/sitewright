@@ -26,15 +26,36 @@ let base: string;
 let service: SocialFeedService;
 let bdCalls: Array<{ url: string; body: unknown }>;
 let records: unknown[];
+/** When set, a FACEBOOK PAGE as Bright Data reads it: the snapshot answers the last trigger's window from these. */
+let page: Array<{ post_id: string; url: string; date_posted: string; content: string }> | null;
+/** The snapshot's progress (a read that fails). */
+let progress: string;
 let mediaFetches: string[];
+
+/**
+ * Bright Data's Facebook dataset as measured (2026-12-01): start and end dates both included, to the second; newest
+ * first, at most `num_of_posts`, and only then the ids in `posts_to_not_include` left out; "nothing found" an error
+ * record.
+ */
+function readPage(input: { start_date?: string; end_date?: string; num_of_posts?: number; posts_to_not_include?: string[] }): unknown[] {
+  const posts = (page ?? [])
+    .filter((p) => (!input.start_date || p.date_posted >= input.start_date) && (!input.end_date || p.date_posted <= input.end_date))
+    .sort((a, b) => b.date_posted.localeCompare(a.date_posted))
+    .slice(0, input.num_of_posts ?? 10)
+    .filter((p) => !(input.posts_to_not_include ?? []).includes(p.post_id));
+  return posts.length > 0 ? posts : [{ error: 'Posts for the specified period were not found', error_code: 'dead_page' }];
+}
 
 const fakeBrightData: FetchLike = async (url, init) => {
   bdCalls.push({ url, body: init.body ? JSON.parse(init.body) : undefined });
   const path = new URL(url).pathname;
   const json = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
   if (path === '/datasets/v3/trigger') return json({ snapshot_id: 'sd_test12345' });
-  if (path.startsWith('/datasets/v3/progress/')) return json({ status: 'ready' });
-  if (path.startsWith('/datasets/v3/snapshot/')) return json(records);
+  if (path.startsWith('/datasets/v3/progress/')) return json({ status: progress });
+  if (path.startsWith('/datasets/v3/snapshot/')) {
+    const trigger = [...bdCalls].reverse().find((c) => new URL(c.url).pathname === '/datasets/v3/trigger');
+    return json(page ? readPage((trigger?.body as Array<Record<string, never>>)[0]!) : records);
+  }
   if (path === '/datasets/v3/snapshots') return json([]);
   return { ok: false, status: 404, text: async () => '{}' };
 };
@@ -65,6 +86,8 @@ beforeEach(async () => {
   bdCalls = [];
   mediaFetches = [];
   records = [];
+  page = null;
+  progress = 'ready';
   jsonDoc = '{"title":"Opening hours","days":["Mon","Tue"]}';
   const db = await makeTestDb();
   app = await createApp({
@@ -204,7 +227,8 @@ describe('a fetch, into the dataset and the media library', () => {
     });
     expect(edited.statusCode, edited.body).toBe(200);
     await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
-    expect(bdCalls.at(-1)!.body).toEqual([{ url: 'https://www.facebook.com/NamibPharmacy/', num_of_posts: 10, start_date: '2026-11-26T07:18:20.000Z' }]);
+    // A second after the newest post read: a read with nothing new costs nothing.
+    expect(bdCalls.at(-1)!.body).toEqual([{ url: 'https://www.facebook.com/NamibPharmacy/', num_of_posts: 10, start_date: '2026-11-26T07:18:21.000Z' }]);
     await service.tick();
     expect((await entries('social_facebook')).find((r) => r.values.post_id === '101')!.values.text).toBe('Edited on the site');
 
@@ -247,6 +271,250 @@ describe('a fetch, into the dataset and the media library', () => {
     await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
     await service.tick();
     expect((await entries('social_facebook')).map((e) => e.values.post_id).sort()).toEqual(['102', '103']);
+  });
+});
+
+describe('quiet reads fill in', () => {
+  /** A page with `n` posts, one a day, the newest on 30 Nov 2026 at noon: ids p1 (newest) … p<n>. */
+  const pageOf = (n: number, newest = Date.UTC(2026, 10, 30, 12)) =>
+    Array.from({ length: n }, (_, i) => ({ post_id: `${900 + i}`, url: `https://www.facebook.com/NamibPharmacy/posts/${900 + i}`, date_posted: new Date(newest - i * 86_400_000).toISOString(), content: `Post ${i + 1}` }));
+  /** A feed that fetches daily; its first read is the schedule's (so the schedule starts no other in these tests). */
+  const feed = async (extra: Record<string, unknown>): Promise<void> => {
+    await facebookFeed(extra);
+    await service.tick(); // the first, scheduled read
+    await service.tick(); // collected
+  };
+  const fetchNow = async (): Promise<void> => {
+    const r = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    expect(r.statusCode, r.body).toBe(200);
+    await service.tick(); // collects the read (and starts any fill)
+    await service.tick(); // collects the fill
+  };
+  const held = async (): Promise<string[]> => (await entries('social_facebook')).map((e) => e.values.post_id as string).sort();
+  const triggers = () => bdCalls.filter((c) => new URL(c.url).pathname === '/datasets/v3/trigger').map((c) => (c.body as Array<Record<string, unknown>>)[0]!);
+  const state = async () => ((await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/social-feeds`, ...as(ctx.dev.t) })).json() as ProjectSocialFeeds).feeds[0]!.state;
+
+  it('a read with fewer new posts than it may read spends the rest on older ones, until the feed holds as many as it keeps', async () => {
+    page = pageOf(25);
+    await feed({ postsPerFetch: 10, maxPosts: 20 });
+    expect((await held()).length).toBe(10);
+    expect(triggers()).toHaveLength(1); // a full first read: nothing to spare
+
+    // Nothing new: the 10 spare posts go on the 10 before the oldest read.
+    await fetchNow();
+    expect(triggers()).toHaveLength(3);
+    // A second before the oldest post read: that post cannot come back and crowd the read.
+    expect(triggers()[2]).toEqual({ url: 'https://www.facebook.com/NamibPharmacy/', end_date: new Date(Date.parse(page[9]!.date_posted) - 1000).toISOString(), num_of_posts: 10 });
+    expect(await held()).toEqual(page.slice(0, 20).map((p) => p.post_id).sort());
+    expect(await state()).toMatchObject({ posts: 20, running: false, lastError: null });
+
+    // As many as it keeps: a quiet read has nothing to fill in.
+    await fetchNow();
+    expect(triggers()).toHaveLength(4);
+
+    // More kept: it goes on — 5 more, which is all there is (the read came back short), so it stops asking.
+    await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/facebook`, ...as(ctx.dev.t), payload: { maxPosts: 40 } });
+    await fetchNow();
+    expect((await held()).length).toBe(25);
+    await fetchNow();
+    expect(triggers()).toHaveLength(7);
+    // Only reads that found something cost anything: 25 posts in all.
+    const view = ((await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/social-feeds`, ...as(ctx.dev.t) })).json() as ProjectSocialFeeds).feeds[0]!;
+    expect(view.spentThisMonthUsd).toEqual(expect.closeTo(25 * 0.0015, 6));
+  });
+
+  it('a read that comes back full leaves the posts it skipped to the next quiet read', async () => {
+    page = pageOf(3);
+    await feed({ postsPerFetch: 3, maxPosts: 8 });
+    // Five new posts, but a read takes three: the two between are skipped …
+    page = [...pageOf(5, Date.UTC(2026, 11, 5, 12)).map((p) => ({ ...p, post_id: `n${p.post_id}` })), ...page];
+    await fetchNow();
+    expect(await held()).toEqual(['900', '901', '902', 'n900', 'n901', 'n902']);
+    // … until a read with nothing new fills them in: after the newest post held before (900), before the oldest of the
+    // full read (n902), a second inside each.
+    await fetchNow();
+    expect(await held()).toEqual(['900', '901', '902', 'n900', 'n901', 'n902', 'n903', 'n904']);
+    expect(triggers().at(-1)).toMatchObject({ start_date: new Date(Date.parse(page[5]!.date_posted) + 1000).toISOString(), end_date: new Date(Date.parse(page[2]!.date_posted) - 1000).toISOString() });
+  });
+
+  it('the read for older posts reads at most three times the posts kept, looking for the kinds kept', async () => {
+    page = pageOf(30); // text posts only
+    await feed({ postsPerFetch: 5, maxPosts: 3, postTypes: ['video'] });
+    // Room for 3: three reads of 3 older posts, none kept — 9 read, and it stops.
+    for (let i = 0; i < 4; i++) await fetchNow();
+    expect(triggers()).toHaveLength(1 + 2 + 2 + 2 + 1);
+    expect(triggers().slice(1).filter((t) => t.end_date).map((t) => t.num_of_posts)).toEqual([3, 3, 3]);
+    expect(await held()).toEqual([]);
+  });
+
+  it('a paused feed reads only when asked: no fill follows', async () => {
+    page = pageOf(15);
+    await facebookFeed({ enabled: false, postsPerFetch: 5 });
+    await fetchNow();
+    await fetchNow();
+    expect(triggers()).toHaveLength(2);
+  });
+
+  it('a fill never changes what the feed shows; one that fails is not shown either, and the next waits a day', async () => {
+    page = pageOf(15);
+    await feed({ postsPerFetch: 5 });
+    const before = await state();
+    const r = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    expect(r.statusCode).toBe(200);
+    await service.tick(); // the quiet read: its fill starts
+    const quiet = await state();
+    progress = 'failed';
+    await service.tick(); // the fill fails
+    const after = await state();
+    expect(after).toMatchObject({ running: false, lastError: null, posts: 5 });
+    expect(after.lastSuccessAt).toBe(quiet.lastSuccessAt);
+    expect(quiet.lastSuccessAt).not.toBe(before.lastSuccessAt);
+    progress = 'ready';
+    await fetchNow();
+    expect(triggers()).toHaveLength(4); // the read, and no fill after it
+  });
+
+  it('a deploy does not wait for a fill: the newest posts are in already', async () => {
+    page = pageOf(15);
+    await feed({ postsPerFetch: 5, fetchOnDeploy: true });
+    await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    await service.tick(); // the quiet read: its fill starts, and is not collected yet
+    expect((await state()).running).toBe(true);
+    const started = Date.now();
+    await service.refreshForDeploy(ctx.pid, 5_000, 1_000);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(triggers()).toHaveLength(3); // no read of its own either
+  });
+});
+
+describe('export, import and duplicate', () => {
+  const zipUpload = (zip: Buffer) => {
+    const boundary = 'SWFEEDZIP';
+    const head = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="p.zip"\r\nContent-Type: application/zip\r\n\r\n`);
+    return { headers: { 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: Buffer.concat([head, zip, Buffer.from(`\r\n--${boundary}--\r\n`)]) };
+  };
+  /** Exports the project as `t`, imports the zip as staff; the new project's id and the import's report. */
+  const exportAndImport = async (t: string): Promise<{ id: string; report: Record<string, unknown> }> => {
+    const exp = await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/export.zip`, ...as(t) });
+    expect(exp.statusCode, exp.body).toBe(200);
+    const res = await app.inject({ method: 'POST', url: '/projects/import/zip', ...as(ctx.dev.t), ...zipUpload(exp.rawPayload) });
+    expect(res.payload).toContain('event: done');
+    const frame = res.payload.slice(res.payload.lastIndexOf('event: done'));
+    const report = (JSON.parse(frame.split('\n').find((l) => l.startsWith('data:'))!.slice(5).trim()) as { report: Record<string, unknown> }).report;
+    return { id: report.projectId as string, report };
+  };
+  const feedsOf = async (projectId: string) => ((await app.inject({ method: 'GET', url: `/projects/${projectId}/social-feeds`, ...as(ctx.dev.t) })).json() as ProjectSocialFeeds).feeds;
+  const setUp = async (): Promise<SocialFeedView> => {
+    const fb = await facebookFeed({ postsPerFetch: 7, maxPosts: 12, fetchOnDeploy: true, postTypes: ['image', 'video', 'link'] });
+    records = POSTS;
+    await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    await service.tick();
+    const json = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/json`, ...as(ctx.dev.t), payload: { sourceUrl: 'https://data.example/site.json?key=SECRET' } });
+    expect(json.statusCode, json.body).toBe(201);
+    await service.settle();
+    const rss = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/social-feeds/rss`, ...as(ctx.dev.t), payload: { sourceUrl: 'https://paper.example/feed/?key=SECRET', enabled: false } });
+    expect(rss.statusCode, rss.body).toBe(201);
+    return fb;
+  };
+
+  it('an import sets the feeds up again: settings, posts, where their reads had got, the JSON document', async () => {
+    const source = await setUp();
+    const { id, report } = await exportAndImport(ctx.dev.t);
+    expect(report.dataFeeds).toBe(3);
+    const feeds = await feedsOf(id);
+    const fb = feeds.find((f) => f.channel === 'facebook')!;
+    expect(fb).toMatchObject({ provider: 'brightdata', enabled: true, postsPerFetch: 7, maxPosts: 12, fetchOnDeploy: true, postTypes: ['image', 'video', 'link'], dataset: 'social_facebook' });
+    expect(fb.state).toMatchObject({ posts: 3, newestPostAt: '2026-11-26T07:18:20.000Z', lastError: null });
+    expect(fb.id).not.toBe(source.id); // the id names the public endpoint: a new feed, a new one
+    expect(feeds.find((f) => f.channel === 'rss')).toMatchObject({ sourceUrl: 'https://paper.example/feed/?key=SECRET', enabled: false });
+    expect(feeds.find((f) => f.channel === 'json')!.state.snapshotBytes).toBeGreaterThan(0);
+
+    // The posts came in with their entries and media, and the public JSON of the new feed serves them.
+    const rows = (await app.inject({ method: 'GET', url: `/projects/${id}/content/entry?dataset=social_facebook`, ...as(ctx.dev.t) })).json() as { items: Array<{ values: Record<string, unknown> }> };
+    expect(rows.items.map((r) => r.values.post_id).sort()).toEqual(['101', '102', '103']);
+    const pub = (await app.inject({ method: 'GET', url: `/feeds/${fb.id}.json` })).json() as SocialFeedPublic;
+    expect(pub.posts.map((p) => p.id)).toEqual(['101', '102', '103']);
+    expect((await app.inject({ method: 'GET', url: pub.posts[0]!.media[0]!.src })).statusCode).toBe(200);
+
+    // It reads at its next scheduled time, not the moment it exists (a duplicate would pay for a read at once).
+    await service.tick();
+    expect((await feedsOf(id)).find((f) => f.channel === 'facebook')!.state).toMatchObject({ running: false, lastFetchAt: null });
+
+    // Its next read asks only for newer posts — and the posts it holds are not stored twice.
+    records = POSTS;
+    const fetched = await app.inject({ method: 'POST', url: `/projects/${id}/social-feeds/facebook/fetch`, ...as(ctx.dev.t) });
+    expect(fetched.statusCode, fetched.body).toBe(200);
+    expect(bdCalls.at(-1)!.body).toMatchObject([{ start_date: '2026-11-26T07:18:21.000Z' }]);
+    await service.tick();
+    expect((await feedsOf(id)).find((f) => f.channel === 'facebook')!.state.posts).toBe(3);
+  });
+
+  it("someone else's export leaves out the RSS and JSON addresses (they can carry a key): those feeds come in paused, asking for one", async () => {
+    await setUp();
+    const exp = await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/export.zip`, ...as(ctx.client.t) });
+    expect(exp.statusCode).toBe(200);
+    const JSZip = (await import('jszip')).default;
+    const bundleText = await (await JSZip.loadAsync(exp.rawPayload)).file('bundle.json')!.async('string');
+    expect(bundleText).toContain('"dataFeeds"');
+    expect(bundleText).not.toContain('SECRET');
+    const { id } = await exportAndImport(ctx.client.t);
+    const feeds = await feedsOf(id);
+    for (const channel of ['rss', 'json'] as const) {
+      const f = feeds.find((x) => x.channel === channel)!;
+      expect(f.enabled).toBe(false);
+      expect(f.sourceUrl).not.toContain('SECRET');
+      expect(f.state.lastError!.message).toMatch(/left out of the export/);
+    }
+    expect(feeds.find((f) => f.channel === 'json')!.state.snapshotBytes).toBeNull();
+    expect(feeds.find((f) => f.channel === 'facebook')!.state.posts).toBe(3);
+  });
+
+  it('a duplicate carries the feeds too', async () => {
+    await setUp();
+    const dup = await app.inject({ method: 'POST', url: `/projects/${ctx.pid}/duplicate`, ...as(ctx.dev.t) });
+    expect(dup.statusCode, dup.body).toBe(201);
+    const id = (dup.json() as { project: { id: string } }).project.id;
+    const feeds = await feedsOf(id);
+    expect(feeds.map((f) => f.channel).sort()).toEqual(['facebook', 'json', 'rss']);
+    expect(feeds.find((f) => f.channel === 'facebook')!.state.posts).toBe(3);
+  });
+
+  it('a feed whose address is not valid comes in paused, asking for one — the rest of the import stands', async () => {
+    await setUp();
+    const exp = await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/export.zip`, ...as(ctx.dev.t) });
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(exp.rawPayload);
+    const bundle = JSON.parse(await zip.file('bundle.json')!.async('string')) as { dataFeeds: Array<{ channel: string; sourceUrl: string; newestPostAt: string | null }> };
+    const fb = bundle.dataFeeds.find((f) => f.channel === 'facebook')!;
+    fb.sourceUrl = 'https://example.com/not-facebook';
+    fb.newestPostAt = '2999-01-01T00:00:00.000Z'; // from the future: taken as now
+    zip.file('bundle.json', JSON.stringify(bundle));
+    const res = await app.inject({ method: 'POST', url: '/projects/import/zip', ...as(ctx.dev.t), ...zipUpload(await zip.generateAsync({ type: 'nodebuffer' })) });
+    expect(res.payload).toContain('event: done');
+    const frame = res.payload.slice(res.payload.lastIndexOf('event: done'));
+    const id = (JSON.parse(frame.split('\n').find((l) => l.startsWith('data:'))!.slice(5).trim()) as { report: { projectId: string } }).report.projectId;
+    const feed = (await feedsOf(id)).find((f) => f.channel === 'facebook')!;
+    expect(feed.enabled).toBe(false);
+    expect(feed.state.lastError!.message).toMatch(/not valid: enter it again/);
+    expect(feed.state.posts).toBe(3);
+    expect(Date.parse(feed.state.newestPostAt!)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('a bundle without its feed still brings no feed dataset', async () => {
+    await setUp();
+    const exp = await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/export.zip`, ...as(ctx.dev.t) });
+    // The same project, its feeds taken out of the bundle: their datasets stay out with them.
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(exp.rawPayload);
+    const bundle = JSON.parse(await zip.file('bundle.json')!.async('string')) as Record<string, unknown>;
+    delete bundle.dataFeeds;
+    zip.file('bundle.json', JSON.stringify(bundle));
+    const res = await app.inject({ method: 'POST', url: '/projects/import/zip', ...as(ctx.dev.t), ...zipUpload(await zip.generateAsync({ type: 'nodebuffer' })) });
+    const frame = res.payload.slice(res.payload.lastIndexOf('event: done'));
+    const id = ((JSON.parse(frame.split('\n').find((l) => l.startsWith('data:'))!.slice(5).trim()) as { report: Record<string, unknown> }).report.projectId) as string;
+    const datasets = (await app.inject({ method: 'GET', url: `/projects/${id}/content/dataset`, ...as(ctx.dev.t) })).json() as { items: Array<{ slug: string }> };
+    expect(datasets.items.map((d) => d.slug)).not.toContain('social_facebook');
+    expect(await feedsOf(id)).toEqual([]);
   });
 });
 

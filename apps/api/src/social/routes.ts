@@ -210,6 +210,8 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialRouteDeps
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         config,
         resetSource: sourceChanged || widened,
+        // More posts kept: quiet reads fill in older posts again, from the oldest held.
+        resetOlder: config.maxPosts > existing.config.maxPosts,
       });
       // A JSON feed's document belongs to its old address: until the new one is read, the site has none from the feed.
       if (sourceChanged && existing.channel === 'json') await repo.deleteSnapshot(existing.id);

@@ -9,6 +9,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.90.0] — 2026-12-01
+
 ### Added
 
 - **Data feeds fill in posts on quiet fetches.** A fetch that finds fewer new posts than *Posts per fetch* spends the
@@ -7175,7 +7177,8 @@ First tagged release + the production-readiness work.
   retired).
 - **Slow-loris mitigation** — a request-receive timeout on the HTTP server.
 
-[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.89.0...HEAD
+[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.90.0...HEAD
+[0.90.0]: https://github.com/sitewright-cms/sitewright/compare/v0.89.0...v0.90.0
 [0.89.0]: https://github.com/sitewright-cms/sitewright/compare/v0.88.0...v0.89.0
 [0.88.0]: https://github.com/sitewright-cms/sitewright/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/sitewright-cms/sitewright/compare/v0.86.1...v0.87.0

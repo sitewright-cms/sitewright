@@ -18,6 +18,12 @@ The running version of an instance is reported at `GET /version` (baked into the
   out by posts the feed does not keep (Instagram too) asks for that many on top next time instead of giving the day
   up, and a window that brings back a post from before it is closed, not read again on every quiet fetch.
 
+### Security
+
+- **ws 8.23.1 fixes GHSA-37g9-w4hg-h9qr** (high): a peer that floods Ping frames while it stops reading could make
+  ws buffer the replies until the process ran out of memory. ws is under the database client (remote libsql URLs
+  only) and Lighthouse's connection to its local Chromium; neither talks to visitors.
+
 ## [0.90.0] — 2026-12-01
 
 ### Added

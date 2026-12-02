@@ -38,9 +38,6 @@ minimumReleaseAge: 4320
 # publishing these to a registry cannot deadlock our own releases.
 minimumReleaseAgeExclude:
   - "@sitewright/*"
-  # GHSA-ghv9-86vm-4v8m (critical, see the cross-spawn override). 7.1.2 was published 2026-11-29 03:57 UTC and
-  # clears the cooldown on 2026-12-02 03:57 UTC: remove this line after that date.
-  - "cross-spawn@7.1.2"
 
 # Refuse transitive deps that resolve from git URLs, gists, or arbitrary tarballs
 # rather than the registry. Default-on in pnpm 11; stated so a downgrade or a
@@ -112,8 +109,8 @@ overrides:
   "@hono/node-server@<2.1.6": ^2.1.6
   # ★ Widened range: 2.3.0 was the fix, then GHSA-27r3-jxmh-p828 (high, DoS through trailing bytes
   # after a compressed request body) landed with 2.4.0 as the fix. It is in the RUNTIME tree:
-  # @modelcontextprotocol/sdk → express, which the MCP server runs. 2.4.0 is younger than the
-  # release-age cooldown, hence its one-version entry in minimumReleaseAgeExclude.
+  # @modelcontextprotocol/sdk → express, which the MCP server runs. 2.4.0 was younger than the
+  # release-age cooldown; its one-version entry in minimumReleaseAgeExclude aged out.
   "body-parser@<2.4.0": ^2.4.0
   # ★ Widened range. 5.0.9 fixed GHSA-v6h2-p8h4-qcjw; three more then landed (GHSA-6j4f-fj2g-mc7p
   # and GHSA-qhr7-859c-m2p7, stack exhaustion via uncontrolled recursion; GHSA-q2hr-2g5m-vwhr,
@@ -129,7 +126,7 @@ overrides:
   # escaping), fixed in 7.1.0; 7.1.1 and 7.1.2 close further Windows bypasses of the same escaping (trailing
   # whitespace, quoted names, PATHEXT). Every change sits behind `process.platform === 'win32'`, so on the
   # Linux the platform runs on, behaviour is unchanged. Trees: @modelcontextprotocol/sdk (runtime) and eslint.
-  # 7.1.2 is younger than the release-age cooldown, hence its one-version entry in minimumReleaseAgeExclude.
+  # 7.1.2 was younger than the release-age cooldown; its one-version entry in minimumReleaseAgeExclude aged out.
   "cross-spawn@>=7.0.0 <7.1.2": ^7.1.2
   # ★ Widened range, the same way nanoid's did below: 3.1.5 was the fix, then four more advisories
   # (GHSA-5jgf-p345-68v8, -f65p-4m7j-42xc, -fph4-wmhf-6fwf, -jqff-g426-hqxp — host confusion and SSRF
@@ -227,6 +224,11 @@ overrides:
   # names). The npm package is reached only through jsdom in the TEST toolchain; Node's own fetch
   # bundles a separate copy. Pinned rather than accepted because a fix exists.
   "undici@>=8.0.0 <8.12.2": ^8.12.2
+  # GHSA-37g9-w4hg-h9qr (high): a peer that floods Ping frames while it stops reading makes ws buffer the automatic
+  # Pong replies until the process runs out of memory; 8.23.0 caps them (`maxPendingAutoPongs`). In the RUNTIME
+  # tree twice: @libsql/client → @libsql/isomorphic-ws (remote libsql URLs only) and lighthouse → puppeteer-core
+  # (the CDP socket to the local Chromium). Neither faces visitors, but a fix exists, so pin it.
+  "ws@>=8.0.0 <8.23.0": ^8.23.0
 
 # Deliberately EMPTY and it should stay that way — advisory acceptances live in scripts/audit-gate.mjs,
 # where they carry a reason and a stale one is a hard failure. An `ignore` here would instead make

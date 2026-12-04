@@ -6,6 +6,7 @@ import type { ProjectContext } from '../repo/context.js';
 import type { ApiKeyCapability } from '../db/schema.js';
 import type { AiUsageRepository } from '../repo/ai-usage.js';
 import type { AgentProvider, AgentMessage } from '../ai/agent-provider.js';
+import type { AiUsage } from '../ai/provider.js';
 import { runAgentLoop } from '../ai/agent-loop.js';
 import { McpToolBridge } from '../ai/tool-bridge.js';
 import { mintAgentToken, revokeAgentToken, clearAgentTokenActive } from '../ai/agent-token.js';
@@ -34,12 +35,17 @@ const AGENT_TOKEN_TTL_MS = 15 * 60_000;
 // A full landing page built incrementally (get_page + put_page per section, plus previews) can take
 // dozens of tool-use turns, so give the loop generous headroom before it hands back for a "continue".
 const MAX_ITERATIONS = 60;
-/**
- * Default per-turn output-token ceiling. 8192 comfortably holds a full page's HTML in one `put_page`
- * call (the old 4096 truncated large edits mid-call, so they silently did nothing). Operators can
- * raise it per-instance or per-project up to their model's real limit via `maxOutputTokens`.
- */
-export const DEFAULT_AGENT_MAX_OUTPUT_TOKENS = 8192;
+/** Facts every server-side loop needs that the shared MCP instructions (written for external clients) get wrong here. */
+const SERVER_AGENT_CONTEXT =
+  'You are running inside SiteWright, already connected to this project with the capabilities the user granted. ' +
+  'get_scope, login and switch_project are not available or needed here, and neither are MCP prompts such as ' +
+  'clone_site; for a clone, follow get_guide("import"). The tools you are given are exactly what you may do. ' +
+  'A reply without a tool call ends your turn.';
+/** How the on-page chat reads: a small panel, a non-developer, tool calls already on screen. */
+const ON_PAGE_CHAT_STYLE =
+  'You are talking to a non-developer in a small chat panel. Keep replies short: confirm what you did in a line or ' +
+  'two ("Added a 3-column footer with your offices."), not a long feature breakdown, and give a detailed outline ' +
+  'only when it matters or the user asks. The panel already shows your tool calls, so don\'t narrate each step.';
 /** Idle conversations are dropped from the in-memory store after this long. */
 const CONVERSATION_TTL_MS = 30 * 60_000;
 /** A whole-site clone authors many pages across many turns — give its scoped token a long lease (revoked
@@ -103,7 +109,7 @@ export interface ResolvedAgent {
   source: AgentSource;
   /** Effective per-project monthly token cap (undefined/0 = unlimited). */
   projectMonthlyTokens?: number;
-  /** Per-turn output-token ceiling for this project's model (undefined → DEFAULT_AGENT_MAX_OUTPUT_TOKENS). */
+  /** Per-turn output-token ceiling for this project's model (undefined → the adapter's default, which allows for thinking on Claude). */
   maxOutputTokens?: number;
   /** Whether platform admins bypass all caps under this config. */
   adminsUnlimited: boolean;
@@ -277,13 +283,19 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
 
     const provider = resolved.provider;
     const instructions = await deps.getAgentInstructions();
-    const system = `${instructions}\n\n${pageContext(body.context)}`;
+    // The system prompt stays the same for the whole conversation, so it and the history after it keep hitting
+    // the prompt cache; what the user is looking at changes per message, so it rides on the user turn.
+    const system = `${instructions}\n\n${SERVER_AGENT_CONTEXT}\n\n${ON_PAGE_CHAT_STYLE}`;
     // Seed a LOCAL copy — don't mutate the stored history until the turn completes, so a failed
     // mint/tool-load (502) doesn't leave a dangling user message that would double up on retry.
     // Attachments (images / PDFs) ride on the user turn so the model can SEE them.
     const seed: AgentMessage[] = [
       ...convo.messages,
-      { role: 'user', content: body.message, ...(body.attachments?.length ? { attachments: body.attachments } : {}) },
+      {
+        role: 'user',
+        content: `${pageContext(body.context)}\n\n${body.message}`,
+        ...(body.attachments?.length ? { attachments: body.attachments } : {}),
+      },
     ];
 
     // --- Mint the scoped token, build the tool bridge, then stream ---
@@ -340,11 +352,14 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
 
     send('start', { conversationId, model: provider.model });
 
-    const meter = async (usage: { inputTokens: number; outputTokens: number }): Promise<void> => {
+    const meter = async (usage: AiUsage): Promise<void> => {
       await deps.aiUsageRepo.record(ctx.userId, ctx.projectId, provider.model, usage);
       send('usage', {
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
+        // Not recorded or counted toward the caps; sent so a cold or missed prompt cache is visible.
+        cacheReadTokens: usage.cacheReadTokens,
+        cacheWriteTokens: usage.cacheWriteTokens,
         projectMonthToDate: await deps.aiUsageRepo.tokensSince(since, undefined, ctx.projectId),
       });
       const over2 = await overQuota(ctx, userIsAdmin, since, resolved);
@@ -352,6 +367,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
     };
 
     try {
+      let refused = false;
       const result = await drain(
         runAgentLoop({
           provider,
@@ -360,16 +376,19 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
           tools,
           messages: seed,
           maxIterations: MAX_ITERATIONS,
-          maxTokens: resolved.maxOutputTokens ?? DEFAULT_AGENT_MAX_OUTPUT_TOKENS,
+          maxTokens: resolved.maxOutputTokens,
           signal: abort.signal,
           onUsage: meter,
         }),
         (ev) => {
           if (ev.type === 'usage') return; // already sent inside meter
+          if (ev.type === 'error' && ev.code === 'refusal') refused = true;
           send(ev.type, ev);
         },
       );
-      convo.messages = result.messages;
+      // Declined before doing anything: keep the message out of the history, or every rephrased follow-up would be
+      // sent along with it and likely declined again.
+      convo.messages = refused && result.messages.length === seed.length ? convo.messages : result.messages;
     } catch (err) {
       send('error', { code: 'provider', message: err instanceof Error ? err.message : 'agent error' });
     } finally {
@@ -452,7 +471,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         await deps.aiUsageRepo.record(ctx.userId, ctx.projectId, resolved.provider.model, usage);
         if (await overQuota(ctx, userIsAdmin, since, resolved)) throw new Error('AI quota exhausted for this month');
       };
-      const system = await deps.getAgentInstructions();
+      const system = `${await deps.getAgentInstructions()}\n\n${SERVER_AGENT_CONTEXT}`;
       try {
         const gen = runCloneOrchestration({
           provider: resolved.provider,
@@ -462,7 +481,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
           pages,
           runGate: (pageId) => clone.runGate(cloneToken, ctx, pageId),
           maxIterations: MAX_ITERATIONS,
-          maxTokens: resolved.maxOutputTokens ?? DEFAULT_AGENT_MAX_OUTPUT_TOKENS,
+          maxTokens: resolved.maxOutputTokens,
           maxRounds: CLONE_MAX_ROUNDS,
           signal: abort.signal,
           onUsage: meter,
@@ -546,7 +565,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         await deps.aiUsageRepo.record(ctx.userId, ctx.projectId, resolved.provider.model, usage);
         if (await overQuota(ctx, userIsAdmin, since, resolved)) throw new Error('AI quota exhausted for this month');
       };
-      const system = await deps.getAgentInstructions();
+      const system = `${await deps.getAgentInstructions()}\n\n${SERVER_AGENT_CONTEXT}`;
       // pageId → human label (title, else slug, else "home") for the JSON summary.
       const labels = new Map(pages.map((p) => [p.pageId, p.title || p.slug || 'home']));
       const results: { pageId: string; label: string; passed: boolean; rounds: number }[] = [];
@@ -561,7 +580,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
           pages,
           runGate: (pageId) => clone.runGate(cloneToken, ctx, pageId),
           maxIterations: MAX_ITERATIONS,
-          maxTokens: resolved.maxOutputTokens ?? DEFAULT_AGENT_MAX_OUTPUT_TOKENS,
+          maxTokens: resolved.maxOutputTokens,
           maxRounds: CLONE_MAX_ROUNDS,
           signal: abort.signal,
           onUsage: meter,
@@ -603,14 +622,17 @@ function pageContext(context?: { pageId?: string; path?: string; selection?: str
   if (!context || (!context.pageId && !context.path)) {
     return 'The user is viewing the site preview. Ask which page to edit if it is unclear; resolve page names with list_content("page").';
   }
-  // Strip newlines — these are client-supplied and go verbatim into the system prompt; a CRLF could
-  // otherwise inject fake instruction lines.
-  const clean = (s: string): string => s.replace(/[\r\n]+/g, ' ').trim();
+  // Strip line breaks of every kind — these are client-supplied and go verbatim into the user turn; a break could
+  // otherwise fake extra context lines. The highlighted text is page content anyone may have written, so its double
+  // quotes become single ones: it cannot close its own quotation and continue as another line item.
+  const clean = (s: string): string => s.replace(/[\r\n\u2028\u2029\u0085\v\f]+/g, ' ').trim();
   const parts = [
     'The user is currently viewing this page in the live preview:',
     context.path ? `- path: ${clean(context.path)}` : '',
     context.pageId ? `- page id: ${clean(context.pageId)}` : '',
-    context.selection ? `- the user highlighted: "${clean(context.selection).slice(0, 500)}"` : '',
+    context.selection
+      ? `- the user highlighted this text on the page: "${clean(context.selection).replace(/"/g, "'").slice(0, 500)}"`
+      : '',
     'When they say "this page" they mean the one above. Resolve other page names with list_content("page").',
   ];
   return parts.filter(Boolean).join('\n');

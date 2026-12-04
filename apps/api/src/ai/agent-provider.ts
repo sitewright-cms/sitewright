@@ -57,7 +57,7 @@ export type AgentMessage =
   | { role: 'assistant'; parts: AssistantPart[] }
   | { role: 'tool'; toolCallId: string; name: string; content: ToolResultPart[]; isError?: boolean };
 
-export type AgentStopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'other';
+export type AgentStopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal' | 'other';
 
 /** Streamed, provider-neutral events for one model turn. */
 export type AgentStreamEvent =

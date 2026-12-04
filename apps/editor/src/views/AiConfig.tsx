@@ -7,7 +7,12 @@ import { Tooltip } from './ui/Tooltip';
 
 /** A representative model id for each provider (OpenRouter uses `vendor/model`). */
 export function modelPlaceholder(p: AiProviderKind): string {
-  return p === 'anthropic' ? 'claude-haiku-4-5' : p === 'openrouter' ? 'anthropic/claude-3.5-sonnet' : 'gpt-4o-mini';
+  return p === 'anthropic' ? 'claude-haiku-4-5' : p === 'openrouter' ? 'anthropic/claude-haiku-4.5' : 'gpt-4o-mini';
+}
+
+/** The reply-token ceiling the server applies when the field is blank (Claude leaves room for thinking). */
+export function defaultMaxTokens(p: AiProviderKind): number {
+  return p === 'anthropic' ? 16384 : 8192;
 }
 
 /**
@@ -155,7 +160,7 @@ export function AiConfig({ projectId, flat = false }: { projectId: string; flat?
               <input className={field} aria-label="Monthly token cap" type="number" min={0} value={limit} onChange={(e) => setLimit(e.target.value)} />
             </label>
             <label className="flex flex-col text-xs text-slate-500 dark:text-slate-400">
-              Max output tokens / reply <span className="text-slate-500 dark:text-slate-400">(blank = default 8192)</span>
+              Max output tokens / reply <span className="text-slate-500 dark:text-slate-400">(blank = default {defaultMaxTokens(provider)})</span>
               <input
                 className={field}
                 aria-label="Max output tokens per reply"
@@ -163,7 +168,7 @@ export function AiConfig({ projectId, flat = false }: { projectId: string; flat?
                 min={1024}
                 max={32000}
                 value={maxTokens}
-                placeholder="8192"
+                placeholder={String(defaultMaxTokens(provider))}
                 onChange={(e) => setMaxTokens(e.target.value)}
               />
             </label>

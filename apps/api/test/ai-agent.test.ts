@@ -8,8 +8,8 @@ import type { Database } from '../src/db/client.js';
 import { makeTestDb } from './helpers.js';
 import { createApp } from '../src/http/app.js';
 import { registerAccount } from '../src/repo/accounts.js';
-import { AnthropicAgentProvider } from '../src/ai/anthropic-agent.js';
-import { OpenAiAgentProvider, isOpenRouterUrl } from '../src/ai/openai-agent.js';
+import { AnthropicAgentProvider, ANTHROPIC_DEFAULT_MAX_TOKENS } from '../src/ai/anthropic-agent.js';
+import { OpenAiAgentProvider, isOpenRouterUrl, OPENAI_DEFAULT_MAX_TOKENS } from '../src/ai/openai-agent.js';
 import { buildAgentProvider } from '../src/ai/build-provider.js';
 import { runAgentLoop, MAX_TOTAL_TOOL_FAILURES } from '../src/ai/agent-loop.js';
 import { parseSseStream, type SseEvent } from '../src/ai/sse-parse.js';
@@ -52,6 +52,17 @@ describe('provider adapters (streaming tool-use)', () => {
     expect(events).toContainEqual({ type: 'tool_call', id: 'tu_1', name: 'put_page', input: { a: 1 } });
     expect(events).toContainEqual({ type: 'usage', usage: { inputTokens: 11, outputTokens: 7 } });
     expect(events.at(-1)).toEqual({ type: 'stop', reason: 'tool_use' });
+  });
+
+  it('Anthropic: reports prompt-cache reads and writes apart from the uncached input', async () => {
+    const stream = [
+      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":4,"cache_read_input_tokens":9000,"cache_creation_input_tokens":250}}}',
+      'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}',
+      '',
+    ].join('\n\n');
+    const provider = new AnthropicAgentProvider('k', 'm', async () => sseResponse(stream));
+    const events = await collect(provider.runTurn({ system: 's', messages: [{ role: 'user', content: 'hi' }], tools: [] }));
+    expect(events).toContainEqual({ type: 'usage', usage: { inputTokens: 4, outputTokens: 2, cacheReadTokens: 9000, cacheWriteTokens: 250 } });
   });
 
   it('Anthropic: a tool block CUT OFF at max_tokens (no content_block_stop) drops the call + reports stop:max_tokens', async () => {
@@ -252,6 +263,30 @@ describe('agent loop', () => {
     expect(events.some((e) => e.type === 'done')).toBe(false);
   });
 
+  it('surfaces a refusal as an actionable error and drops the partial turn', async () => {
+    const refusingProvider: AgentProvider = {
+      model: 'm',
+      async *runTurn(): AsyncIterable<AgentStreamEvent> {
+        yield { type: 'tool_call', id: 't1', name: 'put_page', input: {} };
+        yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 5 } };
+        yield { type: 'stop', reason: 'refusal' };
+      },
+    };
+    let called = false;
+    const bridge = { listTools: async () => [], callTool: async () => { called = true; return { content: [], isError: false }; } };
+    const events: Array<{ type: string; code?: string }> = [];
+    const gen = runAgentLoop({ provider: refusingProvider, bridge: bridge as never, system: 's', tools: [], messages: [{ role: 'user', content: 'go' }] });
+    let n = await gen.next();
+    while (!n.done) {
+      events.push(n.value as { type: string; code?: string });
+      n = await gen.next();
+    }
+    expect(n.value.state).toBe('error');
+    expect(events.find((e) => e.type === 'error')?.code).toBe('refusal');
+    expect(n.value.messages).toEqual([{ role: 'user', content: 'go' }]);
+    expect(called).toBe(false);
+  });
+
   it('stops on the quota hook throwing, surfacing an error event', async () => {
     const bridge = { listTools: async () => [], callTool: async () => ({ content: [], isError: false }) };
     const events: Array<{ type: string }> = [];
@@ -381,6 +416,96 @@ describe('POST /projects/:id/agent/messages (end-to-end)', () => {
       payload: { message: 'whose history is this?', conversationId, capabilities: ['content:read'] },
     });
     expect(resB.statusCode).toBe(404);
+  });
+
+  it('keeps the system prompt fixed across a conversation and carries the page context on the user turn', async () => {
+    // What each turn saw, copied at call time (the loop keeps appending to the array it passes in).
+    const seen: Array<{ system: string; lastUser: string }> = [];
+    const recording: AgentProvider = {
+      model: 'test-model',
+      async *runTurn(req: AgentTurnRequest): AsyncIterable<AgentStreamEvent> {
+        const lastUser = req.messages.filter((m) => m.role === 'user').at(-1);
+        seen.push({ system: req.system, lastUser: lastUser?.role === 'user' ? lastUser.content : '' });
+        yield { type: 'text_delta', text: 'ok' };
+        yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 7, cacheWriteTokens: 3 } };
+        yield { type: 'stop', reason: 'end_turn' };
+      },
+    };
+    const rec = await createApp({ db, publishRoot, encryptionKey: randomBytes(32), agentProvider: recording });
+    await rec.ready();
+    try {
+      const email = `rec-${Date.now()}@e2e.test`;
+      await registerAccount(db, email, 'Pw-secret-1', { platformRole: 'developer' });
+      const login = await rec.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'Pw-secret-1' } });
+      const cookie = login.cookies.find((c) => c.name === 'sw_session')!.value;
+      const proj = await rec.inject({ method: 'POST', url: '/projects', cookies: { sw_session: cookie }, payload: { name: 'R', slug: `rec-${Date.now()}` } });
+      const url = `/projects/${(proj.json() as { project: { id: string } }).project.id}/agent/messages`;
+
+      const first = await rec.inject({
+        method: 'POST',
+        url,
+        cookies: { sw_session: cookie },
+        payload: { message: 'make the intro shorter', capabilities: ['content:read'], context: { path: '/about', pageId: 'about' } },
+      });
+      expect(first.statusCode).toBe(200);
+      expect(first.payload).toContain('"cacheReadTokens":7');
+      expect(first.payload).toContain('"cacheWriteTokens":3');
+      const conversationId = /"conversationId":"([^"]+)"/.exec(first.payload)?.[1];
+      const second = await rec.inject({
+        method: 'POST',
+        url,
+        cookies: { sw_session: cookie },
+        payload: { message: 'now this one', conversationId, capabilities: ['content:read'], context: { path: '/contact', selection: 'Call "us"\u2028now' } },
+      });
+      expect(second.statusCode).toBe(200);
+
+      expect(seen).toHaveLength(2);
+      expect(seen[1]!.system).toBe(seen[0]!.system);
+      expect(seen[0]!.system).toContain('get_scope, login and switch_project are not available');
+      expect(seen[0]!.system).toContain('small chat panel');
+      expect(seen[0]!.system).not.toContain('/about');
+      expect(seen[0]!.lastUser).toContain('- path: /about');
+      expect(seen[0]!.lastUser.endsWith('make the intro shorter')).toBe(true);
+      expect(seen[1]!.lastUser).toContain(`- the user highlighted this text on the page: "Call 'us' now"`);
+      expect(seen[1]!.lastUser.endsWith('now this one')).toBe(true);
+    } finally {
+      await rec.close();
+    }
+  });
+
+  it('drops a message the model declined before doing anything, so a rephrased follow-up goes alone', async () => {
+    const userTurns: string[][] = [];
+    let calls = 0;
+    const declinesFirst: AgentProvider = {
+      model: 'test-model',
+      async *runTurn(req: AgentTurnRequest): AsyncIterable<AgentStreamEvent> {
+        userTurns.push(req.messages.flatMap((m) => (m.role === 'user' ? [m.content] : [])));
+        yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } };
+        yield { type: 'stop', reason: calls++ === 0 ? 'refusal' : 'end_turn' };
+      },
+    };
+    const rec = await createApp({ db, publishRoot, encryptionKey: randomBytes(32), agentProvider: declinesFirst });
+    await rec.ready();
+    try {
+      const email = `refuse-${Date.now()}@e2e.test`;
+      await registerAccount(db, email, 'Pw-secret-1', { platformRole: 'developer' });
+      const login = await rec.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'Pw-secret-1' } });
+      const cookie = login.cookies.find((c) => c.name === 'sw_session')!.value;
+      const proj = await rec.inject({ method: 'POST', url: '/projects', cookies: { sw_session: cookie }, payload: { name: 'D', slug: `refuse-${Date.now()}` } });
+      const url = `/projects/${(proj.json() as { project: { id: string } }).project.id}/agent/messages`;
+
+      const first = await rec.inject({ method: 'POST', url, cookies: { sw_session: cookie }, payload: { message: 'first try', capabilities: ['content:read'] } });
+      expect(first.payload).toContain('"code":"refusal"');
+      const conversationId = /"conversationId":"([^"]+)"/.exec(first.payload)?.[1];
+      const second = await rec.inject({ method: 'POST', url, cookies: { sw_session: cookie }, payload: { message: 'second try', conversationId, capabilities: ['content:read'] } });
+      expect(second.payload).toContain('event: done');
+
+      expect(userTurns).toHaveLength(2);
+      expect(userTurns[1]).toHaveLength(1);
+      expect(userTurns[1]![0]!.endsWith('second try')).toBe(true);
+    } finally {
+      await rec.close();
+    }
   });
 
   it('403s a non-writer and 501s when no provider is configured', async () => {
@@ -568,19 +693,21 @@ describe('adapter translation + error branches', () => {
   });
 
   it('Anthropic: a plain last user message becomes a cacheable block (history cache breakpoint)', async () => {
-    let body: { messages?: Array<{ content: unknown }> } = {};
+    let body: { messages?: Array<{ content: unknown }>; max_tokens?: number } = {};
     const provider = new AnthropicAgentProvider('k', 'm', async (_u, init) => {
       body = JSON.parse(String(init!.body));
       return sseResponse('event: message_stop\ndata: {"type":"message_stop"}\n\n');
     });
     await collect(provider.runTurn({ system: 's', tools: [], messages: [{ role: 'user', content: 'just text' }] }));
     expect(body.messages![0]!.content).toEqual([{ type: 'text', text: 'just text', cache_control: { type: 'ephemeral' } }]);
+    // No operator ceiling → the Anthropic default, which leaves room for thinking.
+    expect(body.max_tokens).toBe(ANTHROPIC_DEFAULT_MAX_TOKENS);
   });
 
   it('buildAgentProvider: provider "openrouter" pins the OpenAI adapter to openrouter.ai (+attribution)', async () => {
     let url = '';
     let headers: Record<string, string> = {};
-    const provider = buildAgentProvider({ provider: 'openrouter', apiKey: 'k', model: 'anthropic/claude-3.5-sonnet' }, async (u, init) => {
+    const provider = buildAgentProvider({ provider: 'openrouter', apiKey: 'k', model: 'anthropic/claude-haiku-4.5' }, async (u, init) => {
       url = String(u);
       headers = init!.headers as Record<string, string>;
       return sseResponse('data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
@@ -601,7 +728,7 @@ describe('adapter translation + error branches', () => {
   it('OpenRouter: adds attribution headers + ephemeral cache breakpoints (system + last user message)', async () => {
     let body: { messages?: Array<Record<string, unknown>> } = {};
     let headers: Record<string, string> = {};
-    const provider = new OpenAiAgentProvider('k', 'anthropic/claude-3.5-sonnet', 'https://openrouter.ai/api/v1', async (_u, init) => {
+    const provider = new OpenAiAgentProvider('k', 'anthropic/claude-haiku-4.5', 'https://openrouter.ai/api/v1', async (_u, init) => {
       body = JSON.parse(String(init!.body));
       headers = init!.headers as Record<string, string>;
       return sseResponse('data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
@@ -614,7 +741,7 @@ describe('adapter translation + error branches', () => {
   });
 
   it('plain OpenAI (non-OpenRouter): NO attribution headers + NO cache_control (real OpenAI rejects it)', async () => {
-    let body: { messages?: Array<Record<string, unknown>> } = {};
+    let body: { messages?: Array<Record<string, unknown>>; max_tokens?: number } = {};
     let headers: Record<string, string> = {};
     const provider = new OpenAiAgentProvider('k', 'gpt-4o-mini', 'https://api.openai.com/v1', async (_u, init) => {
       body = JSON.parse(String(init!.body));
@@ -626,6 +753,7 @@ describe('adapter translation + error branches', () => {
     expect(body.messages![0]).toEqual({ role: 'system', content: 'sys' });
     expect(body.messages![1]).toEqual({ role: 'user', content: 'hello' });
     expect(JSON.stringify(body)).not.toContain('cache_control');
+    expect(body.max_tokens).toBe(OPENAI_DEFAULT_MAX_TOKENS);
   });
 
   it('OpenAI: system-first + assistant tool_calls + tool role image-note; maps stop; throws on non-ok', async () => {
@@ -1056,7 +1184,8 @@ describe('Anthropic adapter — stop mapping + malformed json', () => {
     for (const [reason, expected] of [
       ['end_turn', 'end_turn'],
       ['max_tokens', 'max_tokens'],
-      ['refusal', 'other'],
+      ['refusal', 'refusal'],
+      ['pause_turn', 'other'],
     ] as const) {
       const p = new AnthropicAgentProvider('k', 'm', async () => sseResponse(mk(reason)));
       const evs = await collect(p.runTurn({ system: 's', messages: [{ role: 'user', content: 'x' }], tools: [] }));

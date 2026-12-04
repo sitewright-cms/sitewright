@@ -31,7 +31,7 @@ import {
   type StockKeysPublic,
 } from '@sitewright/schema';
 import { api, type InstanceSettingsInput, type InstanceSettingsPublic, type AiTestResult, type DataFolderUsage } from '../api';
-import { modelPlaceholder } from './AiConfig';
+import { defaultMaxTokens, modelPlaceholder } from './AiConfig';
 import { glassCard, glassInput, primaryButton, ghostButton, toggleInput } from '../theme';
 import { DeletedProjectsCard } from './DeletedProjectsCard';
 
@@ -1244,7 +1244,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
               <input className={field} aria-label="Default per-project monthly token cap" type="number" min={0} value={aiProjectLimit} onChange={(e) => setAiProjectLimit(e.target.value)} />
             </label>
             <label className="flex flex-col text-xs text-slate-500 dark:text-slate-400">
-              Max output tokens / reply <span className="text-slate-500 dark:text-slate-400">(blank = default 8192)</span>
+              Max output tokens / reply <span className="text-slate-500 dark:text-slate-400">(blank = default {defaultMaxTokens(aiProvider)})</span>
               <input
                 className={field}
                 aria-label="Max output tokens per reply"
@@ -1253,7 +1253,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
                 max={32000}
                 value={aiMaxTokens}
                 onChange={(e) => setAiMaxTokens(e.target.value)}
-                placeholder="8192"
+                placeholder={String(defaultMaxTokens(aiProvider))}
               />
             </label>
             <label className="col-span-2 flex items-center gap-2 text-sm">

@@ -98,6 +98,22 @@ describe('AI generate + usage + quota', () => {
     expect(provider.calls).toHaveLength(1);
   });
 
+  it('answers 422 when the model declines, and still records the tokens it used', async () => {
+    const refusing: AiProvider = {
+      async complete() {
+        return { text: '', model: 'fake-model', usage: { inputTokens: 6, outputTokens: 1 }, refused: true as const };
+      },
+    };
+    h = await makeHarness({ aiProvider: refusing });
+    const a = await h.signup();
+    const proj = a.project(await a.createProject());
+    const res = await a.post(`${proj.base}/ai/generate`, { instruction: 'x' });
+    expect(res.statusCode).toBe(422);
+    expect((res.json() as { error: string }).error).toMatch(/declined/);
+    const u = (await a.get(`/ai/usage`)).json() as { user: { used: number } };
+    expect(u.user.used).toBe(7);
+  });
+
   it('maps an upstream provider error to 503 (not an opaque 500)', async () => {
     h = await makeHarness({ aiProvider: new ThrowingProvider(429) });
     const a = await h.signup();

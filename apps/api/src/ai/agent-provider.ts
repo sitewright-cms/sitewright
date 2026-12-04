@@ -20,8 +20,17 @@ export interface ToolUsePart {
   name: string;
   input: unknown;
 }
-/** The assistant turn is an ordered mix of prose and tool invocations. */
-export type AssistantPart = TextPart | ToolUsePart;
+/**
+ * A provider's own reasoning block — Anthropic `thinking` / `redacted_thinking` — kept exactly as received. Its
+ * signature binds it to the model and to the conversation before it, so it is replayed byte-for-byte or not at all;
+ * adapters that can't carry it (OpenAI-compatible) leave it out.
+ */
+export interface ReasoningPart {
+  type: 'reasoning';
+  block: Record<string, unknown>;
+}
+/** The assistant turn, in the order the model produced it: reasoning, prose and tool invocations. */
+export type AssistantPart = TextPart | ToolUsePart | ReasoningPart;
 
 export interface ToolResultTextPart {
   type: 'text';
@@ -61,8 +70,10 @@ export type AgentStopReason = 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal'
 
 /** Streamed, provider-neutral events for one model turn. */
 export type AgentStreamEvent =
-  | { type: 'text_delta'; text: string }
+  /** `block` tells separate text blocks apart where the provider has them, so a turn replays as it was written. */
+  | { type: 'text_delta'; text: string; block?: number }
   | { type: 'tool_call'; id: string; name: string; input: unknown }
+  | { type: 'reasoning'; block: Record<string, unknown> }
   | { type: 'usage'; usage: AiUsage }
   | { type: 'stop'; reason: AgentStopReason };
 

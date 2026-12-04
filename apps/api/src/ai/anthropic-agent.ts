@@ -49,6 +49,9 @@ export class AnthropicAgentProvider implements AgentProvider {
       body: JSON.stringify({
         model: req.model ?? this.model,
         max_tokens: req.maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
+        // No `thinking` parameter: models that think by default run adaptive thinking. Manual `budget_tokens`
+        // thinking would require every final assistant turn to open with a thinking block, which the loop's
+        // screenshot pruning and the route's reasoning reset (both drop blocks) do not keep.
         stream: true,
         // PROMPT CACHING: the system prompt + the (large, always-identical) tool schemas are resent on
         // EVERY turn of the loop (up to 25 per user message). Two ephemeral cache breakpoints — one on
@@ -70,6 +73,8 @@ export class AnthropicAgentProvider implements AgentProvider {
     let stop: AgentStopReason = 'other';
     // Accumulate the JSON for each in-flight tool_use block, keyed by stream index.
     const toolBlocks = new Map<number, { id: string; name: string; json: string }>();
+    // In-flight thinking / redacted_thinking blocks, built up from their deltas and handed on whole when they close.
+    const reasoningBlocks = new Map<number, Record<string, unknown>>();
 
     for await (const ev of parseSseStream(res.body, req.signal)) {
       if (!ev.data || ev.data === '[DONE]') continue;
@@ -89,24 +94,41 @@ export class AnthropicAgentProvider implements AgentProvider {
           break;
         }
         case 'content_block_start':
-          if (msg.content_block?.type === 'tool_use' && msg.index != null) {
+          if (msg.index == null || !msg.content_block) break;
+          if (msg.content_block.type === 'tool_use') {
             toolBlocks.set(msg.index, { id: msg.content_block.id ?? '', name: msg.content_block.name ?? '', json: '' });
+          } else if (REASONING_TYPES.has(msg.content_block.type ?? '')) {
+            reasoningBlocks.set(msg.index, { ...msg.content_block });
           }
           break;
-        case 'content_block_delta':
+        case 'content_block_delta': {
           if (msg.delta?.type === 'text_delta' && msg.delta.text) {
-            yield { type: 'text_delta', text: msg.delta.text };
-          } else if (msg.delta?.type === 'input_json_delta' && msg.index != null) {
+            yield { type: 'text_delta', text: msg.delta.text, block: msg.index };
+            break;
+          }
+          if (msg.index == null) break;
+          if (msg.delta?.type === 'input_json_delta') {
             const b = toolBlocks.get(msg.index);
             if (b) b.json += msg.delta.partial_json ?? '';
+            break;
           }
+          const r = reasoningBlocks.get(msg.index);
+          if (r && msg.delta?.type === 'thinking_delta') r.thinking = String(r.thinking ?? '') + (msg.delta.thinking ?? '');
+          else if (r && msg.delta?.type === 'signature_delta') r.signature = String(r.signature ?? '') + (msg.delta.signature ?? '');
           break;
+        }
         case 'content_block_stop': {
           if (msg.index == null) break;
           const b = toolBlocks.get(msg.index);
           if (b) {
             toolBlocks.delete(msg.index);
             yield { type: 'tool_call', id: b.id, name: b.name, input: safeJson(b.json) };
+          }
+          const r = reasoningBlocks.get(msg.index);
+          if (r) {
+            reasoningBlocks.delete(msg.index);
+            // A thinking block that never got its signature (a cut-off stream) could only ever be rejected on replay.
+            if (r.type !== 'thinking' || r.signature) yield { type: 'reasoning', block: r };
           }
           break;
         }
@@ -135,6 +157,9 @@ function toAnthropicAttachment(a: AgentAttachment): Record<string, unknown> {
   const type = a.kind === 'document' ? 'document' : 'image';
   return { type, source: { type: 'base64', media_type: a.mimeType, data: a.data } };
 }
+
+/** Content blocks that carry the model's reasoning; they go back to the API unchanged on every later request. */
+const REASONING_TYPES = new Set(['thinking', 'redacted_thinking']);
 
 /** The `ephemeral` cache breakpoint marker (5-minute TTL, GA prompt caching). */
 const CACHE_CONTROL = { type: 'ephemeral' as const };
@@ -192,7 +217,11 @@ function toAnthropicMessages(messages: AgentMessage[]): Array<Record<string, unk
       out.push({
         role: 'assistant',
         content: m.parts.map((p) =>
-          p.type === 'text' ? { type: 'text', text: p.text } : { type: 'tool_use', id: p.id, name: p.name, input: p.input },
+          p.type === 'reasoning'
+            ? p.block // replayed exactly as received: its signature covers it
+            : p.type === 'text'
+              ? { type: 'text', text: p.text }
+              : { type: 'tool_use', id: p.id, name: p.name, input: p.input },
         ),
       });
     }
@@ -241,7 +270,7 @@ interface AnthropicStreamMessage {
   type: string;
   index?: number;
   message?: { usage?: { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } };
-  content_block?: { type?: string; id?: string; name?: string };
-  delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string };
+  content_block?: { type?: string; id?: string; name?: string; [key: string]: unknown };
+  delta?: { type?: string; text?: string; partial_json?: string; thinking?: string; signature?: string; stop_reason?: string };
   usage?: { output_tokens?: number };
 }

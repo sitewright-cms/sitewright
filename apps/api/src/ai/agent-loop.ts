@@ -80,6 +80,10 @@ export async function* runAgentLoop(opts: LoopOptions): AsyncGenerator<LoopEvent
 
     let text = '';
     const toolCalls: Array<{ id: string; name: string; input: unknown }> = [];
+    // The assistant turn in the order the model produced it. Reasoning blocks are bound to everything before them,
+    // so the turn has to go back exactly as it came — text gathered up ahead of the tool calls would not.
+    const parts: AssistantPart[] = [];
+    let textBlock: number | undefined; // the provider block the last text part came from
     let usage: AiUsage = { inputTokens: 0, outputTokens: 0 };
     let stopReason: AgentStopReason = 'other';
 
@@ -93,9 +97,16 @@ export async function* runAgentLoop(opts: LoopOptions): AsyncGenerator<LoopEvent
       })) {
         if (ev.type === 'text_delta') {
           text += ev.text;
+          const last = parts.at(-1);
+          if (last?.type === 'text' && ev.block === textBlock) parts[parts.length - 1] = { type: 'text', text: last.text + ev.text };
+          else parts.push({ type: 'text', text: ev.text });
+          textBlock = ev.block;
           yield { type: 'text', delta: ev.text };
         } else if (ev.type === 'tool_call') {
           toolCalls.push({ id: ev.id, name: ev.name, input: ev.input });
+          parts.push({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input });
+        } else if (ev.type === 'reasoning') {
+          parts.push({ type: 'reasoning', block: ev.block });
         } else if (ev.type === 'usage') {
           usage = ev.usage;
         } else if (ev.type === 'stop') {
@@ -107,18 +118,18 @@ export async function* runAgentLoop(opts: LoopOptions): AsyncGenerator<LoopEvent
       return { state: 'error', messages };
     }
 
-    // Record the assistant turn (text then tool_use) so the next request has full context.
-    const parts: AssistantPart[] = [];
-    if (text) parts.push({ type: 'text', text });
-    for (const c of toolCalls) parts.push({ type: 'tool_use', id: c.id, name: c.name, input: c.input });
-    if (parts.length) messages.push({ role: 'assistant', parts });
+    // Record the assistant turn so the next request has full context. A turn of reasoning alone said nothing:
+    // leave it out (dropping trailing reasoning invalidates nothing after it).
+    if (parts.some((p) => p.type !== 'reasoning')) messages.push({ role: 'assistant', parts });
 
     // Meter per turn — record, and stop if the hook signals the cap was hit.
     try {
       await opts.onUsage?.(usage);
     } catch (err) {
       yield { type: 'error', code: 'quota', message: errMsg(err) };
-      return { state: 'error', messages };
+      // Tool calls that will never run would leave a tool_use without its result, which the next request is
+      // rejected for: roll back to before the turn. A turn of text alone is complete and stays.
+      return { state: 'error', messages: toolCalls.length ? historyBeforeTurn : messages };
     }
     yield { type: 'usage', usage };
 
@@ -161,13 +172,8 @@ export async function* runAgentLoop(opts: LoopOptions): AsyncGenerator<LoopEvent
       yield { type: 'tool', id: call.id, name: call.name, input: call.input };
       try {
         const result = await opts.bridge.callTool(call.name, call.input);
-        // Before recording a FRESH screenshot result, drop images from all EARLIER tool results — a
-        // stale render (preview_page / compare_to_source) never needs resending once the model has seen
-        // it + acted, yet the whole transcript is resent every turn. Keeps only the LATEST render's
-        // images, so a design-iteration loop doesn't accumulate megabytes of screenshots. Fidelity is
-        // preserved: the newest comparison always survives + the agent re-renders when it wants to look.
-        if (result.content.some((p) => p.type === 'image')) dropStaleScreenshots(messages);
         messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: result.content, isError: result.isError });
+        if (result.content.some((p) => p.type === 'image')) pruneStaleScreenshots(messages);
         if (result.isError) turnFailures++;
         yield { type: 'tool_result', id: call.id, name: call.name, ok: !result.isError, summary: summarize(result.content) };
       } catch (err) {
@@ -208,13 +214,54 @@ export async function* runAgentLoop(opts: LoopOptions): AsyncGenerator<LoopEvent
 /** Placeholder swapped in for a pruned screenshot (the tool_use still needs a matching result). */
 const STALE_SHOT_NOTE = '[earlier screenshot omitted from history — call preview_page / compare_to_source again to see the current render]';
 
-/** Strip image blocks from every EARLIER tool result (keeping their text), so only the newest render's
- *  screenshots ride along in the resent transcript. Mutates the loop-local messages array in place. */
-function dropStaleScreenshots(messages: AgentMessage[]): void {
-  for (const m of messages) {
-    if (m.role !== 'tool' || !m.content.some((p) => p.type === 'image')) continue;
-    m.content = m.content.map((p): ToolResultPart => (p.type === 'image' ? { type: 'text', text: STALE_SHOT_NOTE } : p));
+/**
+ * Screenshots allowed in tool results other than the newest one that carries images, before they are pruned. A
+ * stale render never needs resending once the model has seen it and acted, yet the whole transcript is resent every
+ * turn, so a design-iteration loop would otherwise grow by megabytes per render (past the request size limit on a
+ * long clone, and past a 200K context window much sooner).
+ */
+export const MAX_STALE_SCREENSHOTS = 8;
+
+type ToolMessage = Extract<AgentMessage, { role: 'tool' }>;
+const isImage = (p: ToolResultPart): boolean => p.type === 'image';
+
+/**
+ * Once the screenshots in EARLIER tool results exceed {@link MAX_STALE_SCREENSHOTS}, replace them all with a note — in
+ * one batch, so the history changes rarely (each change restarts the prompt cache from that point). The newest
+ * render always survives, and the agent re-renders when it wants to look again.
+ *
+ * Changing an earlier turn invalidates every reasoning block after it (the API rejects a replayed block whose
+ * conversation prefix changed), so those blocks leave the transcript too; blocks before the first pruned result are
+ * unaffected. That includes the turn whose tool results are being returned: it goes back without its reasoning,
+ * which adaptive thinking allows (only manual `budget_tokens` thinking, never sent here, requires the last assistant
+ * turn to open with a thinking block). Replaces messages rather than editing them, so a rollback to an earlier
+ * snapshot of the array still holds the transcript as it was.
+ */
+function pruneStaleScreenshots(messages: AgentMessage[]): void {
+  const withImages = messages.flatMap((m, i): Array<{ i: number; m: ToolMessage }> =>
+    m.role === 'tool' && m.content.some(isImage) ? [{ i, m }] : [],
+  );
+  const stale = withImages.slice(0, -1);
+  if (stale.reduce((n, { m }) => n + m.content.filter(isImage).length, 0) <= MAX_STALE_SCREENSHOTS) return;
+  for (const { i, m } of stale) {
+    messages[i] = { ...m, content: m.content.map((p): ToolResultPart => (isImage(p) ? { type: 'text', text: STALE_SHOT_NOTE } : p)) };
   }
+  for (let i = stale[0]!.i + 1; i < messages.length; i++) {
+    const m = messages[i]!;
+    if (m.role === 'assistant' && m.parts.some((p) => p.type === 'reasoning')) {
+      messages[i] = { ...m, parts: m.parts.filter((p) => p.type !== 'reasoning') };
+    }
+  }
+}
+
+/**
+ * The transcript without any reasoning blocks — what to send once the system prompt or the tool set has changed
+ * since the blocks were produced (they are bound to both, so replaying them would be rejected).
+ */
+export function withoutReasoning(messages: readonly AgentMessage[]): AgentMessage[] {
+  return messages.map((m) =>
+    m.role === 'assistant' && m.parts.some((p) => p.type === 'reasoning') ? { ...m, parts: m.parts.filter((p) => p.type !== 'reasoning') } : m,
+  );
 }
 
 function summarize(content: ToolResultPart[]): string {

@@ -95,6 +95,8 @@ export class OpenAiAgentProvider implements AgentProvider {
       const choice = chunk.choices?.[0];
       if (!choice) continue;
       if (choice.delta?.content) yield { type: 'text_delta', text: choice.delta.content };
+      // A streamed refusal (the model declining) arrives as its own field, with a plain finish_reason.
+      if (choice.delta?.refusal && stop !== 'max_tokens') stop = 'refusal';
       for (const tc of choice.delta?.tool_calls ?? []) {
         const idx = tc.index ?? 0;
         const cur = toolCalls.get(idx) ?? { id: '', name: '', args: '' };
@@ -110,19 +112,21 @@ export class OpenAiAgentProvider implements AgentProvider {
       if (choice.finish_reason) {
         if (choice.finish_reason === 'length') {
           stop = 'max_tokens';
-        } else if (stop !== 'max_tokens') {
-          // A truncation is STICKY — never let a later (re-ordered) finish_reason downgrade it, or the
-          // guard below would emit a partial, malformed tool call.
-          stop = choice.finish_reason === 'tool_calls' ? 'tool_use' : 'end_turn';
+        } else if (stop !== 'max_tokens' && stop !== 'refusal') {
+          // A truncation or a refusal is STICKY — never let a later (re-ordered) finish_reason downgrade it, or
+          // the guard below would emit a partial, malformed tool call (or run one the provider withheld).
+          stop =
+            choice.finish_reason === 'content_filter' ? 'refusal' : choice.finish_reason === 'tool_calls' ? 'tool_use' : 'end_turn';
         }
       }
     }
 
     // Emit the accumulated tool calls ONCE. Skip on a `length` truncation: a cut-off tool call is
-    // malformed and must be dropped (it surfaces as a max_tokens error), matching the Anthropic path.
+    // malformed and must be dropped (it surfaces as a max_tokens error), matching the Anthropic path. Skip on a
+    // refusal too: the loop reports it and drops the turn.
     // Presence of a completed tool call drives `tool_use` even if the provider mislabelled finish_reason
     // as `stop` (some do) — otherwise a real tool call would be silently swallowed as "done".
-    if (toolCalls.size > 0 && stop !== 'max_tokens') {
+    if (toolCalls.size > 0 && stop !== 'max_tokens' && stop !== 'refusal') {
       for (const c of toolCalls.values()) {
         yield { type: 'tool_call', id: c.id || `call_${c.name}`, name: c.name, input: safeJson(c.args) };
       }
@@ -220,6 +224,7 @@ interface OpenAiChunk {
   choices?: Array<{
     delta?: {
       content?: string;
+      refusal?: string | null;
       tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
     };
     finish_reason?: string | null;

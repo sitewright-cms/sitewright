@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database } from '../db/client.js';
@@ -7,7 +7,7 @@ import type { ApiKeyCapability } from '../db/schema.js';
 import type { AiUsageRepository } from '../repo/ai-usage.js';
 import type { AgentProvider, AgentMessage } from '../ai/agent-provider.js';
 import type { AiUsage } from '../ai/provider.js';
-import { runAgentLoop } from '../ai/agent-loop.js';
+import { runAgentLoop, withoutReasoning } from '../ai/agent-loop.js';
 import { McpToolBridge } from '../ai/tool-bridge.js';
 import { mintAgentToken, revokeAgentToken, clearAgentTokenActive } from '../ai/agent-token.js';
 import { runCloneOrchestration, type ClonePageTask, type CloneGateResult } from '../ai/clone-orchestrator.js';
@@ -156,6 +156,8 @@ interface Conversation {
   userId: string;
   projectId: string;
   messages: AgentMessage[];
+  /** Fingerprint of the system prompt + tool set the stored reasoning blocks were produced under (they are bound to both). */
+  binding?: string;
   updatedAt: number;
   busy: boolean;
 }
@@ -323,6 +325,13 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
     }
     const agentKeyId = minted.keyId;
     const agentToken = minted.token;
+    // The system prompt and tool set only change mid-conversation when an admin edits the instructions or the user
+    // changes the grant — but then every stored reasoning block would be rejected, so send the history without them.
+    const binding = createHash('sha256').update(system).update(JSON.stringify(tools)).digest('hex');
+    const rebound = convo.binding !== undefined && convo.binding !== binding;
+    const sent = rebound ? withoutReasoning(seed) : seed;
+    if (rebound) convo.messages = withoutReasoning(convo.messages);
+    convo.binding = binding;
 
     reply.hijack();
     const raw = reply.raw;
@@ -357,7 +366,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
       send('usage', {
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
-        // Not recorded or counted toward the caps; sent so a cold or missed prompt cache is visible.
+        // Recorded and weighted into the caps (see tokensSince); sent apart so a cold or missed prompt cache shows.
         cacheReadTokens: usage.cacheReadTokens,
         cacheWriteTokens: usage.cacheWriteTokens,
         projectMonthToDate: await deps.aiUsageRepo.tokensSince(since, undefined, ctx.projectId),
@@ -374,7 +383,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
           bridge,
           system,
           tools,
-          messages: seed,
+          messages: sent,
           maxIterations: MAX_ITERATIONS,
           maxTokens: resolved.maxOutputTokens,
           signal: abort.signal,
@@ -388,7 +397,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
       );
       // Declined before doing anything: keep the message out of the history, or every rephrased follow-up would be
       // sent along with it and likely declined again.
-      convo.messages = refused && result.messages.length === seed.length ? convo.messages : result.messages;
+      convo.messages = refused && result.messages.length === sent.length ? convo.messages : result.messages;
     } catch (err) {
       send('error', { code: 'provider', message: err instanceof Error ? err.message : 'agent error' });
     } finally {

@@ -11,7 +11,7 @@ import { registerAccount } from '../src/repo/accounts.js';
 import { AnthropicAgentProvider, ANTHROPIC_DEFAULT_MAX_TOKENS } from '../src/ai/anthropic-agent.js';
 import { OpenAiAgentProvider, isOpenRouterUrl, OPENAI_DEFAULT_MAX_TOKENS } from '../src/ai/openai-agent.js';
 import { buildAgentProvider } from '../src/ai/build-provider.js';
-import { runAgentLoop, MAX_TOTAL_TOOL_FAILURES } from '../src/ai/agent-loop.js';
+import { runAgentLoop, MAX_TOTAL_TOOL_FAILURES, MAX_STALE_SCREENSHOTS } from '../src/ai/agent-loop.js';
 import { parseSseStream, type SseEvent } from '../src/ai/sse-parse.js';
 import type { AgentMessage, AgentProvider, AgentStreamEvent, AgentTurnRequest } from '../src/ai/agent-provider.js';
 
@@ -48,7 +48,7 @@ describe('provider adapters (streaming tool-use)', () => {
     ].join('\n\n');
     const provider = new AnthropicAgentProvider('k', 'm', async () => sseResponse(stream));
     const events = await collect(provider.runTurn({ system: 's', messages: [{ role: 'user', content: 'hi' }], tools: [] }));
-    expect(events).toContainEqual({ type: 'text_delta', text: 'Hi' });
+    expect(events).toContainEqual({ type: 'text_delta', text: 'Hi', block: 0 });
     expect(events).toContainEqual({ type: 'tool_call', id: 'tu_1', name: 'put_page', input: { a: 1 } });
     expect(events).toContainEqual({ type: 'usage', usage: { inputTokens: 11, outputTokens: 7 } });
     expect(events.at(-1)).toEqual({ type: 'stop', reason: 'tool_use' });
@@ -63,6 +63,74 @@ describe('provider adapters (streaming tool-use)', () => {
     const provider = new AnthropicAgentProvider('k', 'm', async () => sseResponse(stream));
     const events = await collect(provider.runTurn({ system: 's', messages: [{ role: 'user', content: 'hi' }], tools: [] }));
     expect(events).toContainEqual({ type: 'usage', usage: { inputTokens: 4, outputTokens: 2, cacheReadTokens: 9000, cacheWriteTokens: 250 } });
+  });
+
+  it('Anthropic: assembles thinking blocks from their deltas and replays every block unchanged, in order', async () => {
+    const stream = [
+      'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Plan: "}}',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"read first."}}',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SIG=="}}',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"ENC"}}',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Reading."}}',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":2}',
+      // A thinking block cut off before its signature arrived: never replayable, so not handed on.
+      'event: content_block_start\ndata: {"type":"content_block_start","index":3,"content_block":{"type":"thinking","thinking":"","signature":""}}',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":3,"delta":{"type":"thinking_delta","thinking":"half"}}',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":3}',
+      // Deltas for a block that never started are ignored.
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":9,"delta":{"type":"signature_delta","signature":"X"}}',
+      'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}',
+      '',
+    ].join('\n\n');
+    const provider = new AnthropicAgentProvider('k', 'm', async () => sseResponse(stream));
+    const events = await collect(provider.runTurn({ system: 's', messages: [{ role: 'user', content: 'hi' }], tools: [] }));
+    const thinking = { type: 'thinking', thinking: 'Plan: read first.', signature: 'SIG==' };
+    const redacted = { type: 'redacted_thinking', data: 'ENC' };
+    expect(events.filter((e) => e.type === 'reasoning')).toEqual([
+      { type: 'reasoning', block: thinking },
+      { type: 'reasoning', block: redacted },
+    ]);
+
+    let body: { messages?: Array<{ role: string; content: unknown }> } = {};
+    const replay = new AnthropicAgentProvider('k', 'm', async (_u, init) => {
+      body = JSON.parse(String(init!.body));
+      return sseResponse('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+    });
+    await collect(
+      replay.runTurn({
+        system: 's',
+        tools: [],
+        messages: [
+          { role: 'user', content: 'hi' },
+          {
+            role: 'assistant',
+            parts: [
+              { type: 'reasoning', block: thinking },
+              { type: 'text', text: 'Reading.' },
+              { type: 'tool_use', id: 't1', name: 'get_page', input: {} },
+              { type: 'reasoning', block: redacted },
+              { type: 'tool_use', id: 't2', name: 'get_page', input: { id: 'b' } },
+            ],
+          },
+          { role: 'tool', toolCallId: 't1', name: 'get_page', content: [{ type: 'text', text: 'a' }] },
+          { role: 'tool', toolCallId: 't2', name: 'get_page', content: [{ type: 'text', text: 'b' }] },
+        ],
+      }),
+    );
+    expect(body.messages![1]).toEqual({
+      role: 'assistant',
+      content: [
+        thinking,
+        { type: 'text', text: 'Reading.' },
+        { type: 'tool_use', id: 't1', name: 'get_page', input: {} },
+        redacted,
+        { type: 'tool_use', id: 't2', name: 'get_page', input: { id: 'b' } },
+      ],
+    });
   });
 
   it('Anthropic: a tool block CUT OFF at max_tokens (no content_block_stop) drops the call + reports stop:max_tokens', async () => {
@@ -151,6 +219,50 @@ describe('provider adapters (streaming tool-use)', () => {
     expect(events).toContainEqual({ type: 'stop', reason: 'max_tokens' });
   });
 
+  it('OpenAI-compat: a content filter or a streamed refusal is a refusal, and its tool calls are withheld', async () => {
+    const filtered = [
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c5","function":{"name":"put_page","arguments":"{}"}}]}}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+      'data: [DONE]',
+      '',
+    ].join('\n\n');
+    const p1 = new OpenAiAgentProvider('k', 'm', 'https://x/v1', async () => sseResponse(filtered));
+    const e1 = await collect(p1.runTurn({ system: 's', messages: [{ role: 'user', content: 'hi' }], tools: [] }));
+    expect(e1.some((e) => e.type === 'tool_call')).toBe(false);
+    expect(e1.at(-1)).toEqual({ type: 'stop', reason: 'refusal' }); // sticky: the later 'tool_calls' can't undo it
+
+    const refused = [
+      'data: {"choices":[{"delta":{"refusal":"I can\'t help with that."}}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      'data: [DONE]',
+      '',
+    ].join('\n\n');
+    const p2 = new OpenAiAgentProvider('k', 'm', 'https://x/v1', async () => sseResponse(refused));
+    const e2 = await collect(p2.runTurn({ system: 's', messages: [{ role: 'user', content: 'hi' }], tools: [] }));
+    expect(e2.at(-1)).toEqual({ type: 'stop', reason: 'refusal' });
+  });
+
+  it('OpenAI-compat: leaves reasoning blocks out of the assistant turns it sends', async () => {
+    let body: { messages?: Array<Record<string, unknown>> } = {};
+    const provider = new OpenAiAgentProvider('k', 'm', 'https://x/v1', async (_u, init) => {
+      body = JSON.parse(String(init!.body));
+      return sseResponse('data: [DONE]\n\n');
+    });
+    await collect(
+      provider.runTurn({
+        system: 's',
+        tools: [],
+        messages: [
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', parts: [{ type: 'reasoning', block: { type: 'thinking', signature: 'x' } }, { type: 'text', text: 'hello' }] },
+          { role: 'user', content: 'again' },
+        ],
+      }),
+    );
+    expect(body.messages![2]).toEqual({ role: 'assistant', content: 'hello' });
+  });
+
   it('OpenAI-compat: still emits a completed tool call when the provider mislabels finish_reason as "stop"', async () => {
     const stream = [
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c2","function":{"name":"get_page","arguments":"{}"}}]}}]}',
@@ -206,14 +318,84 @@ describe('agent loop', () => {
     expect(events.at(-1)).toEqual({ type: 'done', message: 'all done' });
   });
 
-  it('prunes STALE screenshots from the transcript, keeping only the latest render', async () => {
-    // The model previews twice (two turns), then finishes; each preview returns an image tool_result.
+  it('records the assistant turn in stream order, and leaves out a turn of reasoning alone', async () => {
+    let turn = 0;
+    const provider: AgentProvider = {
+      model: 'm',
+      async *runTurn(): AsyncIterable<AgentStreamEvent> {
+        turn += 1;
+        if (turn === 1) {
+          yield { type: 'reasoning', block: { type: 'thinking', thinking: '', signature: 's1' } };
+          yield { type: 'text_delta', text: 'Reading ', block: 1 };
+          yield { type: 'text_delta', text: 'a.', block: 1 };
+          yield { type: 'text_delta', text: ' Then b.', block: 2 }; // a separate text block stays separate
+          yield { type: 'tool_call', id: 't1', name: 'get_page', input: { id: 'a' } };
+          yield { type: 'text_delta', text: 'And b.' };
+          yield { type: 'tool_call', id: 't2', name: 'get_page', input: { id: 'b' } };
+          yield { type: 'stop', reason: 'tool_use' };
+        } else {
+          yield { type: 'reasoning', block: { type: 'thinking', thinking: '', signature: 's2' } };
+          yield { type: 'stop', reason: 'end_turn' };
+        }
+      },
+    };
+    const bridge = { listTools: async () => [], callTool: async () => ({ content: [{ type: 'text' as const, text: 'ok' }], isError: false }) };
+    const gen = runAgentLoop({ provider, bridge: bridge as never, system: 's', tools: [], messages: [{ role: 'user', content: 'go' }] });
+    let n = await gen.next();
+    while (!n.done) n = await gen.next();
+    expect(n.value.state).toBe('done');
+    expect(n.value.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'tool']);
+    expect(n.value.messages[1]).toEqual({
+      role: 'assistant',
+      parts: [
+        { type: 'reasoning', block: { type: 'thinking', thinking: '', signature: 's1' } },
+        { type: 'text', text: 'Reading a.' },
+        { type: 'text', text: ' Then b.' },
+        { type: 'tool_use', id: 't1', name: 'get_page', input: { id: 'a' } },
+        { type: 'text', text: 'And b.' },
+        { type: 'tool_use', id: 't2', name: 'get_page', input: { id: 'b' } },
+      ],
+    });
+  });
+
+  it('rolls back a turn whose tool calls a tripped quota stops from running', async () => {
+    const provider: AgentProvider = {
+      model: 'm',
+      async *runTurn(): AsyncIterable<AgentStreamEvent> {
+        yield { type: 'tool_call', id: 't1', name: 'put_page', input: {} };
+        yield { type: 'stop', reason: 'tool_use' };
+      },
+    };
+    let called = false;
+    const bridge = { listTools: async () => [], callTool: async () => { called = true; return { content: [], isError: false }; } };
+    const gen = runAgentLoop({
+      provider,
+      bridge: bridge as never,
+      system: 's',
+      tools: [],
+      messages: [{ role: 'user', content: 'go' }],
+      onUsage: () => {
+        throw new Error('quota exhausted');
+      },
+    });
+    let n = await gen.next();
+    while (!n.done) n = await gen.next();
+    expect(n.value.state).toBe('error');
+    // No tool_use is left without its result for the next request to be rejected over.
+    expect(n.value.messages).toEqual([{ role: 'user', content: 'go' }]);
+    expect(called).toBe(false);
+  });
+
+  /** Runs the loop with a model that previews `previews` times (one image each, every turn opening with a
+   *  reasoning block), then finishes; returns the final transcript. */
+  async function previewRun(previews: number): Promise<AgentMessage[]> {
     let turn = 0;
     const previewProvider: AgentProvider = {
       model: 'm',
       async *runTurn(): AsyncIterable<AgentStreamEvent> {
         turn += 1;
-        if (turn <= 2) {
+        yield { type: 'reasoning', block: { type: 'thinking', thinking: '', signature: `sig${turn}` } };
+        if (turn <= previews) {
           yield { type: 'tool_call', id: `t${turn}`, name: 'preview_page', input: {} };
           yield { type: 'stop', reason: 'tool_use' };
         } else {
@@ -229,12 +411,37 @@ describe('agent loop', () => {
     const gen = runAgentLoop({ provider: previewProvider, bridge: bridge as never, system: 's', tools: [], messages: [{ role: 'user', content: 'build' }] });
     let n = await gen.next();
     while (!n.done) n = await gen.next();
-    const toolMsgs = n.value.messages.filter((m): m is Extract<AgentMessage, { role: 'tool' }> => m.role === 'tool');
-    expect(toolMsgs).toHaveLength(2);
-    // The EARLIER render's image is replaced with a text note; the LATEST render keeps its image.
-    expect(toolMsgs[0]!.content.some((p) => p.type === 'image')).toBe(false);
-    expect(toolMsgs[0]!.content.map((p) => (p.type === 'text' ? p.text : '')).join('')).toMatch(/omitted from history/);
-    expect(toolMsgs[1]!.content.some((p) => p.type === 'image')).toBe(true);
+    return n.value.messages;
+  }
+  const toolMsgs = (ms: AgentMessage[]) => ms.filter((m): m is Extract<AgentMessage, { role: 'tool' }> => m.role === 'tool');
+  const hasImage = (m: Extract<AgentMessage, { role: 'tool' }>) => m.content.some((p) => p.type === 'image');
+  const reasoningCount = (ms: AgentMessage[]) =>
+    ms.flatMap((m) => (m.role === 'assistant' ? m.parts.filter((p) => p.type === 'reasoning') : [])).length;
+
+  it('keeps earlier screenshots and every reasoning block while the stale renders stay within the budget', async () => {
+    const ms = await previewRun(MAX_STALE_SCREENSHOTS + 1); // the newest render + exactly the budget of stale ones
+    expect(toolMsgs(ms).every(hasImage)).toBe(true);
+    expect(reasoningCount(ms)).toBe(MAX_STALE_SCREENSHOTS + 2); // every preview turn + the final one
+  });
+
+  it('prunes stale screenshots in one batch past the budget, dropping the reasoning blocks after the first pruned one', async () => {
+    const previews = MAX_STALE_SCREENSHOTS + 2;
+    const ms = await previewRun(previews);
+    const tools = toolMsgs(ms);
+    expect(tools).toHaveLength(previews);
+    // Every render but the newest is replaced with a note; the newest keeps its image.
+    expect(tools.slice(0, -1).some(hasImage)).toBe(false);
+    expect(tools[0]!.content.map((p) => (p.type === 'text' ? p.text : '')).join('')).toMatch(/omitted from history/);
+    expect(hasImage(tools.at(-1)!)).toBe(true);
+    // The first turn's reasoning came before any pruned result and stays; those between were bound to the pruned
+    // renders and are gone; the final turn reasoned over the pruned transcript and keeps its block.
+    const assistants = ms.filter((m): m is Extract<AgentMessage, { role: 'assistant' }> => m.role === 'assistant');
+    const sigs = assistants.map((m) => m.parts.filter((p) => p.type === 'reasoning').map((p) => (p.type === 'reasoning' ? p.block.signature : '')));
+    expect(sigs[0]).toEqual(['sig1']);
+    expect(sigs.slice(1, previews).every((s) => s.length === 0)).toBe(true);
+    expect(sigs.at(-1)).toEqual([`sig${previews + 1}`]);
+    // The turns themselves are intact: each still carries its tool call.
+    expect(assistants.slice(0, previews).every((m) => m.parts.some((p) => p.type === 'tool_use'))).toBe(true);
   });
 
   it('surfaces a max_tokens truncation as an actionable error, not a silent done', async () => {
@@ -468,6 +675,45 @@ describe('POST /projects/:id/agent/messages (end-to-end)', () => {
       expect(seen[0]!.lastUser.endsWith('make the intro shorter')).toBe(true);
       expect(seen[1]!.lastUser).toContain(`- the user highlighted this text on the page: "Call 'us' now"`);
       expect(seen[1]!.lastUser.endsWith('now this one')).toBe(true);
+    } finally {
+      await rec.close();
+    }
+  });
+
+  it('replays reasoning while the tool set holds, and drops it once a grant change alters the tools', async () => {
+    const sentReasoning: number[] = [];
+    let n = 0;
+    const thinker: AgentProvider = {
+      model: 'test-model',
+      async *runTurn(req: AgentTurnRequest): AsyncIterable<AgentStreamEvent> {
+        sentReasoning.push(req.messages.flatMap((m) => (m.role === 'assistant' ? m.parts.filter((p) => p.type === 'reasoning') : [])).length);
+        n += 1;
+        yield { type: 'reasoning', block: { type: 'thinking', thinking: '', signature: `sig${n}` } };
+        yield { type: 'text_delta', text: 'ok' };
+        yield { type: 'stop', reason: 'end_turn' };
+      },
+    };
+    const rec = await createApp({ db, publishRoot, encryptionKey: randomBytes(32), agentProvider: thinker });
+    await rec.ready();
+    try {
+      const email = `bind-${Date.now()}@e2e.test`;
+      await registerAccount(db, email, 'Pw-secret-1', { platformRole: 'developer' });
+      const login = await rec.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'Pw-secret-1' } });
+      const cookie = login.cookies.find((c) => c.name === 'sw_session')!.value;
+      const proj = await rec.inject({ method: 'POST', url: '/projects', cookies: { sw_session: cookie }, payload: { name: 'B', slug: `bind-${Date.now()}` } });
+      const base = `/projects/${(proj.json() as { project: { id: string } }).project.id}/agent`;
+      const say = (message: string, conversationId?: string) =>
+        rec.inject({ method: 'POST', url: `${base}/messages`, cookies: { sw_session: cookie }, payload: { message, conversationId } });
+
+      const first = await say('one');
+      const conversationId = /"conversationId":"([^"]+)"/.exec(first.payload)?.[1];
+      await say('two', conversationId);
+      const grant = await rec.inject({ method: 'PUT', url: `${base}/grant`, cookies: { sw_session: cookie }, payload: { capabilities: ['content:read'] } });
+      expect(grant.statusCode).toBe(200);
+      await say('three', conversationId);
+
+      // 1st: nothing yet; 2nd: the first turn's block goes back; 3rd: the tools changed, so none do.
+      expect(sentReasoning).toEqual([0, 1, 0]);
     } finally {
       await rec.close();
     }

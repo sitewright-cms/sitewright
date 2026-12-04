@@ -11,6 +11,20 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Fixed
 
+- **The on-page assistant keeps its reasoning between tool calls.** On models that think (Claude Opus 5 and later
+  think by default), each turn's thinking blocks now go back to the API exactly as they came, with the turn's text
+  and tool calls in the order the model wrote them; before, they were dropped and the text was moved ahead of the
+  tool calls. Old screenshots are now trimmed from the conversation in batches rather than on every new one, and a
+  trim also drops the thinking that came after it, since the API rejects reasoning whose earlier conversation
+  changed; so does a change to the assistant's instructions or to the user's grant mid-conversation. A tripped token
+  cap no longer leaves a tool call without its result, which failed the next message.
+- **Prompt-cache tokens count toward the AI token caps.** Anthropic reports cached tokens apart from the input, so a
+  cached prompt went largely uncounted. They are now recorded and counted at their price next to an ordinary input
+  token: a cache write as 1.25 tokens, a cache read as 0.1. Long assistant sessions use up a cap faster than before.
+- **OpenAI-compatible models: a refusal is reported.** A response stopped by the provider's content filter, or a
+  streamed refusal, now shows the "declined" message instead of ending as a silent "done", and its tool calls are
+  not run.
+
 - **The on-page assistant is ready for models that think by default.** With Claude, the default reply limit is 16,384
   tokens (was 8,192), because thinking counts toward it and a large page edit was cut off before it finished;
   OpenAI-compatible models keep 8,192, which more of them accept. A request the model declines now says so in the chat

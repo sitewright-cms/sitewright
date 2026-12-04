@@ -840,6 +840,9 @@ export const aiUsage = sqliteTable(
     model: text('model').notNull(),
     inputTokens: integer('input_tokens').notNull(),
     outputTokens: integer('output_tokens').notNull(),
+    // Prompt-cache reads and writes (Anthropic reports them apart from input_tokens); 0 for other providers.
+    cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
+    cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (t) => [index('ai_usage_user_created_idx').on(t.userId, t.createdAt)],

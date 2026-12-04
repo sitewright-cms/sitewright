@@ -4,6 +4,15 @@ import type { Database } from '../db/client.js';
 import { aiUsage } from '../db/schema.js';
 import type { AiUsage } from '../ai/provider.js';
 
+/** What a prompt-cache write and a cache read cost next to an ordinary input token (Anthropic pricing). */
+export const CACHE_WRITE_WEIGHT = 1.25;
+export const CACHE_READ_WEIGHT = 0.1;
+
+/** A provider-reported count as a whole, non-negative number, so a malformed figure can't lower the totals. */
+function tokenCount(n: number | undefined): number {
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+}
+
 /** Append-only AI usage ledger + monthly aggregation for quota enforcement (per-user + global). */
 export class AiUsageRepository {
   constructor(private readonly db: Database) {}
@@ -20,16 +29,20 @@ export class AiUsageRepository {
       userId,
       projectId,
       model,
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
+      inputTokens: tokenCount(usage.inputTokens),
+      outputTokens: tokenCount(usage.outputTokens),
+      cacheReadTokens: tokenCount(usage.cacheReadTokens),
+      cacheWriteTokens: tokenCount(usage.cacheWriteTokens),
       createdAt: new Date(),
     });
   }
 
   /**
-   * Total tokens (input + output) charged since `since` — across the whole platform, or scoped to a
-   * single user (`userId`) and/or a single project (`projectId`). The basis for the monthly
-   * platform / per-user / per-project quotas.
+   * Tokens charged since `since` — across the whole platform, or scoped to a single user (`userId`) and/or a
+   * single project (`projectId`). The basis for the monthly platform / per-user / per-project quotas.
+   *
+   * Input and output count in full. Prompt-cache tokens count at their price next to an ordinary input token, so a
+   * cap bounds spend whether or not the prefix was cached: a cache write costs 1.25×, a cache read 0.1×.
    */
   async tokensSince(since: Date, userId?: string, projectId?: string): Promise<number> {
     const filters = [gte(aiUsage.createdAt, since)];
@@ -38,7 +51,10 @@ export class AiUsageRepository {
     const where = filters.length === 1 ? filters[0] : and(...filters);
     const [row] = await this.db
       .select({
-        total: sql<number>`coalesce(sum(${aiUsage.inputTokens} + ${aiUsage.outputTokens}), 0)`,
+        total: sql<number>`coalesce(round(sum(
+          ${aiUsage.inputTokens} + ${aiUsage.outputTokens}
+          + ${aiUsage.cacheWriteTokens} * ${CACHE_WRITE_WEIGHT} + ${aiUsage.cacheReadTokens} * ${CACHE_READ_WEIGHT}
+        )), 0)`,
       })
       .from(aiUsage)
       .where(where);

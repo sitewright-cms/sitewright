@@ -12,7 +12,7 @@ vi.mock('../src/api', () => ({
   },
 }));
 
-import { AiConfig } from '../src/views/AiConfig';
+import { AiConfig, defaultMaxTokens, modelPlaceholder } from '../src/views/AiConfig';
 
 beforeEach(() => {
   getAiConfig.mockReset();
@@ -63,5 +63,14 @@ describe('AiConfig', () => {
     getAiConfig.mockRejectedValue(new Error('insufficient role for this operation'));
     render(<AiConfig projectId="p" />);
     expect(await screen.findByText(/insufficient role/)).toBeInTheDocument();
+  });
+});
+
+describe('provider hints', () => {
+  it('suggest a current model and the reply-token default the server applies to each provider', () => {
+    expect(modelPlaceholder('openrouter')).toBe('anthropic/claude-haiku-4.5');
+    expect(defaultMaxTokens('anthropic')).toBe(16384);
+    expect(defaultMaxTokens('openai')).toBe(8192);
+    expect(defaultMaxTokens('openrouter')).toBe(8192);
   });
 });

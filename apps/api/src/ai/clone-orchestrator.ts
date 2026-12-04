@@ -157,6 +157,7 @@ export async function* runCloneOrchestration(opts: OrchestrationOptions): AsyncG
     let messages: AgentMessage[] = [{ role: 'user', content: buildAuthorPrompt(task) }];
     let gate: CloneGateResult | null = null;
     let round = 0;
+    let refused = false;
     for (; round < maxRounds; round++) {
       if (opts.signal?.aborted) return;
       yield { type: 'round', pageId: task.pageId, round };
@@ -177,6 +178,10 @@ export async function* runCloneOrchestration(opts: OrchestrationOptions): AsyncG
         while (!next.done) {
           const ev = next.value;
           if (ev.type === 'tool') yield { type: 'tool', pageId: task.pageId, name: ev.name };
+          else if (ev.type === 'error') {
+            yield { type: 'error', pageId: task.pageId, message: ev.message };
+            if (ev.code === 'refusal') refused = true;
+          }
           next = await loop.next();
         }
         messages = next.value.messages;
@@ -184,6 +189,8 @@ export async function* runCloneOrchestration(opts: OrchestrationOptions): AsyncG
         yield { type: 'error', pageId: task.pageId, message: err instanceof Error ? err.message : 'author loop failed' };
       }
       if (opts.signal?.aborted) return;
+      // Another round would resend the same history and be declined again.
+      if (refused) break;
       // AUTHORITATIVE gate — the agent's own "done" is ignored; we re-render + re-read ourselves.
       try {
         gate = await opts.runGate(task.pageId);

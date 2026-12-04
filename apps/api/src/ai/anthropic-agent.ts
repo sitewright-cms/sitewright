@@ -14,6 +14,11 @@ type FetchLike = typeof fetch;
 
 const DEFAULT_MODEL = 'claude-haiku-4-5-20251001';
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
+/**
+ * Per-turn output ceiling when the operator sets none. It caps thinking and the reply together: a full page's HTML in
+ * one `put_page` call is ~8K, and a model that thinks by default spends part of the ceiling before it writes.
+ */
+export const ANTHROPIC_DEFAULT_MAX_TOKENS = 16_384;
 
 /**
  * Anthropic Messages API adapter (streaming tool-use) for the on-page agent. Raw
@@ -43,12 +48,12 @@ export class AnthropicAgentProvider implements AgentProvider {
       },
       body: JSON.stringify({
         model: req.model ?? this.model,
-        max_tokens: req.maxTokens ?? 8192,
+        max_tokens: req.maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
         stream: true,
         // PROMPT CACHING: the system prompt + the (large, always-identical) tool schemas are resent on
         // EVERY turn of the loop (up to 25 per user message). Two ephemeral cache breakpoints — one on
         // the last tool, one on the system block — let Anthropic reuse that prefix (tool-defs cache
-        // across ALL messages; system caches within a loop / for same-page follow-ups), cutting input
+        // across ALL messages; system caches across the whole conversation), cutting input
         // cost + latency. (Prompt caching is GA; no beta header needed. OpenAI-compat caches server-side.)
         system: cacheableSystem(req.system),
         tools: withToolCache(req.tools.map(toAnthropicTool)),
@@ -75,9 +80,14 @@ export class AnthropicAgentProvider implements AgentProvider {
         continue;
       }
       switch (msg.type) {
-        case 'message_start':
-          usage.inputTokens = msg.message?.usage?.input_tokens ?? 0;
+        case 'message_start': {
+          const u = msg.message?.usage;
+          usage.inputTokens = u?.input_tokens ?? 0;
+          // input_tokens is only the uncached tail; the cached prefix (tools + system + history) is reported apart.
+          if (u?.cache_read_input_tokens != null) usage.cacheReadTokens = u.cache_read_input_tokens;
+          if (u?.cache_creation_input_tokens != null) usage.cacheWriteTokens = u.cache_creation_input_tokens;
           break;
+        }
         case 'content_block_start':
           if (msg.content_block?.type === 'tool_use' && msg.index != null) {
             toolBlocks.set(msg.index, { id: msg.content_block.id ?? '', name: msg.content_block.name ?? '', json: '' });
@@ -131,8 +141,8 @@ const CACHE_CONTROL = { type: 'ephemeral' as const };
 
 /**
  * System prompt as a cacheable content block. An ephemeral breakpoint here caches the whole prefix up
- * to and including the system prompt (tools + system) — reused across a loop's turns and for
- * follow-up messages on the same page. Empty system → omit (nothing to cache).
+ * to and including the system prompt (tools + system) — reused across a loop's turns and every
+ * follow-up message in the conversation. Empty system → omit (nothing to cache).
  */
 function cacheableSystem(system: string): Array<Record<string, unknown>> | undefined {
   return system ? [{ type: 'text', text: system, cache_control: CACHE_CONTROL }] : undefined;
@@ -214,6 +224,7 @@ function mapStop(reason: string): AgentStopReason {
   if (reason === 'tool_use') return 'tool_use';
   if (reason === 'end_turn' || reason === 'stop_sequence') return 'end_turn';
   if (reason === 'max_tokens') return 'max_tokens';
+  if (reason === 'refusal') return 'refusal';
   return 'other';
 }
 
@@ -229,7 +240,7 @@ function safeJson(json: string): unknown {
 interface AnthropicStreamMessage {
   type: string;
   index?: number;
-  message?: { usage?: { input_tokens?: number } };
+  message?: { usage?: { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } };
   content_block?: { type?: string; id?: string; name?: string };
   delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string };
   usage?: { output_tokens?: number };

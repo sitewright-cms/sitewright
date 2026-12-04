@@ -64,6 +64,19 @@ describe('AnthropicProvider', () => {
     expect(sent.max_tokens).toBe(256);
   });
 
+  it('leaves room for thinking by default and flags a refusal', async () => {
+    const cap: Captured = {};
+    const provider = new AnthropicProvider(
+      'k',
+      undefined,
+      fakeFetch(cap, { body: { content: [], usage: { input_tokens: 3, output_tokens: 1 }, stop_reason: 'refusal' } }),
+    );
+    const out = await provider.complete({ prompt: 'x' });
+    expect(sentBody(cap).max_tokens).toBe(8192);
+    expect(out.refused).toBe(true);
+    expect(out.usage).toEqual({ inputTokens: 3, outputTokens: 1 });
+  });
+
   it('throws on a non-ok response (status surfaced)', async () => {
     const provider = new AnthropicProvider('k', undefined, fakeFetch({}, { ok: false, status: 429, body: 'rate limited' }));
     await expect(provider.complete({ prompt: 'x' })).rejects.toThrow(/429/);

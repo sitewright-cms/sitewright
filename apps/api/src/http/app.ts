@@ -12480,6 +12480,10 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       const system = 'You are a concise corporate-website copywriter. Output plain text only — no markdown.';
       const completion = await aiProvider.complete({ system, prompt: body.instruction });
       await aiUsageRepo.record(ctx.userId, ctx.projectId, completion.model, completion.usage);
+      // A declined request still used tokens (recorded above), but its text is empty or cut short: not copy.
+      if (completion.refused) {
+        return reply.code(422).send({ error: 'the AI model declined this request — rephrase it and try again' });
+      }
       return reply.send({ result: { text: completion.text }, usage: completion.usage, model: completion.model });
     },
   );

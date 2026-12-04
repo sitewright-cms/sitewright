@@ -2,6 +2,9 @@
 export interface AiUsage {
   inputTokens: number;
   outputTokens: number;
+  /** Anthropic only: prompt-cache reads and writes, which `inputTokens` does not include. */
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
 }
 
 export interface AiCompleteRequest {
@@ -15,6 +18,8 @@ export interface AiCompletion {
   text: string;
   model: string;
   usage: AiUsage;
+  /** The model's safety classifier declined the request: a normal 200 whose `text` is empty or partial. */
+  refused?: true;
 }
 
 /**
@@ -72,7 +77,8 @@ export class AnthropicProvider implements AiProvider {
       },
       body: JSON.stringify({
         model,
-        max_tokens: req.maxTokens ?? 1024,
+        // Caps thinking + text together; a model that thinks by default would spend 1024 before writing.
+        max_tokens: req.maxTokens ?? 8192,
         ...(req.system ? { system: req.system } : {}),
         messages: [{ role: 'user', content: req.prompt }],
       }),
@@ -84,6 +90,7 @@ export class AnthropicProvider implements AiProvider {
     const data = (await res.json()) as {
       content?: ReadonlyArray<{ type: string; text?: string }>;
       usage?: { input_tokens?: number; output_tokens?: number };
+      stop_reason?: string;
     };
     const text = (data.content ?? [])
       .filter((block) => block.type === 'text')
@@ -96,6 +103,7 @@ export class AnthropicProvider implements AiProvider {
         inputTokens: data.usage?.input_tokens ?? 0,
         outputTokens: data.usage?.output_tokens ?? 0,
       },
+      ...(data.stop_reason === 'refusal' ? { refused: true as const } : {}),
     };
   }
 }

@@ -11,7 +11,7 @@ export type LoopEvent =
   | { type: 'done'; message: string }
   | { type: 'error'; code: LoopErrorCode; message: string };
 
-export type LoopErrorCode = 'provider' | 'quota' | 'tool' | 'max_iterations' | 'max_tokens' | 'aborted' | 'stuck';
+export type LoopErrorCode = 'provider' | 'quota' | 'tool' | 'max_iterations' | 'max_tokens' | 'refusal' | 'aborted' | 'stuck';
 
 /**
  * Two independent flail bounds. A capable model reads the error it's handed and recovers next turn; a
@@ -121,6 +121,17 @@ export async function* runAgentLoop(opts: LoopOptions): AsyncGenerator<LoopEvent
       return { state: 'error', messages };
     }
     yield { type: 'usage', usage };
+
+    if (stopReason === 'refusal') {
+      // The provider's safety classifier declined the turn (a normal 200, not an error). Drop the partial turn — a
+      // tool_use in it would have no result — and say so instead of reporting a silent "done".
+      yield {
+        type: 'error',
+        code: 'refusal',
+        message: 'The model declined this request. Rephrase it, or choose a different model in the assistant settings.',
+      };
+      return { state: 'error', messages: historyBeforeTurn };
+    }
 
     if (toolCalls.length === 0) {
       // The model produced NO (completed) tool call this turn. Two very different reasons look

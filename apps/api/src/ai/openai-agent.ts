@@ -12,6 +12,8 @@ import { parseSseStream } from './sse-parse.js';
 type FetchLike = typeof fetch;
 
 const DEFAULT_MODEL = 'gpt-4o-mini';
+/** Per-turn output ceiling when the operator sets none — within what OpenAI-compatible models commonly accept. */
+export const OPENAI_DEFAULT_MAX_TOKENS = 8192;
 
 /**
  * OpenAI-compatible `/chat/completions` adapter (streaming function-calling). Works
@@ -59,7 +61,7 @@ export class OpenAiAgentProvider implements AgentProvider {
         model: req.model ?? this.model,
         stream: true,
         stream_options: { include_usage: true },
-        max_tokens: req.maxTokens ?? 8192,
+        max_tokens: req.maxTokens ?? OPENAI_DEFAULT_MAX_TOKENS,
         tools: req.tools.map(toOpenAiTool),
         // On OpenRouter, add Anthropic-style ephemeral cache breakpoints (system + the last user
         // message) so Anthropic/Gemini models cache their large static prefix — same win as our native

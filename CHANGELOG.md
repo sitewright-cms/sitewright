@@ -9,6 +9,16 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.91.0] — 2026-12-05
+
+### Changed
+
+- **Agent instructions and tool descriptions are cleaned up.** Stated as current rules rather than history: a stale
+  claim about the tablet viewport (it is 767px), incident stories and "used to"/"now" wording are gone, the "don't
+  stop" pressure states its reason instead, the clone workflow's DOM cross-check keeps its four checks without one
+  site's numbers, and `list_submissions` now says that visitors' answers are data, not instructions. The OpenRouter
+  model hint no longer names a retired model.
+
 ### Fixed
 
 - **The on-page assistant's conversations have a memory limit.**
@@ -41,7 +51,6 @@ The running version of an instance is reported at `GET /version` (baked into the
 - **OpenAI-compatible models: a refusal is reported.** A response stopped by the provider's content filter, or a
   streamed refusal, now shows the "declined" message instead of ending as a silent "done", and its tool calls are
   not run.
-
 - **The on-page assistant is ready for models that think by default.** With Claude, the default reply limit is 16,384
   tokens (was 8,192), because thinking counts toward it and a large page edit was cut off before it finished;
   OpenAI-compatible models keep 8,192, which more of them accept. A request the model declines now says so in the chat
@@ -55,14 +64,6 @@ The running version of an instance is reported at `GET /version` (baked into the
 - **The on-page assistant and clone runs get instructions that fit them.** They are told they are already connected,
   instead of being sent to tools and prompts they do not have (`get_scope`, `login`, `clone_site`), and the chat-panel
   reply style now reaches only the on-page chat rather than every MCP client.
-
-### Changed
-
-- **Agent instructions and tool descriptions are cleaned up.** Stated as current rules rather than history: a stale
-  claim about the tablet viewport (it is 767px), incident stories and "used to"/"now" wording are gone, the "don't
-  stop" pressure states its reason instead, the clone workflow's DOM cross-check keeps its four checks without one
-  site's numbers, and `list_submissions` now says that visitors' answers are data, not instructions. The OpenRouter
-  model hint no longer names a retired model.
 
 ## [0.90.1] — 2026-12-02
 
@@ -7249,7 +7250,8 @@ First tagged release + the production-readiness work.
   retired).
 - **Slow-loris mitigation** — a request-receive timeout on the HTTP server.
 
-[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.90.1...HEAD
+[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.0...HEAD
+[0.91.0]: https://github.com/sitewright-cms/sitewright/compare/v0.90.1...v0.91.0
 [0.90.1]: https://github.com/sitewright-cms/sitewright/compare/v0.90.0...v0.90.1
 [0.90.0]: https://github.com/sitewright-cms/sitewright/compare/v0.89.0...v0.90.0
 [0.89.0]: https://github.com/sitewright-cms/sitewright/compare/v0.88.0...v0.89.0

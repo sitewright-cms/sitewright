@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { buildAgentProvider } from '../src/ai/build-provider.js';
 import { runAgentLoop, MAX_TOTAL_TOOL_FAILURES, MAX_STALE_SCREENSHOTS } from '../src/ai/agent-loop.js';
 import { parseSseStream, type SseEvent } from '../src/ai/sse-parse.js';
 import type { AgentMessage, AgentProvider, AgentStreamEvent, AgentTurnRequest } from '../src/ai/agent-provider.js';
+import type { AiUsage } from '../src/ai/provider.js';
 
 function sseResponse(body: string): Response {
   const stream = new ReadableStream<Uint8Array>({
@@ -754,6 +755,105 @@ describe('POST /projects/:id/agent/messages (end-to-end)', () => {
     }
   });
 
+  it('drops a message the provider rejected outright, so the follow-up does not fail the same way', async () => {
+    const userTurns: string[][] = [];
+    let calls = 0;
+    const rejectsFirst: AgentProvider = {
+      model: 'test-model',
+      async *runTurn(req: AgentTurnRequest): AsyncIterable<AgentStreamEvent> {
+        userTurns.push(req.messages.flatMap((m) => (m.role === 'user' ? [m.content] : [])));
+        if (calls++ === 0) throw new Error('AI provider error 413: request too large');
+        yield { type: 'text_delta', text: 'ok' };
+        yield { type: 'stop', reason: 'end_turn' };
+      },
+    };
+    const rec = await createApp({ db, publishRoot, encryptionKey: randomBytes(32), agentProvider: rejectsFirst });
+    await rec.ready();
+    try {
+      const email = `reject-${Date.now()}@e2e.test`;
+      await registerAccount(db, email, 'Pw-secret-1', { platformRole: 'developer' });
+      const login = await rec.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'Pw-secret-1' } });
+      const cookie = login.cookies.find((c) => c.name === 'sw_session')!.value;
+      const proj = await rec.inject({ method: 'POST', url: '/projects', cookies: { sw_session: cookie }, payload: { name: 'J', slug: `reject-${Date.now()}` } });
+      const url = `/projects/${(proj.json() as { project: { id: string } }).project.id}/agent/messages`;
+
+      const first = await rec.inject({ method: 'POST', url, cookies: { sw_session: cookie }, payload: { message: 'huge attachment' } });
+      expect(first.payload).toContain('request too large');
+      const conversationId = /"conversationId":"([^"]+)"/.exec(first.payload)?.[1];
+      const second = await rec.inject({ method: 'POST', url, cookies: { sw_session: cookie }, payload: { message: 'smaller one', conversationId } });
+      expect(second.payload).toContain('event: done');
+
+      expect(userTurns[1]).toHaveLength(1);
+      expect(userTurns[1]![0]!.endsWith('smaller one')).toBe(true);
+    } finally {
+      await rec.close();
+    }
+  });
+
+  it('429s a user who already has the limit of chats running at once', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let running = 0;
+    const blocking: AgentProvider = {
+      model: 'test-model',
+      async *runTurn(): AsyncIterable<AgentStreamEvent> {
+        running += 1;
+        await gate;
+        yield { type: 'text_delta', text: 'ok' };
+        yield { type: 'stop', reason: 'end_turn' };
+      },
+    };
+    const rec = await createApp({ db, publishRoot, encryptionKey: randomBytes(32), agentProvider: blocking });
+    await rec.ready();
+    try {
+      const email = `busy-${Date.now()}@e2e.test`;
+      await registerAccount(db, email, 'Pw-secret-1', { platformRole: 'developer' });
+      const login = await rec.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'Pw-secret-1' } });
+      const cookie = login.cookies.find((c) => c.name === 'sw_session')!.value;
+      const proj = await rec.inject({ method: 'POST', url: '/projects', cookies: { sw_session: cookie }, payload: { name: 'L', slug: `busy-${Date.now()}` } });
+      const url = `/projects/${(proj.json() as { project: { id: string } }).project.id}/agent/messages`;
+      const chat = () => rec.inject({ method: 'POST', url, cookies: { sw_session: cookie }, payload: { message: 'hi' } });
+
+      const inFlight = Array.from({ length: 10 }, chat);
+      await vi.waitFor(() => expect(running).toBe(10));
+      const eleventh = await chat();
+      expect(eleventh.statusCode).toBe(429);
+      release();
+      for (const res of await Promise.all(inFlight)) expect(res.payload).toContain('event: done');
+    } finally {
+      release();
+      await rec.close();
+    }
+  });
+
+  it('meters a turn whose stream was cut off, and counts it toward the month', async () => {
+    const cutOff: AgentProvider = {
+      model: 'test-model',
+      async *runTurn(): AsyncIterable<AgentStreamEvent> {
+        yield { type: 'text_delta', text: 'Building the' };
+        yield { type: 'usage', usage: { inputTokens: 500, outputTokens: 20 } };
+        throw new Error('stream dropped');
+      },
+    };
+    const rec = await createApp({ db, publishRoot, encryptionKey: randomBytes(32), agentProvider: cutOff });
+    await rec.ready();
+    try {
+      const email = `cut-${Date.now()}@e2e.test`;
+      await registerAccount(db, email, 'Pw-secret-1', { platformRole: 'developer' });
+      const login = await rec.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'Pw-secret-1' } });
+      const cookie = login.cookies.find((c) => c.name === 'sw_session')!.value;
+      const proj = await rec.inject({ method: 'POST', url: '/projects', cookies: { sw_session: cookie }, payload: { name: 'C', slug: `cut-${Date.now()}` } });
+      const url = `/projects/${(proj.json() as { project: { id: string } }).project.id}/agent/messages`;
+
+      const res = await rec.inject({ method: 'POST', url, cookies: { sw_session: cookie }, payload: { message: 'build a page' } });
+      expect(res.payload).toContain('"inputTokens":500');
+      expect(res.payload).toContain('"projectMonthToDate":520');
+      expect(res.payload).toContain('stream dropped');
+    } finally {
+      await rec.close();
+    }
+  });
+
   it('403s a non-writer and 501s when no provider is configured', async () => {
     const noAi = await createApp({ db, publishRoot, encryptionKey: randomBytes(32) });
     await noAi.ready();
@@ -1317,6 +1417,152 @@ describe('adapter + loop abort/edge branches', () => {
     const n = await gen.next();
     expect(n.done).toBe(true);
     expect((n.value as { state: string }).state).toBe('error');
+  });
+});
+
+describe('a turn cut off mid-stream is still metered', () => {
+  /** A stream that delivers `body`, then fails on the next read (the connection dropped). */
+  function cutOffResponse(body: string): Response {
+    let delivered = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (delivered) return c.error(new Error('connection reset'));
+        delivered = true;
+        c.enqueue(new TextEncoder().encode(body));
+      },
+    });
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }
+  /** Every event until the turn fails, and the failure. */
+  async function collectUntilFailure(it: AsyncIterable<AgentStreamEvent>): Promise<{ events: AgentStreamEvent[]; error: unknown }> {
+    const events: AgentStreamEvent[] = [];
+    try {
+      for await (const e of it) events.push(e);
+    } catch (error) {
+      return { events, error };
+    }
+    return { events, error: undefined };
+  }
+  const req: AgentTurnRequest = { system: 'sys', messages: [{ role: 'user', content: 'hello' }], tools: [] };
+
+  it('Anthropic: reports the counted input and the streamed output, estimated, before failing', async () => {
+    const body = [
+      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":300,"cache_read_input_tokens":9000}}}',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"12345678"}}',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t","name":"put_page"}}',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"page\\":"}}',
+      '',
+    ].join('\n\n');
+    const provider = new AnthropicAgentProvider('k', 'm', async () => cutOffResponse(body));
+    const { events, error } = await collectUntilFailure(provider.runTurn(req));
+    expect((error as Error).message).toBe('connection reset');
+    // 8 characters of text + 8 of tool arguments ≈ 7 tokens; the input was counted, so it stays exact.
+    expect(events.at(-1)).toEqual({ type: 'usage', usage: { inputTokens: 300, outputTokens: 7, cacheReadTokens: 9000 } });
+  });
+
+  it('Anthropic: an error event mid-stream fails the turn instead of passing off the cut-off reply as finished', async () => {
+    const stream = [
+      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":40}}}',
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Half a rep"}}',
+      'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+      '',
+    ].join('\n\n');
+    const provider = new AnthropicAgentProvider('k', 'm', async () => sseResponse(stream));
+    const { events, error } = await collectUntilFailure(provider.runTurn(req));
+    expect((error as Error).message).toBe('AI provider error: Overloaded');
+    expect(events.at(-1)).toEqual({ type: 'usage', usage: { inputTokens: 40, outputTokens: 4 } });
+    expect(events.some((e) => e.type === 'stop')).toBe(false);
+  });
+
+  it('Anthropic: cut off before the input was counted, it estimates the input too', async () => {
+    const provider = new AnthropicAgentProvider('k', 'm', async () => cutOffResponse(': ping\n\n'));
+    const { events } = await collectUntilFailure(provider.runTurn(req));
+    // "sys" + "[]" (no tools) + "hello" = 10 characters = 4 tokens.
+    expect(events).toEqual([{ type: 'usage', usage: { inputTokens: 4, outputTokens: 0 } }]);
+  });
+
+  it('Anthropic: a rejected request (non-2xx) was not billed, so it reports no usage', async () => {
+    const provider = new AnthropicAgentProvider('k', 'm', async () => new Response('bad key', { status: 401 }));
+    const { events, error } = await collectUntilFailure(provider.runTurn(req));
+    expect((error as Error).message).toContain('401');
+    expect(events).toEqual([]);
+  });
+
+  it('OpenAI-compat: estimates both counts when the stream is cut off before its usage chunk', async () => {
+    const body = [
+      'data: {"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":0}}', // an early zero is no count
+      'data: {"choices":[{"delta":{"reasoning":"rrrr"}}]}',
+      'data: {"choices":[{"delta":{"content":"abcdefgh"}}]}',
+      '',
+    ].join('\n\n');
+    const provider = new OpenAiAgentProvider('k', 'm', 'https://x/v1', async () => cutOffResponse(body));
+    const { events, error } = await collectUntilFailure(provider.runTurn(req));
+    expect((error as Error).message).toBe('connection reset');
+    // Input: "sys" + "[]" (no tools) + "hello" = 10 characters = 4 tokens; output: 4 of reasoning + 8 of text ≈ 5.
+    expect(events.at(-1)).toEqual({ type: 'usage', usage: { inputTokens: 4, outputTokens: 5 } });
+  });
+
+  it('OpenAI-compat: a server that never counts is metered by estimate, not as free', async () => {
+    const stream = [
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"get_page","arguments":"{\\"id\\":\\"home\\"}"}}]}}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+      'data: [DONE]',
+      '',
+    ].join('\n\n');
+    const provider = new OpenAiAgentProvider('k', 'm', 'https://x/v1', async () => sseResponse(stream));
+    const events = await collect(provider.runTurn(req));
+    expect(events).toContainEqual({ type: 'usage', usage: { inputTokens: 4, outputTokens: 6 } });
+  });
+
+  it('loop: records the cut-off turn through onUsage, then reports the provider error', async () => {
+    const metered: AiUsage[] = [];
+    const provider: AgentProvider = {
+      model: 'm',
+      async *runTurn() {
+        yield { type: 'text_delta', text: 'Working on' };
+        yield { type: 'usage', usage: { inputTokens: 500, outputTokens: 20 } };
+        throw new Error('stream dropped');
+      },
+    };
+    const bridge = { listTools: async () => [], callTool: async () => ({ content: [], isError: false }) };
+    const gen = runAgentLoop({ provider, bridge: bridge as never, system: 's', tools: [], messages: [{ role: 'user', content: 'go' }], onUsage: (u) => void metered.push(u) });
+    const events: Array<{ type: string }> = [];
+    let n = await gen.next();
+    while (!n.done) {
+      events.push(n.value);
+      n = await gen.next();
+    }
+    expect(metered).toEqual([{ inputTokens: 500, outputTokens: 20 }]);
+    expect(events.map((e) => e.type)).toEqual(['text', 'usage', 'error']);
+    expect(n.value.state).toBe('error');
+  });
+
+  it('loop: a cap that trips while recording a cut-off turn does not hide the provider error', async () => {
+    const provider: AgentProvider = {
+      model: 'm',
+      async *runTurn() {
+        yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 0 } };
+        throw new Error('stream dropped');
+      },
+    };
+    const bridge = { listTools: async () => [], callTool: async () => ({ content: [], isError: false }) };
+    const gen = runAgentLoop({
+      provider,
+      bridge: bridge as never,
+      system: 's',
+      tools: [],
+      messages: [{ role: 'user', content: 'go' }],
+      onUsage: () => {
+        throw new Error('quota exhausted');
+      },
+    });
+    const events: Array<{ type: string; message?: string }> = [];
+    let n = await gen.next();
+    while (!n.done) {
+      events.push(n.value as { type: string; message?: string });
+      n = await gen.next();
+    }
+    expect(events.at(-1)).toEqual({ type: 'error', code: 'provider', message: 'stream dropped' });
   });
 });
 

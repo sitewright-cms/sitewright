@@ -1,4 +1,4 @@
-import { AiProviderError, type AiUsage } from './provider.js';
+import { AiProviderError } from './provider.js';
 import type {
   AgentMessage,
   AgentProvider,
@@ -8,6 +8,7 @@ import type {
   AgentTurnRequest,
 } from './agent-provider.js';
 import { parseSseStream } from './sse-parse.js';
+import { TurnTally } from './usage-estimate.js';
 
 type FetchLike = typeof fetch;
 
@@ -23,7 +24,7 @@ export const OPENAI_DEFAULT_MAX_TOKENS = 8192;
  *
  * Divergence handled here vs Anthropic: a separate `tool` role (not tool_result
  * content blocks), tool-call fragments keyed by `.index`, usage only in the trailing
- * chunk (needs `stream_options.include_usage`; falls back to 0 when a server omits it),
+ * chunk (needs `stream_options.include_usage`; estimated when a server omits it),
  * and no image support in a `tool` message (screenshots are replaced with a text note).
  */
 export class OpenAiAgentProvider implements AgentProvider {
@@ -43,6 +44,17 @@ export class OpenAiAgentProvider implements AgentProvider {
   }
 
   async *runTurn(req: AgentTurnRequest): AsyncIterable<AgentStreamEvent> {
+    const tally = new TurnTally();
+    try {
+      yield* this.stream(req, tally);
+    } catch (err) {
+      // Cut off mid-stream: report what the turn was billed before failing it.
+      if (tally.started) yield { type: 'usage', usage: tally.billed(req) };
+      throw err;
+    }
+  }
+
+  private async *stream(req: AgentTurnRequest, tally: TurnTally): AsyncIterable<AgentStreamEvent> {
     const url = `${this.baseURL.replace(/\/$/, '')}/chat/completions`;
     const headers: Record<string, string> = {
       'content-type': 'application/json',
@@ -75,7 +87,8 @@ export class OpenAiAgentProvider implements AgentProvider {
       throw new AiProviderError(`AI provider error ${res.status}: ${detail.slice(0, 200)}`, res.status);
     }
 
-    const usage: AiUsage = { inputTokens: 0, outputTokens: 0 };
+    tally.started = true;
+    const usage = tally.usage;
     let stop: AgentStopReason = 'other';
     // Tool-call fragments keyed by `.index` (streamed piecemeal across chunks).
     const toolCalls = new Map<number, { id: string; name: string; args: string }>();
@@ -91,9 +104,15 @@ export class OpenAiAgentProvider implements AgentProvider {
       if (chunk.usage) {
         usage.inputTokens = chunk.usage.prompt_tokens ?? usage.inputTokens;
         usage.outputTokens = chunk.usage.completion_tokens ?? usage.outputTokens;
+        // A zero is no count: some servers send one early, before the real figures.
+        tally.inputCounted ||= (chunk.usage.prompt_tokens ?? 0) > 0;
+        tally.outputCounted ||= (chunk.usage.completion_tokens ?? 0) > 0;
       }
       const choice = chunk.choices?.[0];
       if (!choice) continue;
+      tally.wrote(choice.delta?.content ?? choice.delta?.refusal);
+      tally.wrote(choice.delta?.reasoning ?? choice.delta?.reasoning_content); // a thinking model's reasoning, where the server streams it
+      for (const tc of choice.delta?.tool_calls ?? []) tally.wrote(tc.function?.arguments);
       if (choice.delta?.content) yield { type: 'text_delta', text: choice.delta.content };
       // A streamed refusal (the model declining) arrives as its own field, with a plain finish_reason.
       if (choice.delta?.refusal && stop !== 'max_tokens') stop = 'refusal';
@@ -133,7 +152,8 @@ export class OpenAiAgentProvider implements AgentProvider {
       stop = 'tool_use';
     }
 
-    yield { type: 'usage', usage };
+    // A server that never counts (no `include_usage` support) is metered by estimate rather than not at all.
+    yield { type: 'usage', usage: tally.billed(req) };
     yield { type: 'stop', reason: stop };
   }
 }
@@ -225,6 +245,8 @@ interface OpenAiChunk {
     delta?: {
       content?: string;
       refusal?: string | null;
+      reasoning?: string | null;
+      reasoning_content?: string | null;
       tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
     };
     finish_reason?: string | null;

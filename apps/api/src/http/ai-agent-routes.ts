@@ -11,6 +11,7 @@ import { runAgentLoop, withoutReasoning } from '../ai/agent-loop.js';
 import { McpToolBridge } from '../ai/tool-bridge.js';
 import { mintAgentToken, revokeAgentToken, clearAgentTokenActive } from '../ai/agent-token.js';
 import { runCloneOrchestration, type ClonePageTask, type CloneGateResult } from '../ai/clone-orchestrator.js';
+import { ConversationStore } from '../ai/conversation-store.js';
 import type { AgentGrantsRepository } from '../repo/agent-grants.js';
 import { abortOnClose } from './abort-on-close.js';
 
@@ -46,8 +47,17 @@ const ON_PAGE_CHAT_STYLE =
   'You are talking to a non-developer in a small chat panel. Keep replies short: confirm what you did in a line or ' +
   'two ("Added a 3-column footer with your offices."), not a long feature breakdown, and give a detailed outline ' +
   'only when it matters or the user asks. The panel already shows your tool calls, so don\'t narrate each step.';
-/** Idle conversations are dropped from the in-memory store after this long. */
-const CONVERSATION_TTL_MS = 30 * 60_000;
+/** What the in-memory conversation store holds at most (see ConversationStore). A history is mostly base64 attachments
+ *  and screenshots, so its characters are roughly its bytes; one user's share matches what a single request to the
+ *  Claude API may carry (32 MB), beyond which the conversation could not be sent anyway. */
+const CONVERSATION_LIMITS = {
+  ttlMs: 30 * 60_000,
+  busyTtlMs: 60 * 60_000,
+  maxConversations: 200,
+  maxPerUser: 10,
+  maxChars: 64 * 1024 * 1024,
+  maxCharsPerUser: 32 * 1024 * 1024,
+};
 /** A whole-site clone authors many pages across many turns — give its scoped token a long lease (revoked
  *  at the end regardless). */
 const CLONE_TOKEN_TTL_MS = 2 * 60 * 60_000;
@@ -152,16 +162,6 @@ export interface AiAgentRoutesDeps {
   };
 }
 
-interface Conversation {
-  userId: string;
-  projectId: string;
-  messages: AgentMessage[];
-  /** Fingerprint of the system prompt + tool set the stored reasoning blocks were produced under (they are bound to both). */
-  binding?: string;
-  updatedAt: number;
-  busy: boolean;
-}
-
 /**
  * The on-page AI assistant's streaming chat endpoint. The browser calls it with the
  * session cookie (never a token); the server reads the requested capabilities, mints a
@@ -170,12 +170,7 @@ interface Conversation {
  * open preview). Streams provider-neutral status over SSE. The token never leaves the server.
  */
 export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesDeps): void {
-  const conversations = new Map<string, Conversation>();
-
-  const sweep = (): void => {
-    const cutoff = Date.now() - CONVERSATION_TTL_MS;
-    for (const [id, c] of conversations) if (!c.busy && c.updatedAt < cutoff) conversations.delete(id);
-  };
+  const conversations = new ConversationStore(CONVERSATION_LIMITS);
 
   /**
    * Month-to-date token usage vs the configured caps. `userIsAdmin` + `since` are hoisted by the
@@ -264,30 +259,23 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
     const capabilities = AGENT_MAX_CAPS.filter((c) => requested.includes(c));
     if (!capabilities.includes('content:read')) capabilities.unshift('content:read');
 
-    sweep();
-    const conversationId = body.conversationId ?? randomUUID();
-    const existing = conversations.get(conversationId);
-    // A conversation is bound to the user + project that created it — never replay another user's
-    // (or another project's) history. 404 (not 403) so a guessed id can't be confirmed to exist.
-    if (existing && (existing.userId !== ctx.userId || existing.projectId !== ctx.projectId)) {
-      return reply.code(404).send({ error: 'conversation not found' });
-    }
-    const convo: Conversation = existing ?? {
-      userId: ctx.userId,
-      projectId: ctx.projectId,
-      messages: [],
-      updatedAt: Date.now(),
-      busy: false,
-    };
-    if (convo.busy) return reply.code(409).send({ error: 'this conversation is already processing a message' });
-    convo.busy = true;
-    conversations.set(conversationId, convo);
-
     const provider = resolved.provider;
     const instructions = await deps.getAgentInstructions();
     // The system prompt stays the same for the whole conversation, so it and the history after it keep hitting
     // the prompt cache; what the user is looking at changes per message, so it rides on the user turn.
     const system = `${instructions}\n\n${SERVER_AGENT_CONTEXT}\n\n${ON_PAGE_CHAT_STYLE}`;
+
+    const conversationId = body.conversationId ?? randomUUID();
+    const claim = conversations.begin(conversationId, ctx.userId, ctx.projectId);
+    if (!claim.ok) {
+      // A conversation is bound to the user + project that created it — never replay another user's
+      // (or another project's) history. 404 (not 403) so a guessed id can't be confirmed to exist.
+      if (claim.reason === 'not_found') return reply.code(404).send({ error: 'conversation not found' });
+      if (claim.reason === 'busy') return reply.code(409).send({ error: 'this conversation is already processing a message' });
+      if (claim.reason === 'user_limit') return reply.code(429).send({ error: 'too many of your assistant chats are running at once; wait for one to finish' });
+      return reply.code(503).send({ error: 'the assistant is handling too many chats right now; try again shortly' });
+    }
+    const convo = claim.conversation;
     // Seed a LOCAL copy — don't mutate the stored history until the turn completes, so a failed
     // mint/tool-load (502) doesn't leave a dangling user message that would double up on retry.
     // Attachments (images / PDFs) ride on the user turn so the model can SEE them.
@@ -320,7 +308,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         clearAgentTokenActive(minted.token);
         await revokeAgentToken(deps.db, minted.keyId).catch(() => {});
       }
-      convo.busy = false;
+      conversations.end(conversationId, convo);
       return reply.code(502).send({ error: 'failed to start the assistant' });
     }
     const agentKeyId = minted.keyId;
@@ -376,7 +364,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
     };
 
     try {
-      let refused = false;
+      let failedAtProvider = false;
       const result = await drain(
         runAgentLoop({
           provider,
@@ -391,19 +379,18 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         }),
         (ev) => {
           if (ev.type === 'usage') return; // already sent inside meter
-          if (ev.type === 'error' && ev.code === 'refusal') refused = true;
+          if (ev.type === 'error' && (ev.code === 'refusal' || ev.code === 'provider')) failedAtProvider = true;
           send(ev.type, ev);
         },
       );
-      // Declined before doing anything: keep the message out of the history, or every rephrased follow-up would be
-      // sent along with it and likely declined again.
-      convo.messages = refused && result.messages.length === sent.length ? convo.messages : result.messages;
+      // Declined or rejected by the provider before the model added anything (an attachment too large to send, say):
+      // keep the message out of the history, or every follow-up would be sent along with it and fail the same way.
+      convo.messages = failedAtProvider && result.messages.length === sent.length ? convo.messages : result.messages;
     } catch (err) {
       send('error', { code: 'provider', message: err instanceof Error ? err.message : 'agent error' });
     } finally {
       clearInterval(heartbeat);
-      convo.busy = false;
-      convo.updatedAt = Date.now();
+      conversations.end(conversationId, convo);
       clearAgentTokenActive(agentToken);
       await revokeAgentToken(deps.db, agentKeyId).catch(() => {});
       if (raw.writable) raw.end();

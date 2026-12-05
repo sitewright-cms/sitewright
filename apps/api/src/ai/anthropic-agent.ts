@@ -1,4 +1,4 @@
-import { AiProviderError, type AiUsage } from './provider.js';
+import { AiProviderError } from './provider.js';
 import type {
   AgentAttachment,
   AgentMessage,
@@ -9,6 +9,7 @@ import type {
   AgentTurnRequest,
 } from './agent-provider.js';
 import { parseSseStream } from './sse-parse.js';
+import { TurnTally } from './usage-estimate.js';
 
 type FetchLike = typeof fetch;
 
@@ -39,6 +40,17 @@ export class AnthropicAgentProvider implements AgentProvider {
   }
 
   async *runTurn(req: AgentTurnRequest): AsyncIterable<AgentStreamEvent> {
+    const tally = new TurnTally();
+    try {
+      yield* this.stream(req, tally);
+    } catch (err) {
+      // Cut off mid-stream: report what the turn was billed before failing it.
+      if (tally.started) yield { type: 'usage', usage: tally.billed(req) };
+      throw err;
+    }
+  }
+
+  private async *stream(req: AgentTurnRequest, tally: TurnTally): AsyncIterable<AgentStreamEvent> {
     const res = await this.fetchImpl(this.url, {
       method: 'POST',
       headers: {
@@ -69,7 +81,8 @@ export class AnthropicAgentProvider implements AgentProvider {
       throw new AiProviderError(`AI provider error ${res.status}: ${detail.slice(0, 200)}`, res.status);
     }
 
-    const usage: AiUsage = { inputTokens: 0, outputTokens: 0 };
+    tally.started = true;
+    const usage = tally.usage;
     let stop: AgentStopReason = 'other';
     // Accumulate the JSON for each in-flight tool_use block, keyed by stream index.
     const toolBlocks = new Map<number, { id: string; name: string; json: string }>();
@@ -91,6 +104,7 @@ export class AnthropicAgentProvider implements AgentProvider {
           // input_tokens is only the uncached tail; the cached prefix (tools + system + history) is reported apart.
           if (u?.cache_read_input_tokens != null) usage.cacheReadTokens = u.cache_read_input_tokens;
           if (u?.cache_creation_input_tokens != null) usage.cacheWriteTokens = u.cache_creation_input_tokens;
+          tally.inputCounted = u?.input_tokens != null;
           break;
         }
         case 'content_block_start':
@@ -102,6 +116,7 @@ export class AnthropicAgentProvider implements AgentProvider {
           }
           break;
         case 'content_block_delta': {
+          tally.wrote(msg.delta?.text ?? msg.delta?.partial_json ?? msg.delta?.thinking);
           if (msg.delta?.type === 'text_delta' && msg.delta.text) {
             yield { type: 'text_delta', text: msg.delta.text, block: msg.index };
             break;
@@ -133,9 +148,15 @@ export class AnthropicAgentProvider implements AgentProvider {
           break;
         }
         case 'message_delta':
-          if (msg.usage?.output_tokens != null) usage.outputTokens = msg.usage.output_tokens;
+          if (msg.usage?.output_tokens != null) {
+            usage.outputTokens = msg.usage.output_tokens;
+            tally.outputCounted = true;
+          }
           if (msg.delta?.stop_reason) stop = mapStop(msg.delta.stop_reason);
           break;
+        case 'error':
+          // The provider failed the turn mid-stream (overloaded, say). Without this the cut-off reply would read as finished.
+          throw new AiProviderError(`AI provider error: ${(msg.error?.message ?? 'the response stream failed').slice(0, 200)}`, 502);
         case 'message_stop':
           break;
         default:
@@ -143,7 +164,7 @@ export class AnthropicAgentProvider implements AgentProvider {
       }
     }
 
-    yield { type: 'usage', usage };
+    yield { type: 'usage', usage: tally.billed(req) };
     yield { type: 'stop', reason: stop };
   }
 }
@@ -273,4 +294,5 @@ interface AnthropicStreamMessage {
   content_block?: { type?: string; id?: string; name?: string; [key: string]: unknown };
   delta?: { type?: string; text?: string; partial_json?: string; thinking?: string; signature?: string; stop_reason?: string };
   usage?: { output_tokens?: number };
+  error?: { type?: string; message?: string };
 }

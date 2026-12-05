@@ -114,6 +114,14 @@ export async function* runAgentLoop(opts: LoopOptions): AsyncGenerator<LoopEvent
         }
       }
     } catch (err) {
+      // A turn cut off mid-stream was still billed for what the provider read and wrote before the cut, and the adapter
+      // reports that just before it fails. Record it; the cap no longer matters, as the turn is over either way.
+      if (usage.inputTokens || usage.outputTokens || usage.cacheReadTokens || usage.cacheWriteTokens) {
+        await Promise.resolve()
+          .then(() => opts.onUsage?.(usage))
+          .catch(() => {});
+        yield { type: 'usage', usage };
+      }
       yield { type: 'error', code: 'provider', message: errMsg(err) };
       return { state: 'error', messages };
     }

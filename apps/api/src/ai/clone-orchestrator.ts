@@ -150,6 +150,8 @@ export interface OrchestrationOptions {
 export async function* runCloneOrchestration(opts: OrchestrationOptions): AsyncGenerator<OrchestratorEvent, void> {
   const maxRounds = opts.maxRounds ?? 4;
   let passed = 0;
+  // The token cap is used up: every further turn would only add to the overshoot, so the run stops.
+  let capped = false;
   for (let i = 0; i < opts.pages.length; i++) {
     if (opts.signal?.aborted) return;
     const task = opts.pages[i]!;
@@ -181,6 +183,7 @@ export async function* runCloneOrchestration(opts: OrchestrationOptions): AsyncG
           else if (ev.type === 'error') {
             yield { type: 'error', pageId: task.pageId, message: ev.message };
             if (ev.code === 'refusal') refused = true;
+            if (ev.code === 'quota') capped = true;
           }
           next = await loop.next();
         }
@@ -189,8 +192,8 @@ export async function* runCloneOrchestration(opts: OrchestrationOptions): AsyncG
         yield { type: 'error', pageId: task.pageId, message: err instanceof Error ? err.message : 'author loop failed' };
       }
       if (opts.signal?.aborted) return;
-      // Another round would resend the same history and be declined again.
-      if (refused) break;
+      // Another round would resend the same history and be declined again, or spend past the used-up cap.
+      if (refused || capped) break;
       // AUTHORITATIVE gate — the agent's own "done" is ignored; we re-render + re-read ourselves.
       try {
         gate = await opts.runGate(task.pageId);
@@ -213,6 +216,7 @@ export async function* runCloneOrchestration(opts: OrchestrationOptions): AsyncG
     const pagePass = !!gate?.pass;
     if (pagePass) passed++;
     yield { type: 'page-done', pageId: task.pageId, pass: pagePass, rounds: round + 1 };
+    if (capped) break;
   }
   yield { type: 'done', total: opts.pages.length, passed };
 }

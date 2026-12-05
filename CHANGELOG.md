@@ -11,6 +11,23 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Fixed
 
+- **The on-page assistant's conversations have a memory limit.**
+  - The server now keeps at most 200 conversations, 10 per user, and 64 MB of history, with 32 MB per user.
+  - Past a limit, the conversation idle longest is forgotten first, starting with the user's own when they are over
+    their share. Its next message starts afresh, as after the 30-minute idle timeout.
+  - A chat too large to keep is forgotten after its reply.
+  - Before, the store had no size limit, so a writer could use up the server's memory with large attachments.
+  - A request that fails without releasing its conversation no longer holds it for good.
+- **AI turns that are cut off still count toward the token caps.**
+  - When a reply stops mid-stream, the tokens the provider billed are now recorded. That covers the user pressing Stop,
+    the connection dropping, or the provider failing. The record uses the counts the provider reported, plus an estimate
+    for any it hadn't sent yet.
+  - OpenAI-compatible servers that never report usage are now metered by estimate rather than not at all.
+  - A provider error in the middle of a Claude reply now shows as an error, instead of the reply ending as if it were
+    complete.
+  - A message the provider rejects outright, such as one with an attachment too large to send, is kept out of the
+    conversation, so the next message doesn't fail the same way.
+  - A clone run stops once the token cap is used up, instead of going on to further pages.
 - **The on-page assistant keeps its reasoning between tool calls.** On models that think (Claude Opus 5 and later
   think by default), each turn's thinking blocks now go back to the API exactly as they came, with the turn's text
   and tool calls in the order the model wrote them; before, they were dropped and the text was moved ahead of the

@@ -58,14 +58,14 @@
   "devDependencies": {
     "@playwright/test": "^1.65",
     "@types/html-minifier-terser": "^7",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/ssh2-sftp-client": "^9.0.6",
     "@types/yauzl": "^3.4.0",
     "@types/yazl": "^3.3.1",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "drizzle-kit": "^0.31",
     "jose": "^6.2.18",
     "typescript": "^5.7.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }

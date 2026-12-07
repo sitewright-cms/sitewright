@@ -45,13 +45,13 @@
     "@types/react": "^19.3",
     "@types/react-dom": "^19.3",
     "@vitejs/plugin-react": "^6.3.0",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "daisyui": "~5.8",
     "jsdom": "^31.0",
     "otplib": "^13.6.0",
     "tailwindcss": "^4",
     "typescript": "^5.7.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

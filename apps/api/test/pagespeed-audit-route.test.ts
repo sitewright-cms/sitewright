@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InjectOptions } from 'fastify';
@@ -18,9 +18,10 @@ const ADMIN_EMAIL = 'admin@example.test';
 const ADMIN_PASSWORD = 'Pw-secret-1';
 
 let app: Awaited<ReturnType<typeof createApp>>;
+let base = '';
 
 beforeAll(async () => {
-  const base = await mkdtemp(join(tmpdir(), 'lh-route-'));
+  base = await mkdtemp(join(tmpdir(), 'lh-route-'));
   const db = await makeTestDb();
   await seedInstance({ db, adminEmail: ADMIN_EMAIL, adminPassword: ADMIN_PASSWORD, mediaRoot: join(base, 'media') });
   app = await createApp({
@@ -37,6 +38,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app?.close();
+  if (base) await rm(base, { recursive: true, force: true }); // the seeded site and its builds: ~40 MB
 });
 
 async function adminClient() {

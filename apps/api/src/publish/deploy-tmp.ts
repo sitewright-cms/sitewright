@@ -1,23 +1,39 @@
 import { readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CHROME_PROFILE_PREFIX } from '../render/chrome-profile.js';
 
 /** Prefix `buildForDeploy` gives every throwaway deploy payload (`mkdtemp`, so 0700). */
 export const DEPLOY_TMP_PREFIX = 'sw-deploy-';
 
 /**
- * Every temp-directory family this sweep owns. All three are `mkdtemp` (0700) directly inside the OS
- * temp dir, and all three are removed on the normal success AND failure paths — this list exists only
- * for the paths a `finally` cannot cover.
+ * Every temp-directory family the server creates, and so every one this sweep owns. Each is a throwaway
+ * `mkdtemp` (0700) directly inside the OS temp dir, made for ONE job and removed by that job's `finally`
+ * on success AND failure. This list exists only for the paths a `finally` cannot cover: a SIGKILL, an
+ * out-of-memory kill, a host dying mid-job.
  *
- * ★ `sw-site-archive-` and `sw-export-` were NOT swept until the "Download .zip" precondition was
- * removed. That was survivable while the zip path ran rarely; it renders on demand for every
- * never-published project now, so an orphan from a SIGKILL mid-download is no longer a curiosity.
- * A zip carries no credential — unlike a deploy payload, whose `sw-mail.config.php` is the reason
- * this sweep exists at all — so these two are a DISK leak rather than a secret one. On an instance
- * with a bounded volume that is still worth bounding.
+ * ★ Complete by test: deploy-tmp.test.ts fails when a `mkdtemp` prefix in src/ is missing here. Until
+ * 2026-12 only the first three were listed, so a crash mid-deploy left the deploy's SSH PRIVATE KEY
+ * (`sw-ssh-`, `sw-rsync-`) in the temp dir for good, not just until the next restart.
  */
-export const TMP_PREFIXES = [DEPLOY_TMP_PREFIX, 'sw-site-archive-', 'sw-export-'] as const;
+export const TMP_PREFIXES = [
+  // Credentials: the reason this sweep exists.
+  DEPLOY_TMP_PREFIX, // a deploy payload; a contactPhpSmtp form's sw-mail.config.php holds the SMTP password
+  'sw-ssh-', // a git-over-SSH deploy's (or connection test's) private key, known_hosts and askpass
+  'sw-rsync-', // an rsync deploy's private key, known_hosts and askpass
+  // Disk: a built site, an upload or an archive each, from megabytes to the size of a whole site.
+  'sw-git-',
+  'sw-gitssh-',
+  'sw-gittest-',
+  'sw-rsync-test-',
+  'sw-site-archive-',
+  'sw-export-',
+  'sw-worker-',
+  'sw-project-import-',
+  'sw-replace-',
+  'sw-pagespeed-',
+  CHROME_PROFILE_PREFIX, // its guard removes it when the server dies; this covers a host that died too
+] as const;
 
 /**
  * Age below which a deploy directory is assumed to belong to a deploy that is still running, and is
@@ -28,14 +44,15 @@ export const TMP_PREFIXES = [DEPLOY_TMP_PREFIX, 'sw-site-archive-', 'sw-export-'
 export const DEPLOY_TMP_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 /**
- * Removes deploy payloads, site-archive zips and project-export zips left behind by a previous run.
+ * Removes the temp directories ({@link TMP_PREFIXES}) a previous run of the server left behind.
  *
- * WHY THIS EXISTS: a `contactPhpSmtp` form's `sw-mail.config.php` carries the project's SMTP
- * password in plaintext, and it is the only artifact in the system that ever puts a live credential
- * on this host's disk. Every deploy path removes its payload in a `finally`, so the normal success
- * AND failure paths are already clean — but a `finally` cannot run if the process is SIGKILLed, OOM
- * killed, or the host dies between the write and the upload. That leaves the password sitting in
- * the OS temp dir indefinitely. Sweeping at boot bounds "indefinitely" to "until the next restart".
+ * WHY THIS EXISTS: two of them carry live credentials in plaintext: a deploy payload's
+ * `sw-mail.config.php` (the project's SMTP password) and a deploy's SSH private key. Every job removes
+ * its directory in a `finally`, so the normal success AND failure paths are already clean, but a
+ * `finally` cannot run if the process is SIGKILLed, OOM killed, or the host dies mid-job. That leaves
+ * the secret sitting in the OS temp dir indefinitely, and the rest as disk that is never given back
+ * (a container restarted in place keeps its temp dir). Sweeping at boot bounds "indefinitely" to
+ * "until the next restart".
  *
  * Deliberately conservative, because deleting a payload out from under a running deploy would break
  * a customer's site rather than protect it:
@@ -46,7 +63,7 @@ export const DEPLOY_TMP_MAX_AGE_MS = 6 * 60 * 60 * 1000;
  *
  * Boot is also the safest moment to do this: THIS process has no deploy in flight by definition.
  */
-export async function sweepOrphanedDeployDirs(opts: {
+export async function sweepOrphanedTempDirs(opts: {
   /** Override the directory scanned (tests). Defaults to the OS temp dir. */
   dir?: string;
   /** Override "now" (tests). */

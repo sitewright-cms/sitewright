@@ -58,6 +58,15 @@ export async function makeTestDb(): Promise<Database> {
 }
 
 /**
+ * The files makeTestDb() has created in THIS worker and not yet deleted, newest last. For testing the
+ * harness itself: the run directory is shared by every worker of the run, so listing it would also
+ * show other test files' databases.
+ */
+export function liveTestDbFiles(): string[] {
+  return createdDbs.map((d) => d.file);
+}
+
+/**
  * Grants instance-admin to an existing user by email — the only admin mechanism (a persisted
  * `platform_role='admin'`; there is no env email allowlist). Tests register the user via
  * `/auth/register`, then call this to promote them.

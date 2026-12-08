@@ -104,10 +104,15 @@ describe('CodeEditorModal', () => {
 
     it('does not ask again after a save has committed the draft', async () => {
       const confirm = vi.spyOn(window, 'confirm');
+      // ★ A save that takes a moment, as a real one does. Save is disabled WHILE saving too, so waiting
+      // for a disabled button could press Escape before the save had committed, and the modal then
+      // rightly asked. Under a loaded test run that happened for real. "Saved" only shows once the save
+      // has resolved.
+      onSave.mockImplementation(() => new Promise<void>((r) => setTimeout(r, 50)));
       open();
       type('<p>b</p>');
       fireEvent.click(saveBtn());
-      await waitFor(() => expect(saveBtn()).toBeDisabled());
+      await screen.findByText('Saved');
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(confirm).not.toHaveBeenCalled();
     });

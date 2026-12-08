@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, inject, it } from 'vitest';
 import type { TestProject } from 'vitest/node';
 import setup, { RUN_DIR_PREFIX, sweepOrphanedRunDirs } from './global-setup.js';
-import { makeTestDb } from './helpers.js';
+import { liveTestDbFiles, makeTestDb } from './helpers.js';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -132,9 +132,12 @@ describe('makeTestDb', () => {
     expect(dirname(runDirPath)).toBe(tmpdir());
     expect(basename(runDirPath).startsWith(RUN_DIR_PREFIX)).toBe(true);
 
-    const before = readdirSync(runDirPath).filter((f) => f.endsWith('.db'));
+    // ★ Identify the file by what this worker made, not by listing the directory: every worker of
+    // the run creates databases there, so a before/after count also caught a neighbour's (it failed
+    // that way once under a full verify).
     await makeTestDb();
-    const after = readdirSync(runDirPath).filter((f) => f.endsWith('.db'));
-    expect(after.filter((f) => !before.includes(f))).toHaveLength(1);
+    const file = liveTestDbFiles().at(-1);
+    expect(file && dirname(file)).toBe(runDirPath);
+    expect(file && existsSync(file)).toBe(true);
   });
 });

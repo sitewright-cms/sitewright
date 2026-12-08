@@ -9,6 +9,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.91.2] — 2026-12-08
+
 ### Fixed
 
 - **A PageSpeed audit's Chrome no longer outlives a server that dies mid-audit.** Chrome ran detached, so a server
@@ -7296,7 +7298,8 @@ First tagged release + the production-readiness work.
   retired).
 - **Slow-loris mitigation** — a request-receive timeout on the HTTP server.
 
-[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.1...HEAD
+[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.2...HEAD
+[0.91.2]: https://github.com/sitewright-cms/sitewright/compare/v0.91.1...v0.91.2
 [0.91.1]: https://github.com/sitewright-cms/sitewright/compare/v0.91.0...v0.91.1
 [0.91.0]: https://github.com/sitewright-cms/sitewright/compare/v0.90.1...v0.91.0
 [0.90.1]: https://github.com/sitewright-cms/sitewright/compare/v0.90.0...v0.90.1

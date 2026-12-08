@@ -1,17 +1,20 @@
 import { mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { TestProject } from 'vitest/node';
 
 declare module 'vitest' {
   export interface ProvidedContext {
-    /** This run's private directory for `makeTestDb()` files; see test/helpers.ts. */
+    /** This run's private directory, which is also its TMPDIR; see test/helpers.ts. */
     testDbDir: string;
   }
 }
 
-/** `sw-api-test-run-<pid of the vitest process>-<random>`: the pid says whose it is. */
-export const RUN_DIR_PREFIX = 'sw-api-test-run-';
+/** `sw-test-run-<pid of the vitest process>-<package>-<random>`: the pid says whose it is. The api, cli and
+ *  image-pipeline packages all use this setup (their vitest.config.ts `globalSetup`). */
+export const RUN_DIR_PREFIX = 'sw-test-run-';
+/** The name these directories had when only the api used them (#1341). A run killed then is still swept. */
+const LEGACY_RUN_DIR_PREFIXES = ['sw-api-test-run-'];
 
 // A run directory left by a dead run is only removed once neither it nor any file in it has changed
 // for this long. A live run creates, writes and deletes databases in it all the time, so this guards
@@ -47,16 +50,17 @@ function isAlive(pid: number): boolean {
 
 /**
  * Removes the run directories of vitest processes that died without cleaning up: SIGKILL, the OOM
- * killer, a container stopped mid-run, or a worker that wrote one more database after the exit
- * handler below had run. Nothing in those runs can delete its own files, so a later run does.
+ * killer, a container stopped mid-run, or a worker that wrote one more file after the exit handler
+ * below had run. Nothing in those runs can delete its own files, so a later run does.
  * Measured: one SIGKILLed run left 160 databases (433 MB) behind.
  */
 export function sweepOrphanedRunDirs(root: string, now = Date.now()): string[] {
   const swept: string[] = [];
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- the OS temp dir
   for (const name of readdirSync(root)) {
-    if (!name.startsWith(RUN_DIR_PREFIX)) continue;
-    const pid = Number(name.slice(RUN_DIR_PREFIX.length).split('-')[0]);
+    const prefix = [RUN_DIR_PREFIX, ...LEGACY_RUN_DIR_PREFIXES].find((p) => name.startsWith(p));
+    if (!prefix) continue;
+    const pid = Number(name.slice(prefix.length).split('-')[0]);
     if (!Number.isInteger(pid) || pid <= 0 || isAlive(pid)) continue;
     const dir = join(root, name);
     try {
@@ -71,18 +75,26 @@ export function sweepOrphanedRunDirs(root: string, now = Date.now()): string[] {
 }
 
 /**
- * Gives this vitest run one directory for every test database it creates, and deletes the whole
- * directory when the run ends: in teardown, or in an `exit` handler when Ctrl-C or SIGTERM stops
- * the run early (vitest exits without tearing down then). Both run in the main vitest process, so
- * they also catch the files of a worker that died before its own cleanup ran.
+ * Gives this vitest run one directory and makes it the run's TMPDIR, then deletes the whole directory
+ * when the run ends: in teardown, or in an `exit` handler when Ctrl-C or SIGTERM stops the run early
+ * (vitest exits without tearing down then). Both run in the main vitest process, so they also catch
+ * the files of a worker that died before its own cleanup ran.
+ *
+ * ★ The TMPDIR, not only the test databases: workers start after global setup and inherit it, and so
+ * does every process they start (Chrome, php, git). Measured on a COMPLETE, green run before this:
+ * 44 entries, 42 MB left in the temp dir (built sites, Chrome and Playwright profiles, test fixtures
+ * whose afterAll did not run before the worker exited, a route's `finally` still running after its
+ * response). Each was a separate leak; this ends all of them, and any new one, in one place.
  */
 export default function setup(project: TestProject): () => void {
   const root = tmpdir();
   sweepOrphanedRunDirs(root);
-  const dir = mkdtempSync(join(root, `${RUN_DIR_PREFIX}${process.pid}-`));
+  const dir = mkdtempSync(join(root, `${RUN_DIR_PREFIX}${process.pid}-${basename(process.cwd())}-`));
   project.provide('testDbDir', dir);
+  const originalTmpdir = process.env.TMPDIR;
+  process.env.TMPDIR = dir;
   // ★ On Ctrl-C or SIGTERM vitest calls process.exit() while its workers are still running and
-  // still creating databases in `dir`. Deleting in place raced them: the delete failed with
+  // still creating files in `dir`. Deleting in place raced them: the delete failed with
   // ENOTEMPTY, or a worker added a database after it had listed the directory, and 9-12 of them
   // survived. So move the directory off its path first. A late worker then fails to create its file
   // at the old path instead of adding one to the directory being deleted. Never throw from an exit
@@ -106,6 +118,8 @@ export default function setup(project: TestProject): () => void {
   process.once('exit', remove);
   return () => {
     process.off('exit', remove);
+    if (originalTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = originalTmpdir;
     remove();
   };
 }

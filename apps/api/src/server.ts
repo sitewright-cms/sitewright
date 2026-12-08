@@ -23,7 +23,7 @@ import { resolveRuntimeConfig } from './config.js';
 import { WorkerBuildRunner } from './publish/worker-runner.js';
 import { ThreadBuildRunner } from './publish/thread-runner.js';
 import { InProcessBuildRunner } from './publish/runner.js';
-import { sweepOrphanedDeployDirs } from './publish/deploy-tmp.js';
+import { sweepOrphanedTempDirs } from './publish/deploy-tmp.js';
 import { AnthropicProvider } from './ai/provider.js';
 import { AnthropicAgentProvider } from './ai/anthropic-agent.js';
 import { OpenAiAgentProvider } from './ai/openai-agent.js';
@@ -426,15 +426,15 @@ try {
   process.stderr.write(`[sitewright/migrate] WARNING: media-flat migration failed — ${err instanceof Error ? err.message : String(err)}\n`);
 }
 
-// Clear deploy payloads a previous run left behind. A `contactPhpSmtp` form's sw-mail.config.php holds a
-// plaintext SMTP password, and though every deploy path removes its payload in a `finally`, a `finally`
-// does not run through a SIGKILL. Boot is the safe moment: this process has no deploy in flight yet.
+// Clear the temp directories a previous run left behind: deploy payloads (a plaintext SMTP password), deploy
+// SSH private keys, built sites, uploads. Every job removes its own in a `finally`, but a `finally` does not
+// run through a SIGKILL. Boot is the safe moment: this process has no job in flight yet.
 // Best-effort by construction — the sweep never throws.
 try {
-  const { removed } = await sweepOrphanedDeployDirs({ log: (m) => process.stderr.write(`[sitewright/deploy] ${m}\n`) });
-  if (removed > 0) process.stderr.write(`[sitewright/deploy] swept ${removed} orphaned deploy payload(s)\n`);
+  const { removed } = await sweepOrphanedTempDirs({ log: (m) => process.stderr.write(`[sitewright/tmp] ${m}\n`) });
+  if (removed > 0) process.stderr.write(`[sitewright/tmp] swept ${removed} orphaned temp director${removed === 1 ? 'y' : 'ies'}\n`);
 } catch (err) {
-  process.stderr.write(`[sitewright/deploy] WARNING: temp sweep failed — ${err instanceof Error ? err.message : String(err)}\n`);
+  process.stderr.write(`[sitewright/tmp] WARNING: temp sweep failed — ${err instanceof Error ? err.message : String(err)}\n`);
 }
 
 // Stamp the highest CONTIGUOUS generation that succeeded this boot (SQLite PRAGMA user_version, monotonic

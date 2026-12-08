@@ -46,8 +46,9 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 # monotonically, and 90s of idle returned exactly 0 of it — because libvips' allocations are freed
 # into glibc arenas that are never handed back to the OS. That is what eventually parks the memory
 # ledger in a permanently-refusing state. jemalloc returns them.
+# `tini` is PID 1 (see ENTRYPOINT): something has to reap the processes that end up orphaned.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git openssh-client rsync libjemalloc2 \
+    && apt-get install -y --no-install-recommends git openssh-client rsync libjemalloc2 tini \
     && node node_modules/playwright-core/cli.js install --with-deps chromium-headless-shell \
     && apt-get purge -y --auto-remove libgl1-mesa-dri \
     && rm -rf /var/lib/apt/lists/*
@@ -105,5 +106,11 @@ EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||80)+'/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+# ★ tini as PID 1, not node. An orphaned process is handed to PID 1, which must reap it, and node never reaps a
+# process it did not spawn itself. MEASURED: every PageSpeed audit left 6 zombie Chrome processes (Chrome's
+# helpers, orphaned for an instant when its process group is killed), never reaped until the container
+# restarted. Each holds a process-table slot, so under a pids limit enough audits would make every fork fail.
+# tini reaps them and passes SIGTERM on to node, so the graceful shutdown is unchanged. `-s`: it also reaps
+# when it is not PID 1 (`docker run --init`, a shared pod process namespace).
+ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/usr/local/bin/docker-entrypoint.sh"]
 CMD ["node", "dist/server.js"]

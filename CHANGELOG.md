@@ -9,6 +9,29 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Fixed
+
+- **A PageSpeed audit's Chrome no longer outlives a server that dies mid-audit.** Chrome ran detached, so a server
+  killed during an audit (out of memory, `kill -9`) left it running for good, with its profile in the temp dir. A
+  small guard process now kills it and removes the profile when the server dies, whatever kills the server. It
+  checks that the process really is that audit's Chrome first, so a recycled process id is never hit.
+- **Stopping the server during a PageSpeed audit now shuts it down gracefully.** The Chrome launcher's own signal
+  handler used to end the process at once, cutting short the server's drain of in-flight requests.
+- **Every PageSpeed audit left 6 zombie processes in the container, never cleaned up until it restarted.** The
+  image now runs a small init (tini) as process 1, which cleans up after any process that outlives its parent
+  and passes the stop signal on to the server, so shutdown stays graceful. Measured on the release image: 0 left
+  after audits, deploys and both end-to-end suites.
+- **The temp directories of a job interrupted by a crash are removed at the next start, every kind of them.** The
+  boot sweep knew 3 of the server's 14 kinds, so a crash mid-deploy left the deploy's SSH private key, as well as
+  built sites and uploads, in the temp dir indefinitely. A test now fails if a new kind isn't covered.
+
+### Changed
+
+- **Test runs leave nothing behind.** The api, cli and image-pipeline test runs now keep every temp file, including
+  the browsers and servers their tests start, in one directory per run, which the run removes. If a run is killed,
+  the next run removes it. Before, a complete run left 44 entries (42 MB) in the temp dir, and a killed run also left
+  a Chrome running.
+
 ## [0.91.1] — 2026-12-08
 
 ### Changed

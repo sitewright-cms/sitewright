@@ -7,6 +7,7 @@ import { launch, type LaunchedChrome } from 'chrome-launcher';
 // TYPES only: Lighthouse itself runs in a worker thread (runLighthouseIsolated), never in this heap.
 import type { Flags, RunnerResult } from 'lighthouse';
 import { chromium } from 'playwright-core';
+import { openChromeProfile, type ChromeProfile } from './chrome-profile.js';
 import type { HeadingOutline } from './heading-outline.js';
 
 /**
@@ -991,6 +992,7 @@ export async function runPagespeedAudit(
   const formFactor = opts.formFactor ?? 'mobile';
   const { signal } = opts;
   let chrome: LaunchedChrome | undefined;
+  let profile: ChromeProfile | undefined;
   // Idempotent: the abort path and the `finally` below may both get here.
   let killed = false;
   const killChrome = (): void => {
@@ -1005,7 +1007,15 @@ export async function runPagespeedAudit(
   try {
     signal?.throwIfAborted();
     try {
-      chrome = await launch({ chromePath: resolveChromePath(), chromeFlags: CHROME_FLAGS });
+      // ★ Our own profile, guarded: Chrome is killed and the profile removed even if this process dies
+      // mid-audit (chrome-profile.ts). `handleSIGINT: false`: chrome-launcher's own SIGINT/SIGTERM listener
+      // calls process.exit(), which would cut the server's graceful shutdown (server.ts) short whenever an
+      // audit was running. The guard covers those signals now, and SIGKILL, which no listener can.
+      profile = openChromeProfile({
+        onGuardError: (err) => process.stderr.write(`[sitewright/pagespeed] WARNING: Chrome runs unguarded, it may outlive a crash: ${err.message}\n`),
+      });
+      chrome = await launch({ chromePath: resolveChromePath(), chromeFlags: CHROME_FLAGS, userDataDir: profile.dir, handleSIGINT: false });
+      profile.attach(chrome.pid);
     } catch (err) {
       // No installed/launchable Chromium — surface as a typed "unavailable" so the route returns 503,
       // never an opaque 500 (mirrors the screenshot path's best-effort browser handling).
@@ -1034,6 +1044,7 @@ export async function runPagespeedAudit(
     return summarize(url, formFactor, result as RunnerResult);
   } finally {
     killChrome();
+    profile?.close(); // after the kill: Chrome no longer writes into it
   }
 }
 /* v8 ignore stop */

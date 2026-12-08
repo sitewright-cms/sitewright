@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll } from 'vitest';
+import { afterAll, inject } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { Client } from '@libsql/client';
 import { createDb, runMigrations, type Database } from '../src/db/client.js';
@@ -34,15 +34,23 @@ function cleanupCreatedDbs(): void {
 afterAll(cleanupCreatedDbs);
 process.once('exit', cleanupCreatedDbs);
 
+// ★ Neither of those runs when the run is KILLED (Ctrl-C, `timeout`, turbo cancelling the task): the
+// worker dies with every database it has open. Measured: one SIGINT mid-run left 162 of them behind,
+// one SIGTERM 95. So the files live in this run's own directory, which test/global-setup.ts deletes
+// from the main vitest process, and which a later run sweeps if even that process was killed. The
+// OS temp dir is only the fallback for a config without that global setup.
+const testDbDir: string = inject('testDbDir') ?? tmpdir();
+
 /**
  * A fresh, migrated database for a test. Uses a unique temp **file** DB: file
  * databases are shared across every connection the driver opens (migrate vs
  * queries) — unlike libsql `:memory:`, which is per-connection — and it matches
  * how the deployed container runs. The file (and its -wal/-shm siblings) is
- * closed and unlinked when the suite ends; see {@link cleanupCreatedDbs}.
+ * closed and unlinked when the suite ends; see {@link cleanupCreatedDbs}. It is
+ * created in this run's own directory, so a killed run's files are still deleted.
  */
 export async function makeTestDb(): Promise<Database> {
-  const file = join(tmpdir(), `sw-api-test-${randomUUID()}.db`);
+  const file = join(testDbDir, `sw-api-test-${randomUUID()}.db`);
   const { db, client } = await createDb(`file:${file}`);
   createdDbs.push({ file, client });
   await runMigrations(db);

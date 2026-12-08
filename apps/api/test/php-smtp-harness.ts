@@ -70,6 +70,14 @@ export interface PhpSite {
   stop: () => Promise<void>;
 }
 
+// ★ PHP runs under a shell watchdog that holds a pipe from the test worker. A test that is stopped
+// partway never reaches `stop()`: vitest kills the worker on Ctrl-C or SIGTERM, and a plain
+// `spawn('php')` child was reparented to pid 1 and served forever. Measured: one SIGTERM mid-run
+// left 10 `php -S` servers running. The kernel closes the worker's end of the pipe however the
+// worker dies, SIGKILL included, so `cat` sees EOF and the watchdog kills php. A background job in
+// a non-interactive shell reads /dev/null, so php never competes with `cat` for the pipe.
+const PHP_WATCHDOG = 'php "$@" & php=$!; cat >/dev/null; kill -9 "$php" 2>/dev/null; wait "$php"';
+
 /** Writes `files` into a temp dir and serves it with PHP's built-in server. */
 export async function startPhpSite(files: Record<string, string>, phpIni: string[] = []): Promise<PhpSite> {
   const dir = await mkdtemp(join(tmpdir(), 'sw-php-site-'));
@@ -84,7 +92,9 @@ export async function startPhpSite(files: Record<string, string>, phpIni: string
   await new Promise<void>((r) => probe.close(() => r()));
 
   const args = [...phpIni.flatMap((i) => ['-d', i]), '-S', `127.0.0.1:${port}`, '-t', dir];
-  const proc: ChildProcess = spawn('php', args, { stdio: ['ignore', 'ignore', 'ignore'] });
+  const proc: ChildProcess = spawn('sh', ['-c', PHP_WATCHDOG, 'sh', ...args], {
+    stdio: ['pipe', 'ignore', 'ignore'],
+  });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 200; i++) {
     try {
@@ -98,8 +108,11 @@ export async function startPhpSite(files: Record<string, string>, phpIni: string
     base,
     dir,
     stop: async () => {
-      proc.kill('SIGKILL');
-      await once(proc, 'exit').catch(() => undefined);
+      // Closing the pipe is the same signal a dying test worker gives: the watchdog kills php, waits
+      // for it, and only then exits, so the port is free once this resolves.
+      const exited = proc.exitCode === null && proc.signalCode === null ? once(proc, 'exit') : undefined;
+      proc.stdin?.end();
+      await exited?.catch(() => undefined);
       await rm(dir, { recursive: true, force: true });
     },
   };

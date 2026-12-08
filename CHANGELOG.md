@@ -9,6 +9,27 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependency refresh** (Dependabot #1338, #1339 and #1340). Each resolves to the version Dependabot proposed:
+  `daisyui` 5.8.3, `vanilla-calendar-pro` 3.4.2, `lucide-react` and `lucide-static` 1.84.0, `simple-icons` 16.39.0,
+  `crawler-user-agents` 1.87.0, `isbot` 5.2.4, `sharp` 0.35.6, `isomorphic-git` 1.44.19, `@codemirror/view` 6.44.2,
+  `@codemirror/commands` 6.11.2, `vite` 8.4.0, `vitest` and `@vitest/coverage-v8` 5.1.2,
+  `@testing-library/jest-dom` 8.0.0, `eslint` 10.16.0, `typescript-eslint` 8.74.0 and `@types/node` 26.6.11.
+  - daisyUI 5.8.3: compiled for every daisyUI class with both versions, the only difference is
+    `print-color-adjust: exact` on radial progress, so the ring now prints the way it shows on screen. Nothing changes
+    on screen.
+  - lucide-static 1.84 adds 55 icons, removes none, and redraws 41 that sites draw as Lucide outlines, among them
+    sunrise, sunset, cloud upload and download, party popper and the smartphone family. Icon search finds everything
+    it found before.
+  - simple-icons 16.39.0 has Docker's new logo, whose brand colour is `#6172ff` instead of `#2496ed`.
+  - The date and time picker works out where a date range's last day ends from the next midnight, which keeps ranges
+    right in more time zones. Its stylesheet is unchanged.
+  - Statistics recognise more AI fetchers by their `-User/` token (Amazon's `Amzn-User`, for one) and sort 12 more
+    known bots into their categories. Run against about 37,750 real browsers' user agents, none is counted as a bot.
+  - The code editor really runs CodeMirror's view 6.44.2: the editor's manifest had moved, but a workspace pin kept
+    6.43.15 installed. The tree keeps one copy of each CodeMirror and Lezer package.
+
 ## [0.91.0] — 2026-12-05
 
 ### Changed

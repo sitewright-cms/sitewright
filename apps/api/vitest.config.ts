@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
+    // ★ One private directory per run for every makeTestDb() file, deleted when the run ends (and
+    // swept by a later run if this one is killed). See test/global-setup.ts.
+    globalSetup: ['test/global-setup.ts'],
     // ★ Above vitest's 5s default, for the same reason apps/editor raised its own (see that config):
     // under the full parallel `turbo run test` load every package's workers oversubscribe the CPU,
     // and a test that takes ~2.6s of its own work can be starved past 5s. `runtime-parity` — which

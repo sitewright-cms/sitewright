@@ -9,6 +9,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.91.1] — 2026-12-08
+
 ### Changed
 
 - **Dependency refresh** (Dependabot #1338, #1339 and #1340). Each resolves to the version Dependabot proposed:
@@ -7271,7 +7273,8 @@ First tagged release + the production-readiness work.
   retired).
 - **Slow-loris mitigation** — a request-receive timeout on the HTTP server.
 
-[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.0...HEAD
+[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.1...HEAD
+[0.91.1]: https://github.com/sitewright-cms/sitewright/compare/v0.91.0...v0.91.1
 [0.91.0]: https://github.com/sitewright-cms/sitewright/compare/v0.90.1...v0.91.0
 [0.90.1]: https://github.com/sitewright-cms/sitewright/compare/v0.90.0...v0.90.1
 [0.90.0]: https://github.com/sitewright-cms/sitewright/compare/v0.89.0...v0.90.0

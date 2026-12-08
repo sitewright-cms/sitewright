@@ -32,7 +32,10 @@ jobs:
     name: Verify · lint · typecheck · test · build
     runs-on: ubuntu-latest
     # Cap a hung run so it can't hold a shared runner slot away from parallel work.
-    timeout-minutes: 30
+    # ★ 45, not 30: the suite has grown since the cap was set, and a healthy run now takes 21-29 min
+    # depending on the runner (test gate 1,181-1,643 s measured, 2026-12). A slow runner went past 30
+    # and main was cancelled mid-test. A hung run is still cut off.
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:

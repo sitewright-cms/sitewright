@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -79,5 +80,17 @@ describe('docker-entrypoint: allocator + diagnostics', () => {
   it('does not clobber an operator-chosen NODE_OPTIONS with a derived heap ceiling', async () => {
     const env = await entrypointEnv({ NODE_OPTIONS: '--max-old-space-size=123' });
     expect(env.NODE_OPTIONS).toBe('--max-old-space-size=123');
+  });
+});
+
+describe('the image’s PID 1', () => {
+  // ★ Measured on a release image with node as PID 1: every PageSpeed audit left 6 zombie Chrome processes that
+  // nothing ever reaped. An init that reaps orphans must stay PID 1; this keeps anyone from dropping it.
+  it('is tini, registered as a subreaper, which then runs this entrypoint', () => {
+    const dockerfile = readFileSync(join(dirname(ENTRYPOINT), 'Dockerfile'), 'utf8');
+    const entry = /^ENTRYPOINT\s+(\[.*\])\s*$/m.exec(dockerfile)?.[1];
+    expect(entry, 'an exec-form ENTRYPOINT').toBeDefined();
+    expect(JSON.parse(entry!)).toEqual(['/usr/bin/tini', '-s', '--', '/usr/local/bin/docker-entrypoint.sh']);
+    expect(dockerfile).toMatch(/apt-get install [^\n]*\btini\b/);
   });
 });

@@ -2008,6 +2008,24 @@ describe('preview_page — reading the rendered HTML', () => {
   });
 });
 
+describe('data feed tools say which switch stops which reads', () => {
+  // `enabled` is only the SCHEDULE: a feed with it off is still read before every publish and deploy while
+  // `fetchOnDeploy` is on. An agent told "enabled:false pauses fetching" stopped the schedule and left the reads on.
+  it('enabled is the schedule, and stopping every read takes fetchOnDeploy:false as well', async () => {
+    const mcp = await connect(fakeClient(), writeScope);
+    const tools = (await mcp.listTools()).tools;
+    const configure = tools.find((t) => t.name === 'configure_social_feed')!;
+    const props = configure.inputSchema.properties as Record<string, { description?: string }>;
+    expect(props.enabled?.description).toMatch(/schedule/i);
+    expect(props.enabled?.description).toMatch(/fetchOnDeploy/);
+    expect(props.enabled?.description).not.toMatch(/pauses fetching/i);
+    expect(props.fetchOnDeploy?.description).toMatch(/even when enabled is false/i);
+    const remove = tools.find((t) => t.name === 'remove_social_feed')!;
+    expect(remove.description).toMatch(/enabled:false and fetchOnDeploy:false/);
+    await mcp.close();
+  });
+});
+
 describe('createSitewrightMcpServer — agent guidance', () => {
   it('instructions teach the code-first model (page.source + DaisyUI + data-sw-text), not the retired block tree', async () => {
     const mcp = await connect(fakeClient(), writeScope);

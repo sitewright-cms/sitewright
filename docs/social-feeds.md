@@ -25,7 +25,8 @@ Bright Data or Apify — and RSS is read directly, at no cost.
 | Address | `facebook.com/<page>` (or `profile.php?id=`), `instagram.com/<account>`, `linkedin.com/company/<name>` or `linkedin.com/in/<name>`, an https RSS/Atom URL |
 | Provider | Bright Data or Apify (not for RSS). Both read every network into the same shape, so switching keeps the posts |
 | Schedule | Every hour, every 3 or 6 hours, twice a day, once a day, every other day, once a week (on a weekday), or at chosen hours — in a time zone. Default: once a day at 06:00. A slot runs once; a server down over several fetches once on its return |
-| Fetch on deploy | Also fetch before every publish and deploy; the build waits up to three minutes for the posts (a Bright Data read takes one to two and a half), then goes ahead with what there is |
+| Fetch on schedule | Off pauses the schedule; the site keeps its posts. It does not stop *Fetch on deploy*: to stop every read, switch both off |
+| Fetch on deploy | Also fetch before every publish and deploy, whether *Fetch on schedule* is on or not (with it off, the feed is read only when the site is published); the build waits up to three minutes for the posts (a Bright Data read takes one to two and a half), then goes ahead with what there is |
 | Posts per fetch | The most posts one fetch reads (and pays for). A fetch that finds fewer new ones spends the rest [filling in](#filling-in) |
 | Posts kept | Older posts are deleted, with the images and videos the feed downloaded for them |
 | Kinds of post | text, image, video, link (with its preview), share (someone else's post passed on). See [what a fetch costs](#what-a-fetch-costs) for which are skipped before they are paid for |
@@ -48,7 +49,7 @@ Filling in for older posts stops when a read comes back short (there is nothing 
 times *Posts kept* looking for the kinds of post the feed keeps (a feed that keeps few kinds would otherwise pay its
 way through the page's whole history); keeping more posts starts it again. It works through Bright Data on all three
 networks and through Apify on Facebook; Apify's Instagram and LinkedIn readers cannot read older posts. Only feeds that
-fetch on schedule fill in (a paused feed reads only what *Fetch now* asks for). A fill never changes the feed's shown
+fetch on schedule fill in (a feed off schedule reads only on *Fetch now* and, with *Fetch on deploy* on, before a publish). A fill never changes the feed's shown
 state; a failed one is logged, and quiet fetches fill nothing in for a day after it. A deploy does not wait for one.
 
 On LinkedIn, whose dates are whole days and which cannot leave posts out, a fill gets the held posts from its end to

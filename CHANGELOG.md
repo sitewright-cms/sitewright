@@ -9,6 +9,15 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pausing a data feed no longer looks as if it stops every read when it doesn't.** "Fetch on schedule" and "Fetch on
+  deploy" are separate switches: a feed with its schedule off is still read before every publish and deploy while the
+  other is on (by design: that is how a feed is read only when the site is published). The editor showed such a feed
+  as "Paused", and the MCP tools told agents that `enabled: false` "pauses fetching", so an agent asked to stop a feed
+  left its publish-time reads on. The feed's state now says "At the next publish or deploy", the switch says "Off: read
+  only before a publish or deploy", and the MCP tools and docs say that stopping every read takes both switches off.
+
 ## [0.91.2] — 2026-12-08
 
 ### Fixed

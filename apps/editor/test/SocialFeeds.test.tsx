@@ -69,6 +69,30 @@ describe('Data feeds tile', () => {
     expect(within(dialog).getByText('12 of at most 30')).toBeInTheDocument();
   });
 
+  // The schedule switch and "Fetch on deploy" are independent: a feed off schedule is still read before every publish
+  // while the other is on. Its state must say so, not "Paused", or whoever reads it thinks the reads have stopped.
+  it('a feed off schedule says it is read at the next publish while Fetch on deploy is on, and Paused only when it is not', async () => {
+    const off: SocialFeedView = { ...feed, enabled: false, fetchOnDeploy: true, state: { ...feed.state, nextFetchAt: null } };
+    api.getSocialFeeds.mockResolvedValue({ ...staffView, feeds: [off] });
+    const first = render(<SocialFeedsTile projectId="p1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage the data feeds' }));
+    let dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('At the next publish or deploy')).toBeInTheDocument();
+    expect(within(dialog).getByText('Off: read only before a publish or deploy')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Paused')).toBeNull();
+    // Switching "Fetch on deploy" off as well is what stops every read: the hint says so before saving.
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Fetch on deploy' }));
+    expect(within(dialog).getByText('Paused: the site keeps its posts')).toBeInTheDocument();
+    first.unmount();
+
+    api.getSocialFeeds.mockResolvedValue({ feeds: [{ ...off, fetchOnDeploy: false }], canManage: false });
+    render(<SocialFeedsTile projectId="p1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'View the data feeds' }));
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Paused')).toBeInTheDocument();
+    expect(within(dialog).queryByText('At the next publish or deploy')).toBeNull();
+  });
+
   it('the JSON feed starts from the website settings’ JSON data URL, and asks only what applies to a document', async () => {
     api.getSocialFeeds.mockResolvedValue({ ...staffView, legacyJsonDataUrl: 'https://api.acme.test/data.json?key=1' });
     api.putSocialFeed.mockResolvedValue({ feed });

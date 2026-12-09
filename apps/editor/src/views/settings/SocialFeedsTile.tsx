@@ -137,7 +137,7 @@ function FeedState({ feed }: { feed: SocialFeedView }) {
       <dt className="text-slate-500 dark:text-slate-400">Last fetched</dt>
       <dd>{s.running ? 'Fetching now…' : when(s.lastSuccessAt)}</dd>
       <dt className="text-slate-500 dark:text-slate-400">Next fetch</dt>
-      <dd>{feed.enabled ? when(s.nextFetchAt) : 'Paused'}</dd>
+      <dd>{feed.enabled ? when(s.nextFetchAt) : feed.fetchOnDeploy ? 'At the next publish or deploy' : 'Paused'}</dd>
       {feed.channel === 'json' ? (
         <>
           <dt className="text-slate-500 dark:text-slate-400">Document</dt>
@@ -292,7 +292,11 @@ function FeedForm({
           <input type="checkbox" role="switch" className={toggleInput} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} aria-label="Fetch on schedule" />
           <span>
             Fetch on schedule
-            {!enabled && <span className="block text-xs text-slate-500 dark:text-slate-400">{channel === 'json' ? 'Paused: the site keeps its document' : 'Paused: the site keeps its posts'}</span>}
+            {!enabled && (
+              <span className="block text-xs text-slate-500 dark:text-slate-400">
+                {fetchOnDeploy ? 'Off: read only before a publish or deploy' : channel === 'json' ? 'Paused: the site keeps its document' : 'Paused: the site keeps its posts'}
+              </span>
+            )}
           </span>
         </label>
         <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">

@@ -9,6 +9,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.91.3] — 2026-12-09
+
 ### Fixed
 
 - **Pausing a data feed no longer looks as if it stops every read when it doesn't.** "Fetch on schedule" and "Fetch on
@@ -7307,7 +7309,8 @@ First tagged release + the production-readiness work.
   retired).
 - **Slow-loris mitigation** — a request-receive timeout on the HTTP server.
 
-[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.2...HEAD
+[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.3...HEAD
+[0.91.3]: https://github.com/sitewright-cms/sitewright/compare/v0.91.2...v0.91.3
 [0.91.2]: https://github.com/sitewright-cms/sitewright/compare/v0.91.1...v0.91.2
 [0.91.1]: https://github.com/sitewright-cms/sitewright/compare/v0.91.0...v0.91.1
 [0.91.0]: https://github.com/sitewright-cms/sitewright/compare/v0.90.1...v0.91.0

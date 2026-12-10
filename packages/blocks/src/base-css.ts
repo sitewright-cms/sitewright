@@ -132,10 +132,24 @@ summary {
 }
 `.trim();
 
+/**
+ * The submit of an INCOMPLETE form, dimmed (see where {@link platformDefaults} places it). Its own constant
+ * because a build made only for the page-speed audit leaves it out: see {@link BaseStylesOptions.audit}.
+ */
+export const INCOMPLETE_FORM_SUBMIT_CSS = `
+form:invalid [type="submit"] {
+  opacity: .4;
+  filter: grayscale(100%);
+  cursor: not-allowed;
+  transform: none;
+}
+`.trim();
+
 // SiteWright platform defaults — opinionated choices layered on top of normalize.
 // The brand primary is read from `--sw-color-primary` (injected per-project by
 // brandToCss); the fallback is the default brand indigo.
-const PLATFORM_DEFAULTS = `
+// `dim`: the incomplete-form submit rule, or '' (an audit build). Its place in the order is kept either way.
+const platformDefaults = (dim: string): string => `
 /* Foundational box model (kept unlayered so it always wins). */
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -326,12 +340,7 @@ input:not([type]):invalid, textarea:invalid {
    UNLAYERED like the .btn rules — an unlayered rule beats any layer
    regardless of specificity, so a layered version would lose to .btn cursor:pointer; as an unlayered
    (0,2,1) selector it still outranks .btn / .btn:hover. Covers button/input type=submit. */
-form:invalid [type="submit"] {
-  opacity: .4;
-  filter: grayscale(100%);
-  cursor: not-allowed;
-  transform: none;
-}
+${dim}
 
 /* Deterministic block spacing: ZERO the UA margins on flow elements so vertical spacing is set
    EXPLICITLY (spacing utilities such as mt-N, space-y-N, gap-N, or \`.prose\`), identical across
@@ -608,12 +617,27 @@ iframe { border: 0; max-width: 100%; }
 }
 `.trim();
 
+const PLATFORM_DEFAULTS = platformDefaults(INCOMPLETE_FORM_SUBMIT_CSS);
+const AUDIT_PLATFORM_DEFAULTS = platformDefaults('');
+
+export interface BaseStylesOptions {
+  /**
+   * A copy built only for the page-speed audit: the incomplete-form submit dim is left out.
+   *
+   * The dim is a deliberate cue: a form opens incomplete, so its submit is dimmed on every page load, and
+   * Lighthouse's contrast check measured that state and failed it (opacity .4 on any button colour). Agents
+   * read the failure as their own and restyled the platform's cue away. Without the rule, the check judges the
+   * button as the author styled it, so a submit whose own colours fail is still reported.
+   */
+  audit?: boolean;
+}
+
 /**
  * The platform base stylesheet: the vendored modern-normalize baseline (in its own
  * weakest cascade layer) followed by the unlayered SiteWright platform defaults.
  * Prepended to the per-document base `<style>` so it applies under the skeleton,
  * brand, author critical CSS and Tailwind utilities.
  */
-export function baseStyles(): string {
-  return `@layer sw-normalize {\n${MODERN_NORMALIZE}\n}\n${PLATFORM_DEFAULTS}`;
+export function baseStyles(opts: BaseStylesOptions = {}): string {
+  return `@layer sw-normalize {\n${MODERN_NORMALIZE}\n}\n${opts.audit ? AUDIT_PLATFORM_DEFAULTS : PLATFORM_DEFAULTS}`;
 }

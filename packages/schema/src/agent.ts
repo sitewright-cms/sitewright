@@ -436,6 +436,10 @@ action/endpoint and never write data-sw-component="form" yourself (it is stamped
 A page in locale "de" auto-resolves "<id>-de" when that form exists. Submissions land in the
 project inbox (\`list_submissions\`). Recipes to copy: form-embed ({{sw-form}}) / form-custom (your
 own fields) / datetimepicker-field.
+THE PLATFORM'S FORM CUES — leave them as they are: a required field shows a small red dot until it is
+filled, and the submit dims until the form is complete (it stays clickable, so the browser names the
+missing field). pagespeed_audit leaves the dimmed state out of its contrast check; style the submit for
+its ready state.
 `,
   },
   images: {
@@ -2323,7 +2327,7 @@ export const MCP_TOOL_CATALOG: readonly McpToolMeta[] = [
   { name: 'list_revisions', description: "List a content entity's revision history (newest first: id, op, who, when).", capability: 'content:read' },
   { name: 'restore_revision', description: "Restore a content entity to an earlier revision (non-destructive; recreates a deleted entity).", capability: 'content:write' },
   { name: 'import_stock_image', description: "Import a stock photo into the project (downloaded, optimized, self-hosted with attribution).", capability: 'content:write' },
-  { name: 'import_media', description: "Import ANY file from a public https URL into the media library — the server downloads and self-hosts it and stores it as an upload would: images optimized (15MB), SVG sanitized, fonts usable (family/weight/style/fallback), video/audio playable, PDFs, documents and archives as downloads (200MB when the URL names the extension; 15MB without one). A 413 is not a dead end — download the file and use create_media_upload. Never leave an asset hotlinked because an import failed.", capability: 'content:write' },
+  { name: 'import_media', description: "Import ANY file from a public https URL into the media library — the server downloads and self-hosts it and stores it as an upload would: images optimized (15MB), SVG sanitized, fonts usable (family/weight/style/fallback), video/audio playable, PDFs, documents and archives as downloads (200MB when the URL names the extension; 15MB without one). A media URL of this instance itself (another project's file) is copied from storage at full size. A 413 is not a dead end — download the file and use create_media_upload. Never leave an asset hotlinked because an import failed.", capability: 'content:write' },
   { name: 'import_image', description: "Same tool as import_media, under its original name (any file by public https URL, self-hosted). Prefer import_media.", capability: 'content:write' },
   { name: 'create_media_upload', description: "Upload LARGE local files (on YOUR disk): returns one-shot uploadUrls to send the files to yourself (curl -T), so the bytes never enter the conversation. `count` mints up to 50 tickets in one call; `alt` (one file) or `alts` (one per ticket) set alt text; family/weight/style/fallback describe a font. Use import_media when the file is already at a public URL; upload_media for something small. If the uploadUrl is unreachable from your sandbox, follow the ticket's ifUnreachable (the user uploads in the project's File Manager).", capability: 'content:write' },
   { name: 'upload_media', description: "Upload a SMALL local file (<=256KB) by sending its bytes inline as base64 — one call, no shell; takes the same alt and font metadata as create_media_upload. Anything bigger: create_media_upload.", capability: 'content:write' },

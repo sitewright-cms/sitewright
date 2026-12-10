@@ -192,6 +192,18 @@ describe('pagespeed-audit route — failure answers', () => {
     expect(res.body).not.toMatch(/127\.0\.0\.1/);
   });
 
+  it('audits a copy without the platform’s incomplete-form submit dim, so contrast is judged on the styled button', async () => {
+    let audited = '';
+    seams.audit = async (url, opts) => {
+      audited = await (await fetch(url)).text();
+      return fakeResult(url, opts.formFactor);
+    };
+    const res = await audit(await freshSession());
+    expect(res.statusCode).toBe(200);
+    expect(audited).toContain('sw-normalize'); // the page and its base stylesheet were served …
+    expect(audited).not.toMatch(/form:invalid/); // … without the dim
+  });
+
   it('a client that disconnects mid-audit aborts the run and frees its slot', { timeout: 30_000 }, async () => {
     const session = await freshSession();
     const seen = hangingAudit();

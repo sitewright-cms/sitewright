@@ -550,3 +550,142 @@ describe('POST /projects/:projectId/media/import-url — alt', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 });
+
+// THIS instance's own media, as an agent copying another project's photos sends it: `<SW_PUBLIC_URL>/media/…`.
+// The instance's own hostname often resolves to a private (LAN) address, so the guarded network fetch refused
+// every such URL ("a non-public URL was blocked"). It is now read in-process from the public media route.
+describe('POST /projects/:projectId/media/import-url — this instance’s OWN media', () => {
+  const PUBLIC_URL = 'https://cms.example.test';
+
+  async function makeOwnApp(importUrlFetch: Fetcher, publicUrl = PUBLIC_URL): Promise<void> {
+    app = await createApp({ db, mediaRoot, importUrlFetch, publicUrl });
+    await app.ready();
+  }
+  /** A `src` project holding one imported PNG, and an empty `dst` project, both the caller's. */
+  async function twoProjects(): Promise<{ t: string; srcId: string; dstId: string; source: { id: string; url: string } }> {
+    const { t, projectId: srcId } = await setup('own-media@e2e.test', 'src');
+    const dst = await app.inject({ method: 'POST', url: '/projects', cookies: { sw_session: t }, payload: { name: 'Dst', slug: 'dst' } });
+    const seeded = await post(srcId, t, 'https://cdn.example.com/photo.png');
+    expect(seeded.statusCode).toBe(201);
+    return { t, srcId, dstId: (dst.json() as { project: { id: string } }).project.id, source: seeded.json().item };
+  }
+
+  it('copies another project’s image from storage — the ORIGINAL, named without its id, and no network fetch', async () => {
+    const fetcher = fetcherReturning(ok(PNG_1X1, 'image/png'));
+    await makeOwnApp(fetcher);
+    const { t, dstId, source } = await twoProjects();
+    expect(source.url).toMatch(/^\/media\/src\/[0-9A-Za-z]{6}-photo\.png$/);
+    expect(fetcher).toHaveBeenCalledTimes(1); // the seed only
+
+    const res = await post(dstId, t, `${PUBLIC_URL}${source.url}`);
+    expect(res.statusCode).toBe(201);
+    expect(fetcher).toHaveBeenCalledTimes(1); // the copy never left the process
+    const item = res.json().item;
+    expect(item).toMatchObject({ kind: 'image', filename: 'photo.png' });
+    expect(item.url).toMatch(/^\/media\/dst\/[0-9A-Za-z]{6}-photo\.png$/);
+    expect(item.id).not.toBe(source.id);
+    // The original PNG, byte for byte — not the route's default `xl` WebP thumbnail.
+    const original = await app.inject({ method: 'GET', url: `${item.url}?size=original` });
+    expect(original.statusCode).toBe(200);
+    expect(original.rawPayload.equals(PNG_1X1)).toBe(true);
+  });
+
+  it('works on an instance whose own URL is plain http (a LAN or dev instance)', async () => {
+    const fetcher = fetcherReturning(ok(PNG_1X1, 'image/png'));
+    await makeOwnApp(fetcher, 'http://sitewright.lan:8080');
+    const { t, dstId, source } = await twoProjects();
+    const res = await post(dstId, t, `http://sitewright.lan:8080${source.url}`);
+    expect(res.statusCode).toBe(201);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies only what the public route serves: a file it does not serve is a 404, never a fetch', async () => {
+    const fetcher = fetcherReturning(ok(PNG_1X1, 'image/png'));
+    await makeOwnApp(fetcher);
+    const { t, dstId } = await twoProjects();
+    for (const path of ['/media/src/Zz9Zz9-nothing.png', '/media/no-such-project/Zz9Zz9-a.png']) {
+      const res = await post(dstId, t, `${PUBLIC_URL}${path}`);
+      expect(res.statusCode, path).toBe(400);
+      expect(res.json().error).toBe('download failed (404)');
+    }
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads only the public media routes: any other path of the instance is not an own-media import', async () => {
+    const fetcher = fetcherReturning(ok(PNG_1X1, 'image/png'));
+    await makeOwnApp(fetcher);
+    const { t, srcId, dstId } = await twoProjects();
+    // Not under /media/ → the network path, which the guarded fetcher (here a fake) answers; nothing is read in-process.
+    const res = await post(dstId, t, `${PUBLIC_URL}/projects/${srcId}/media`);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenLastCalledWith(`${PUBLIC_URL}/projects/${srcId}/media`, expect.anything());
+    expect(res.statusCode).toBe(201); // the fake answered a PNG; a real fetch would have met the guard
+  });
+
+  it('leaves a /media/ URL of any OTHER host to the guarded network fetch', async () => {
+    const fetcher = fetcherReturning(ok(PNG_1X1, 'image/png'));
+    await makeOwnApp(fetcher);
+    const { t, dstId, source } = await twoProjects();
+    const res = await post(dstId, t, `https://other-instance.example.com${source.url}`);
+    expect(res.statusCode).toBe(201);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(res.json().item.filename).toMatch(/^[0-9A-Za-z]{6}-photo\.png$/); // a foreign name is kept whole
+  });
+
+  it('refuses an own ORIGINAL over the cap from its stored size, before reading a byte of it', async () => {
+    const fetcher = fetcherReturning(ok(PNG_1X1, 'image/png'));
+    await makeOwnApp(fetcher);
+    const { t, srcId, dstId } = await twoProjects();
+    // 16MB behind a `.bin` name: not in the large class, so the import holds it to 15MB.
+    const boundary = '----sw-own-media-cap';
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="blob.bin"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+      Buffer.alloc(16 * 1024 * 1024, 0x41),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const up = await app.inject({
+      method: 'POST',
+      url: `/projects/${srcId}/media`,
+      cookies: { sw_session: t },
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: body,
+    });
+    expect(up.statusCode).toBe(201);
+    const inject = vi.spyOn(app, 'inject');
+    const res = await post(dstId, t, `${PUBLIC_URL}${up.json().item.url}`);
+    expect(res.statusCode).toBe(413);
+    expect(res.json().error).toMatch(/15MB limit for URL import/);
+    const mediaReads = inject.mock.calls.filter((call) => {
+      const [o] = call as unknown[];
+      return typeof o === 'object' && o !== null && String((o as { url?: unknown }).url).startsWith('/media/');
+    });
+    expect(mediaReads).toHaveLength(0);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('sizes an own file by the same classes as a fetched one', async () => {
+    const fetcher = fetcherReturning(ok(PNG_1X1, 'image/png'));
+    await makeOwnApp(fetcher);
+    const { t, srcId, dstId } = await twoProjects();
+    // A 16MB PDF in src (the multipart upload takes it): over the 15MB image class, but its URL ends in `.pdf`,
+    // the large class (200MB), so the in-process copy passes exactly as a fetched one would.
+    const big = Buffer.alloc(16 * 1024 * 1024, 0x20);
+    big.write('%PDF-1.4\n');
+    const boundary = '----sw-own-media';
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="big.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),
+      big,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const up = await app.inject({
+      method: 'POST',
+      url: `/projects/${srcId}/media`,
+      cookies: { sw_session: t },
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: body,
+    });
+    expect(up.statusCode).toBe(201);
+    const pdfUrl: string = up.json().item.url;
+    expect((await post(dstId, t, `${PUBLIC_URL}${pdfUrl}`)).statusCode).toBe(201);
+  });
+});

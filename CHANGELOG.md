@@ -9,6 +9,23 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Fixed
+
+- **`import_image` / `import_media` copy a file the instance itself serves.** An agent building a site from another
+  project's photos passes their addresses (`https://<your instance>/media/<project>/…`), and every one was refused
+  with "a non-public URL was blocked": the instance's own hostname often resolves to a private address (a LAN host
+  behind a reverse proxy), which the download guard rightly refuses. Such an address is now read inside the server,
+  from the same public route a visitor would get it from, so it copies exactly what anyone could already download,
+  and nothing a visitor could not. An image is copied at its original size (a `size` named in the address is kept),
+  and the copy is named without the source's asset id. Every other address still goes through the guarded download.
+  The same fix applies to "Import from URL" in the File Manager.
+- **The page-speed audit no longer fails the dimmed submit button of an incomplete form.** A form with a required
+  field opens incomplete, so the platform dims its submit (40% opacity) until it is filled, on purpose. Lighthouse
+  measured that state on every page load and reported low contrast, and agents "fixed" it by restyling the
+  platform's cue. The audit now checks a copy of the page without the dim, so the button is judged as the author
+  styled it: a submit whose own colours fail is still reported. The published site is unchanged, and the agent guide
+  and the `pagespeed_audit` description now say to leave the dim and the required-field dots alone.
+
 ## [0.91.3] — 2026-12-09
 
 ### Fixed

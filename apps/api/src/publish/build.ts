@@ -433,6 +433,12 @@ export interface BuildSiteOptions {
    */
   demo?: boolean;
   /**
+   * A copy built only for the page-speed audit, never served to anyone: each page's base stylesheet leaves out the
+   * incomplete-form submit dim, so Lighthouse's contrast check judges the button as the author styled it (see
+   * `BaseStylesOptions.audit` in @sitewright/blocks).
+   */
+  audit?: boolean;
+  /**
    * The platform's search engine verification tags (`content` values), put in every page's `<head>` so Google and
    * Bing can confirm the platform account owns the site. Publish and deploy builds only; see `SiteRegistrar`.
    */
@@ -1585,6 +1591,7 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
           // memoized on its input, so this stylesheet (identical across the whole build) is minified
           // once rather than once per route; see minify.ts for the measurement.
           minifyCss,
+          ...(opts.audit ? { audit: true } : {}),
           // Opt-in light/dark color schemes (off by default → single-theme as before).
           theme: { enabled: !!website?.enableThemes, default: website?.defaultTheme },
           // The toggle's no-flash init — sync in <head>, only when a {{sw-theme-toggle}} is present.

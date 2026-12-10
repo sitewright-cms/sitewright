@@ -36,6 +36,8 @@ export interface WorkerJob {
   siteVerification?: BuildSiteOptions['siteVerification'];
   /** A demo copy for a remote target: no endpoint or receiver in the build (see BuildSiteOptions.demo). */
   demo?: boolean;
+  /** A copy for the page-speed audit only (see BuildSiteOptions.audit). */
+  audit?: boolean;
 }
 
 /** The worker's result: the release manifest + every built file as base64. */
@@ -74,6 +76,7 @@ export async function runWorker(job: WorkerJob): Promise<WorkerResult> {
       ...(job.stats ? { stats: job.stats } : {}),
       ...(job.siteVerification ? { siteVerification: job.siteVerification } : {}),
       ...(job.demo ? { demo: true } : {}),
+      ...(job.audit ? { audit: true } : {}),
       readMedia: async (assetId, file) => {
         const b64 = readBase64(filesByAsset.get(assetId) ?? {}, file);
         if (b64 === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });

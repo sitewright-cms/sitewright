@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseStyles } from '../src/base-css.js';
+import { baseStyles, INCOMPLETE_FORM_SUBMIT_CSS } from '../src/base-css.js';
 
 describe('baseStyles — platform base stylesheet', () => {
   const css = baseStyles();
@@ -323,6 +323,15 @@ describe('baseStyles — platform base stylesheet', () => {
         const priorLayer = css.lastIndexOf('@layer sw-normalize {', idx);
         expect(priorLayer).toBeGreaterThan(-1);
         expect(css.slice(priorLayer, idx)).toContain('}\n}'); // the preceding layer is closed before the rule
+      });
+
+      it('leaves the dim out of an AUDIT copy only — in the same place, nothing else changed', () => {
+        // A page built for the page-speed audit judges the submit as the author styled it (BaseStylesOptions.audit).
+        expect(css.split(INCOMPLETE_FORM_SUBMIT_CSS)).toHaveLength(2); // the published sheet carries it, once
+        const audit = baseStyles({ audit: true });
+        expect(audit).not.toMatch(/form:invalid\s*\[type="submit"\]\s*\{/);
+        expect(audit).toBe(css.replace(INCOMPLETE_FORM_SUBMIT_CSS, ''));
+        expect(baseStyles({ audit: false })).toBe(css);
       });
 
       it('greys the submit while the form is incomplete — UNLAYERED so it beats the .btn rules', () => {

@@ -77,6 +77,19 @@ describe('runWorker', () => {
     expect(home).toContain('<meta name="msvalidate.01" content="B1NGC0DE" />');
   });
 
+  it('builds an AUDIT copy without the incomplete-form submit dim, and a normal build with it', async () => {
+    const page = { id: 'home', path: '', title: 'Home', source: '<section><h1>Welcome</h1></section>' };
+    const home = async (audit: boolean): Promise<string> => {
+      const job: WorkerJob = { publishedAt: '2026-05-30T00:00:00.000Z', media: [], bundle: bundle({ pages: [page] }), ...(audit ? { audit: true } : {}) };
+      return Buffer.from((await runWorker(job)).files['index.html'] ?? '', 'base64').toString('utf8');
+    };
+    const dim = /form:invalid\s*\[type=["']?submit["']?\]\s*\{[^}]*opacity/;
+    expect(await home(false)).toMatch(dim);
+    const audited = await home(true);
+    expect(audited).not.toMatch(/form:invalid/);
+    expect(audited).toContain('sw-normalize'); // the rest of the base stylesheet is still there
+  });
+
   it('materializes referenced thumbnails from the inlined ORIGINAL and bundles them into the artifact', async () => {
     // The retained original (a real PNG) is inlined; the worker generates on demand exactly the
     // thumbnail the page references (`?size=sm` → `h-sm.webp`) FLAT into `_assets/<alias>-…`.

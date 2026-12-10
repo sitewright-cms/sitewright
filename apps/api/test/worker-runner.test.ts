@@ -105,6 +105,7 @@ describe('WorkerBuildRunner', () => {
       publicBaseUrl: 'https://cms.example.com',
       stats: { key: 'route-key' },
       siteVerification: { google: 'gTag_1234567890', bing: 'B1NGC0DE' },
+      audit: true,
     });
 
     expect(manifest.routes).toBe(1);
@@ -117,6 +118,7 @@ describe('WorkerBuildRunner', () => {
       publicBaseUrl?: string;
       stats?: { key: string };
       siteVerification?: { google?: string; bing?: string };
+      audit?: boolean;
     };
     expect(job.media[0]?.files['a1.jpg']).toBe(Buffer.from('img').toString('base64'));
     // The public base URL and the statistics key reach the worker (they used to be dropped).
@@ -124,6 +126,8 @@ describe('WorkerBuildRunner', () => {
     expect(job.stats).toEqual({ key: 'route-key' });
     // …and so do the search engine verification tags (a worker build without them is never verified).
     expect(job.siteVerification).toEqual({ google: 'gTag_1234567890', bing: 'B1NGC0DE' });
+    // …and the page-speed audit's copy stays one (its pages leave out the incomplete-form submit dim).
+    expect(job.audit).toBe(true);
     // Artifact written to outDir.
     expect(await readFile(join(outDir, 'index.html'), 'utf8')).toBe('<h1>Hi</h1>');
     expect(await readFile(join(outDir, 'media', 'a1', 'a1.jpg'), 'utf8')).toBe('img');

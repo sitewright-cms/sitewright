@@ -365,6 +365,7 @@ import {
   dedupeAdditionalOrigins,
   type PlatformOriginSet,
 } from './platform-origins.js';
+import { ownMediaRequest, ownMediaResult, type OwnMediaRequest } from './own-media.js';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import {
   acceptInvite,
@@ -7799,6 +7800,23 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // the server fetch and buffer up to MAX_UPLOAD_BYTES from a third party) — and it is answered by the
     // largeImportGate below, which bounds CONCURRENCY rather than a per-minute count. The comment on
     // that gate says as much: "rl(20) alone would allow ~20 of those in flight at once".
+    // An own-media import (see own-media.ts), read from the instance's public media route. No cookie and no token:
+    // the answer a visitor gets. The caller's address, so the route's rate limit counts the import against the
+    // caller rather than against the instance itself. An ORIGINAL over the cap is refused from its stored size
+    // before anything is read, as the network fetcher refuses one as its bytes arrive.
+    const readOwnMedia = async (request: OwnMediaRequest, maxBytes: number, remoteAddress: string, signal: AbortSignal): Promise<PinnedResult> => {
+      if (request.stored && mediaStorage) {
+        const { slug, assetId, file } = request.stored;
+        let size: number | null = null;
+        try {
+          size = (await stat(mediaStorage.resolveStoredPath(slug, assetId, file))).size;
+        } catch {
+          /* not a stored file (an invalid name, or none): the route answers for it below */
+        }
+        if (size !== null && size > maxBytes) return { ok: false, reason: 'oversize' };
+      }
+      return ownMediaResult(await app.inject({ method: 'GET', url: request.path, remoteAddress, signal }), maxBytes);
+    };
     app.post<{ Params: { projectId: string } }>('/projects/:projectId/media/import-url', { config: rlAgent(20) }, async (req, reply) => {
       const { ctx, project } = await resolveProject(req, 'content:write');
       if (!WRITE_ROLES.has(ctx.role)) return reply.code(403).send({ error: 'insufficient role for this operation' });
@@ -7813,7 +7831,11 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         ...(style !== undefined ? { style } : {}),
         ...(fallback !== undefined ? { fallback } : {}),
       };
-      if (!/^https:\/\//i.test(url) || targetsPrivateHost(url)) {
+      // A file THIS instance serves (another project's photo, from list_media there) is read from its own public
+      // media route, in-process: the instance's own hostname often resolves to a private address, which the
+      // network path rightly refuses. See own-media.ts.
+      const own = ownMediaRequest(url, allPlatformOrigins(platformOrigins()));
+      if (!own && (!/^https:\/\//i.test(url) || targetsPrivateHost(url))) {
         return reply.code(400).send({ error: 'only public https URLs can be imported' });
       }
       // The cap has to be chosen BEFORE the fetch (the pinned fetcher enforces it with a
@@ -7852,12 +7874,14 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         const deadlineMs = maxImportBytes > MAX_IMAGE_UPLOAD_BYTES ? LARGE_IMPORT_DEADLINE_MS : IMPORT_TIMEOUT_MS;
         const timer = setTimeout(() => controller.abort(), deadlineMs);
         try {
-          fetched = await importUrlFetch(url, {
-            timeoutMs: IMPORT_TIMEOUT_MS,
-            maxBytes: allowedBytes,
-            maxRedirects: MAX_IMPORT_REDIRECTS,
-            signal: controller.signal,
-          });
+          fetched = own
+            ? await readOwnMedia(own, allowedBytes, req.ip, controller.signal)
+            : await importUrlFetch(url, {
+                timeoutMs: IMPORT_TIMEOUT_MS,
+                maxBytes: allowedBytes,
+                maxRedirects: MAX_IMPORT_REDIRECTS,
+                signal: controller.signal,
+              });
         } catch {
           return reply.code(400).send({ error: 'could not fetch the URL' });
         } finally {
@@ -7889,7 +7913,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           }
         }
         const contentType = fetched.contentType;
-        const buffer = Buffer.from(fetched.bytes);
+        // A view, not a copy (as the social feeds' downloads do): the payload may be a 200MB video.
+        const buffer = Buffer.from(fetched.bytes.buffer, fetched.bytes.byteOffset, fetched.bytes.byteLength);
 
         // The pre-fetch cap was a GUESS from the URL's extension — the only signal available before
         // any bytes arrive. Now that the real Content-Type is known, re-hold the payload to the
@@ -7918,7 +7943,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         // A malformed %-sequence the URL parser accepts but decodeURIComponent rejects → a safe default.
         let filename: string;
         try {
-          filename = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'download') || 'download';
+          filename = own?.filename ?? (decodeURIComponent(new URL(url).pathname.split('/').pop() || 'download') || 'download');
         } catch {
           filename = 'download';
         }
@@ -9805,7 +9830,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // `unqueued`: skip the site-build queue. ONLY the audit: it already runs one at a time
     // (lighthouseGate) and holds a render slot and a memory reservation, which must not sit in a queue.
     // `demo`: a demo copy for a remote target, with no endpoint or receiver in it (see BuildSiteOptions.demo).
-    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; unqueued?: boolean; demo?: boolean; liveFeeds?: boolean; refreshFeeds?: boolean } = {},
+    // `audit`: that same throwaway audit build leaves out the incomplete-form submit dim (BuildSiteOptions.audit).
+    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; unqueued?: boolean; demo?: boolean; liveFeeds?: boolean; refreshFeeds?: boolean; audit?: boolean } = {},
   ): Promise<ReleaseManifest> {
     // FETCH ON DEPLOY: the feeds that ask for it are fetched first, BEFORE the build queue (a provider takes a minute
     // or two, and must not hold a build slot meanwhile), so the build has their newest posts.
@@ -9818,7 +9844,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     ctx: ProjectContext,
     project: Awaited<ReturnType<ProjectRepository['get']>>,
     outDir: string,
-    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; demo?: boolean; liveFeeds?: boolean },
+    buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; demo?: boolean; liveFeeds?: boolean; audit?: boolean },
   ): Promise<ReleaseManifest> {
     const { bundle, media, captcha, snippets, globalTemplates } = await assembleBuildInputs(ctx, project);
     // The switched-on search engines' tags: on every build, since a search engine that finds its tag gone (the next
@@ -9854,6 +9880,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       // `website.statistics` is on. A demo copy counts nothing.
       ...(buildOpts.stats !== false && !buildOpts.demo ? { stats: { key: statsEngine.projectKey(project.id) } } : {}),
       ...(buildOpts.demo ? { demo: true } : {}),
+      ...(buildOpts.audit ? { audit: true } : {}),
       // readStored accepts image variant / raw file / font face names (superset) — all copied in.
       readMedia: mediaStorage ? (assetId, file) => mediaStorage.readStored(project.slug, assetId, file) : undefined,
       // Generated thumbnails go back into the asset dir — the same cache `ensureThumb` fills — so a
@@ -11153,7 +11180,9 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           // concurrent audits can't exhaust CPU/disk/ports — not just the Chrome portion. One audit at a
           // time on top of that (lighthouseGate), taken first so a queued audit holds no render slot.
           const result = await lighthouseGate.run(() => withRenderSlot(() => withAuditMemory(signal, async () => {
-            await buildToDir(ctx, project, dir, { minify: !!local?.minifyHtml, signal, stats: false, unqueued: true });
+            // `audit`: the platform's incomplete-form submit dim is left out, so the contrast check judges the
+            // submit as the author styled it instead of failing the platform's deliberate cue on every form page.
+            await buildToDir(ctx, project, dir, { minify: !!local?.minifyHtml, signal, stats: false, unqueued: true, audit: true });
             served = await serveBuiltSite(dir);
             const pageUrl = `${served.url}${route ? `${route}/` : ''}`;
             // Published asset sizes, read once from the build we just produced. Best-effort: a missing

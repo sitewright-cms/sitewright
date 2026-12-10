@@ -147,6 +147,7 @@ export class WorkerBuildRunner implements BuildRunner {
       ...(job.stats ? { stats: job.stats } : {}),
       ...(job.siteVerification ? { siteVerification: job.siteVerification } : {}),
       ...(job.demo ? { demo: true } : {}),
+      ...(job.audit ? { audit: true } : {}),
     };
   }
 

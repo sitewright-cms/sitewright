@@ -241,6 +241,11 @@ export interface RenderDocumentOptions extends RenderContext {
    * byte-identical output for them (no snapshot churn). Must be defensive (never throw); the impl is.
    */
   minifyCss?: (css: string) => string;
+  /**
+   * A page built only for the page-speed audit: the base stylesheet leaves out the incomplete-form submit dim
+   * (see `BaseStylesOptions.audit`). Never set for a page anyone visits.
+   */
+  audit?: boolean;
 }
 
 /**
@@ -343,6 +348,7 @@ export function renderDocument(page: Page, opts: RenderDocumentOptions): string 
     previewScroll,
     systemI18n,
     minifyCss,
+    audit,
     ...ctx
   } = opts;
   // Identity when no minifier is supplied (preview / tests) → byte-identical output; the build passes the
@@ -396,7 +402,7 @@ export function renderDocument(page: Page, opts: RenderDocumentOptions): string 
   // `--color-<role>-content` (which it does unless a `text-<role>-content` utility keeps it alive), giving
   // dark-on-dark button labels. (`emitBrandContentTokens` is now implied — kept only for API compatibility.)
   void emitBrandContentTokens;
-  const css = `${baseStyles()}\n${previewStyles()}\n${brandToCss(brand)}${
+  const css = `${baseStyles({ audit })}\n${previewStyles()}\n${brandToCss(brand)}${
     theme?.enabled ? `\n${themeCss(brand.colors)}` : `\n${lightContentTokensCss(brand.colors)}`
   }${containerCss}${previewScrollCss}${stickyHeaderStyles ? `\n${stickyHeaderStyles}` : ''}`;
   // Opt-in themes pin the project default onto <html data-sw-theme> ('auto' emits nothing →

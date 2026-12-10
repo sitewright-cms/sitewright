@@ -9,6 +9,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.91.4] — 2026-12-10
+
 ### Fixed
 
 - **`import_image` / `import_media` copy a file the instance itself serves.** An agent building a site from another
@@ -7326,7 +7328,8 @@ First tagged release + the production-readiness work.
   retired).
 - **Slow-loris mitigation** — a request-receive timeout on the HTTP server.
 
-[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.3...HEAD
+[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.4...HEAD
+[0.91.4]: https://github.com/sitewright-cms/sitewright/compare/v0.91.3...v0.91.4
 [0.91.3]: https://github.com/sitewright-cms/sitewright/compare/v0.91.2...v0.91.3
 [0.91.2]: https://github.com/sitewright-cms/sitewright/compare/v0.91.1...v0.91.2
 [0.91.1]: https://github.com/sitewright-cms/sitewright/compare/v0.91.0...v0.91.1

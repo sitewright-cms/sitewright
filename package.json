@@ -1,6 +1,6 @@
 {
   "name": "sitewright-monorepo",
-  "version": "0.91.3",
+  "version": "0.91.4",
   "private": true,
   "type": "module",
   "description": "SiteWright \u2014 OSS website development platform for web-development agencies.",

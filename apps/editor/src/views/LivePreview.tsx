@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Circle } from 'lucide-react';
 import { api, eventsUrl, previewDocUrl } from '../api';
+import { openLiveStream } from '../lib/live-stream';
 import type { LiveTarget } from '../lib/live-target';
 import { PreviewPane } from './editor/PreviewPane';
 import { glassPanel } from '../theme';
@@ -49,17 +50,23 @@ export function LivePreview({ target }: LivePreviewProps) {
 
   // Subscribe to the change stream; coalesce bursts of edits into one reload.
   useEffect(() => {
-    const source = new EventSource(eventsUrl(projectId), { withCredentials: true });
-    source.onopen = () => setConnected(true);
-    source.onerror = () => setConnected(false);
     let handle: ReturnType<typeof setTimeout> | undefined;
-    source.addEventListener('content', () => {
-      if (handle) clearTimeout(handle);
-      handle = setTimeout(() => void render(), RELOAD_DEBOUNCE_MS);
+    const stream = openLiveStream(eventsUrl(projectId), {
+      open: (reopened) => {
+        setConnected(true);
+        // A change made while the stream was down was never sent: render again (not on the first open — the
+        // render that mounted the view is new enough, and a preview render is not cheap).
+        if (reopened) void render();
+      },
+      error: () => setConnected(false),
+      content: () => {
+        if (handle) clearTimeout(handle);
+        handle = setTimeout(() => void render(), RELOAD_DEBOUNCE_MS);
+      },
     });
     return () => {
       if (handle) clearTimeout(handle);
-      source.close();
+      stream.close();
     };
   }, [projectId, render]);
 

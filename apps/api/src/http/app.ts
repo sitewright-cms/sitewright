@@ -221,6 +221,7 @@ import { InProcessBuildRunner, type BuildRunner } from '../publish/runner.js';
 import { AiProviderError, type AiProvider } from '../ai/provider.js';
 import type { AgentProvider } from '../ai/agent-provider.js';
 import { abortOnClose } from './abort-on-close.js';
+import { createShutdownNotice } from './shutdown-notice.js';
 import { registerAiAgentRoutes, type ResolvedAgent, type AgentSource } from './ai-agent-routes.js';
 import { registerAiConfigRoutes, AiTestBodySchema } from './ai-config-routes.js';
 import { buildAgentProvider } from '../ai/build-provider.js';
@@ -2692,6 +2693,10 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // Request-side only — long-running RESPONSES (streaming/SSE) are unaffected. See REQUEST_TIMEOUT_MS.
     requestTimeout: REQUEST_TIMEOUT_MS,
   });
+
+  // The connections that stay open on purpose (the live change stream, an assistant turn) end themselves when
+  // shutdown begins; otherwise each one held a restart open until the 10-second failsafe. See shutdown-notice.ts.
+  const shutdown = createShutdownNotice(app);
 
   // Publish the logger to the module-scope gates (admitMemory and friends), which run outside this
   // closure and until now could not report a refusal anywhere.
@@ -6949,16 +6954,28 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       // Heartbeat keeps intermediaries from idling the connection out.
       const heartbeat = setInterval(() => {
         if (!raw.writable) {
-          clearInterval(heartbeat);
+          stop();
           return;
         }
         raw.write(': ping\n\n');
       }, 25_000);
       heartbeat.unref();
-      req.raw.on('close', () => {
+      const stop = (): void => {
         clearInterval(heartbeat);
         unsubscribe();
+        stopOnShutdown();
+      };
+      // This stream never ends by itself, and a graceful shutdown waits for every open request: end it when
+      // shutdown begins, or one open editor tab holds every restart for the full 10-second failsafe. The tab
+      // reconnects (see the editor's live-stream.ts), to whichever server answers next.
+      const stopOnShutdown = shutdown.onShutdown(() => {
+        stop();
+        if (raw.writable) raw.end();
       });
+      // The RESPONSE closes when the connection does (see abort-on-close.ts): the request may have emitted its
+      // 'close' already, while the route was still authenticating, and a listener added now would never fire.
+      if (raw.destroyed) stop();
+      else raw.on('close', stop);
     },
   );
 
@@ -12672,6 +12689,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     isAdmin: isInstanceAdmin,
     getAgentInstructions: () => instanceSettingsRepo.getEffectiveAgentInstructions(),
     rl,
+    onShutdown: shutdown.onShutdown,
     cloneOrchestration: {
       // Imported pages that still need authoring (have an import source), home first, skipping link
       // placeholders. The gate — not this list — decides whether each is actually done.

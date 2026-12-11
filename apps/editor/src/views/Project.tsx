@@ -438,11 +438,19 @@ export function ProjectView({
       .then((r) => setTemplates(r.items))
       .catch(() => {}),
   );
-  useProjectEvents(project.id, (c) => {
-    if (c.kind === 'page' || c.kind === 'template') void reloadPages();
-    if (c.kind === 'page' || c.kind === 'settings') void reloadLocales();
-    if (c.kind === 'template') void reloadTemplates();
-  });
+  useProjectEvents(
+    project.id,
+    (c) => {
+      if (c.kind === 'page' || c.kind === 'template') void reloadPages();
+      if (c.kind === 'page' || c.kind === 'settings') void reloadLocales();
+      if (c.kind === 'template') void reloadTemplates();
+    },
+    () => {
+      void reloadPages();
+      void reloadLocales();
+      void reloadTemplates();
+    },
+  );
 
   // Keep the selected language valid: when the configured locales load/change (or one is
   // removed), snap back to the default if the current selection is no longer available.

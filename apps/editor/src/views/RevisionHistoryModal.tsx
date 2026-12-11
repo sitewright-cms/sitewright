@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { api, eventsUrl, type RevisionMeta } from '../api';
+import { openLiveStream } from '../lib/live-stream';
 import { Modal } from './ui/Modal';
 import { useDialogs } from './ui/Dialogs';
 import { useToast } from './ui/Toast';
@@ -49,15 +50,20 @@ export function RevisionHistoryModal({ projectId, kind, entityId, dataset, label
 
   // Live-refresh while open: a save / agent edit to this entity appends a revision.
   useEffect(() => {
-    const src = new EventSource(eventsUrl(projectId), { withCredentials: true });
     let handle: ReturnType<typeof setTimeout> | undefined;
-    src.addEventListener('content', () => {
-      if (handle) clearTimeout(handle);
-      handle = setTimeout(() => void load(), 400);
+    const stream = openLiveStream(eventsUrl(projectId), {
+      // Re-read after a drop: a revision saved while the stream was down was never announced.
+      open: (reopened) => {
+        if (reopened) void load();
+      },
+      content: () => {
+        if (handle) clearTimeout(handle);
+        handle = setTimeout(() => void load(), 400);
+      },
     });
     return () => {
       if (handle) clearTimeout(handle);
-      src.close();
+      stream.close();
     };
   }, [projectId, load]);
 

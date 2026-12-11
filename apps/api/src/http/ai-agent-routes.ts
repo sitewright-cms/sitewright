@@ -151,6 +151,8 @@ export interface AiAgentRoutesDeps {
   isAdmin: (userId: string) => Promise<boolean>;
   getAgentInstructions: () => Promise<string>;
   rl: (max: number) => { rateLimit: { max: number; timeWindow: string } };
+  /** Runs a callback when the server begins shutting down (see shutdown-notice.ts); returns its remover. */
+  onShutdown: (fn: () => void) => () => void;
   /** Optional clone-orchestration hooks (app.ts supplies them — they need contentRepo + the render/gate
    *  functions). When present, the owner-only `POST /projects/:id/ai-clone` route is registered. */
   cloneOrchestration?: {
@@ -161,6 +163,13 @@ export interface AiAgentRoutesDeps {
     runGate: (token: string, ctx: ProjectContext, pageId: string) => Promise<CloneGateResult>;
   };
 }
+
+/**
+ * What a run stopped by a server restart reports. A restart stops it the way a hang-up does, through its abort
+ * path (the conversation is kept, the run's token revoked, what it used metered), instead of the process being
+ * ended under it by the shutdown's failsafe with nothing said.
+ */
+export const STOPPED_FOR_RESTART = 'The server is restarting, so this was stopped. Send it again in a moment.';
 
 /**
  * The on-page AI assistant's streaming chat endpoint. The browser calls it with the
@@ -346,11 +355,20 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
       else abort.abort();
     }, 15_000);
     abortOnClose(reply, abort);
+    // Nothing the loop emits after the restart notice is sent: the notice is the turn's last word.
+    let stoppedForRestart = false;
+    const stopOnShutdown = deps.onShutdown(() => {
+      stoppedForRestart = true;
+      send('error', { code: 'aborted', message: STOPPED_FOR_RESTART });
+      abort.abort();
+    });
 
     send('start', { conversationId, model: provider.model });
 
     const meter = async (usage: AiUsage): Promise<void> => {
+      // A turn a restart stopped is still metered; it just reports nothing after the notice.
       await deps.aiUsageRepo.record(ctx.userId, ctx.projectId, provider.model, usage);
+      if (stoppedForRestart) return;
       send('usage', {
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
@@ -380,6 +398,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         (ev) => {
           if (ev.type === 'usage') return; // already sent inside meter
           if (ev.type === 'error' && (ev.code === 'refusal' || ev.code === 'provider')) failedAtProvider = true;
+          if (stoppedForRestart) return;
           send(ev.type, ev);
         },
       );
@@ -387,8 +406,9 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
       // keep the message out of the history, or every follow-up would be sent along with it and fail the same way.
       convo.messages = failedAtProvider && result.messages.length === sent.length ? convo.messages : result.messages;
     } catch (err) {
-      send('error', { code: 'provider', message: err instanceof Error ? err.message : 'agent error' });
+      if (!stoppedForRestart) send('error', { code: 'provider', message: err instanceof Error ? err.message : 'agent error' });
     } finally {
+      stopOnShutdown();
       clearInterval(heartbeat);
       conversations.end(conversationId, convo);
       clearAgentTokenActive(agentToken);
@@ -461,6 +481,12 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         else abort.abort();
       }, 15_000);
       abortOnClose(reply, abort);
+      let stoppedForRestart = false;
+      const stopOnShutdown = deps.onShutdown(() => {
+        stoppedForRestart = true;
+        send('error', { code: 'aborted', message: STOPPED_FOR_RESTART });
+        abort.abort();
+      });
       send('start', { model: resolved.provider.model, pages: pages.length });
 
       const meter = async (usage: { inputTokens: number; outputTokens: number }): Promise<void> => {
@@ -484,12 +510,13 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         });
         let next = await gen.next();
         while (!next.done) {
-          send(next.value.type, next.value);
+          if (!stoppedForRestart) send(next.value.type, next.value);
           next = await gen.next();
         }
       } catch (err) {
-        send('error', { message: err instanceof Error ? err.message : 'clone error' });
+        if (!stoppedForRestart) send('error', { message: err instanceof Error ? err.message : 'clone error' });
       } finally {
+        stopOnShutdown();
         clearInterval(heartbeat);
         clearAgentTokenActive(cloneToken);
         await revokeAgentToken(deps.db, cloneKeyId).catch(() => {});
@@ -556,6 +583,11 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
       // `req.raw`: a POST's request stream has already closed by now (see abortOnClose), so a
       // request-side listener never fired; the helper also ignores the close after a sent reply.
       abortOnClose(reply, abort);
+      let stoppedForRestart = false;
+      const stopOnShutdown = deps.onShutdown(() => {
+        stoppedForRestart = true;
+        abort.abort();
+      });
 
       const meter = async (usage: { inputTokens: number; outputTokens: number }): Promise<void> => {
         await deps.aiUsageRepo.record(ctx.userId, ctx.projectId, resolved.provider.model, usage);
@@ -592,10 +624,13 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
           }
           next = await gen.next();
         }
+        if (stoppedForRestart) return reply.code(503).send({ error: STOPPED_FOR_RESTART, pages: results });
         return reply.send({ ok: passedCount === total, model: resolved.provider.model, pages: results, total, passed: passedCount });
       } catch (err) {
+        if (stoppedForRestart) return reply.code(503).send({ error: STOPPED_FOR_RESTART, pages: results });
         return reply.code(500).send({ error: err instanceof Error ? err.message : 'clone error' });
       } finally {
+        stopOnShutdown();
         clearAgentTokenActive(cloneToken);
         await revokeAgentToken(deps.db, cloneKeyId).catch(() => {});
       }

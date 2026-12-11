@@ -855,11 +855,15 @@ export function CodePageEditor({ project, page, pages = [], locales = [], onClos
   // every reload of this preview, the website.data queue's included.
   const armPreviewRefresh = gate.request;
 
-  useProjectEvents(project.id, (c) => {
-    // THIS page is handled by useExternalEdit below; another page never affects this view.
-    if (c.kind === 'page') return;
-    if (PREVIEW_AFFECTING_KINDS.has(c.kind)) armPreviewRefresh();
-  });
+  useProjectEvents(
+    project.id,
+    (c) => {
+      // THIS page is handled by useExternalEdit below; another page never affects this view.
+      if (c.kind === 'page') return;
+      if (PREVIEW_AFFECTING_KINDS.has(c.kind)) armPreviewRefresh();
+    },
+    armPreviewRefresh,
+  );
 
   /**
    * The page open in this editor changing underneath the operator — the clobber case. Clean buffer

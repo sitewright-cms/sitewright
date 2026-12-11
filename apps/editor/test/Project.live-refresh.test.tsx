@@ -17,9 +17,11 @@ vi.mock('../src/api', () => ({
 }));
 // The live stream is pushed by hand: the module that owns the EventSource is replaced.
 let emit: ((c: ContentChange) => void) | null = null;
+let resync: (() => void) | undefined;
 vi.mock('../src/lib/use-project-events', () => ({
-  useProjectEvents: (_projectId: string, listener: (c: ContentChange) => void) => {
+  useProjectEvents: (_projectId: string, listener: (c: ContentChange) => void, onResync?: () => void) => {
     emit = listener;
+    resync = onResync;
   },
 }));
 vi.mock('../src/views/CodePageEditor', () => ({ CodePageEditor: () => <div /> }));
@@ -43,6 +45,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   emit = null;
+  resync = undefined;
   listPages.mockReset();
   getSettings.mockResolvedValue({ item: { settings: { defaultLocale: 'en', locales: ['en'] } } });
   listTemplates.mockResolvedValue({ items: [] });
@@ -96,5 +99,15 @@ describe('the pages list, refreshed live', () => {
 
     await waitFor(() => expect(listPages).toHaveBeenCalledTimes(2));
     expect(getSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('★ re-reads the list when the stream opens: a page written before it opened (or while it reconnected) shows', async () => {
+    listPages.mockResolvedValueOnce({ items: [home] }).mockResolvedValue({ items: [home, services] });
+    render(<ProjectView project={{ id: 'p', name: 'Acme', slug: 'acme', role: 'owner' }} tab="pages" />);
+    await screen.findByRole('button', { name: /^Home\s*\/$/ });
+    // The write's event was never sent: only the open says something may have been missed.
+    expect(screen.queryByRole('button', { name: /^Services/ })).toBeNull();
+    await act(async () => resync!());
+    await screen.findByRole('button', { name: /^Services/ });
   });
 });

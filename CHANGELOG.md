@@ -9,6 +9,24 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Fixed
+
+- **A restart no longer waits for open editor tabs, and the tabs keep refreshing after it.** Each open tab holds the
+  project's live change stream, which never ends by itself, and a graceful shutdown waits for every open request: one
+  tab held every restart or update for the full 10 seconds until the shutdown's failsafe forced the process out. The
+  stream now ends as shutdown begins, and the tab reconnects to whichever server answers next. A tab whose reconnect is
+  answered by a reverse proxy's 502 while the server is down (where the browser gives up for good, and the tab stopped
+  live-refreshing until it was reloaded) now opens the stream again, after a growing pause.
+- **The editor's lists no longer miss a change made while their live stream was not open.** The stream sends changes
+  as they happen and keeps no history, so a change made just before it opened, or while it was reconnecting after a
+  restart, never reached the view: the Pages list (and the forms, data, files, history, preview and publish views)
+  showed the old state until the next change or a reload. Each view now reads its data again whenever the stream
+  opens. A page open for editing is left as it is, and a change to it is still caught when it is saved.
+- **An assistant turn running during a restart is stopped cleanly and says so.** It was cut off when the failsafe
+  ended the process, without a word and before its clean-up ran. It now stops the way a cancelled turn does (its
+  access token revoked, what it used metered) and reports "The server is restarting, so this was stopped. Send it again
+  in a moment." The same applies to an AI clone run.
+
 ## [0.91.4] — 2026-12-10
 
 ### Fixed

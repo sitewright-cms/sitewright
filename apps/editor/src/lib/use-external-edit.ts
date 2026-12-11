@@ -65,6 +65,8 @@ export function useExternalEdit(opts: {
   baseRef.current = opts.baseVersion;
   savingRef.current = opts.isSaving;
 
+  // No re-read when the stream (re)opens: that would reload the open buffer under the operator at every load. A
+  // change missed while it was closed is still caught at save, by the version the save sends.
   useProjectEvents(opts.projectId, (change) => {
     if (!matchRef.current(change)) return;
     const ownBase = baseRef.current;

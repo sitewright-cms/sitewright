@@ -232,10 +232,14 @@ export function DatasetManager({
 
   // Single-flight: a bulk entry delete emits one event per row, and each reload is two requests.
   const reload = useSingleFlight(() => load());
-  useProjectEvents(project.id, (c) => {
-    // Refresh the datasets + entries when an agent (or another tab) changes them.
-    if (c.kind === 'dataset' || c.kind === 'entry') void reload();
-  });
+  useProjectEvents(
+    project.id,
+    (c) => {
+      // Refresh the datasets + entries when an agent (or another tab) changes them.
+      if (c.kind === 'dataset' || c.kind === 'entry') void reload();
+    },
+    () => void reload(),
+  );
 
   useEffect(() => {
     let active = true;

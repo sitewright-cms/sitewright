@@ -19,9 +19,13 @@ const SINGLE: SiteLocales = { main: 'en', others: [] };
 export function useSiteLocales(projectId: string): SiteLocales {
   const [locales, setLocales] = useState<SiteLocales>(SINGLE);
   const [nonce, setNonce] = useState(0);
-  useProjectEvents(projectId, (c) => {
-    if (c.kind === 'settings') setNonce((n) => n + 1);
-  });
+  useProjectEvents(
+    projectId,
+    (c) => {
+      if (c.kind === 'settings') setNonce((n) => n + 1);
+    },
+    () => setNonce((n) => n + 1),
+  );
   useEffect(() => {
     let alive = true;
     // Inside the promise chain, so a request that cannot even be made fails the same way as one that

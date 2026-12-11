@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, Download, Link2 } from 'lucide-react';
 import { api, eventsUrl, type DeployTargetView, type Project, type Release } from '../api';
+import { openLiveStream } from '../lib/live-stream';
 import { AgentDetailsModal } from './AgentDetailsModal';
 import { AgentIndicator } from './AgentIndicator';
 import { useLongPress } from '../lib/use-long-press';
@@ -204,8 +205,7 @@ export function PublishBar({
 
   // Any content change means there are unpublished changes (drives the green "changes to deploy" hint).
   useEffect(() => {
-    const source = new EventSource(eventsUrl(project.id), { withCredentials: true });
-    source.addEventListener('content', (e) => {
+    const onContent = (e: MessageEvent): void => {
       setDirty(true);
       // ★ `dirty` alone cannot raise the dot: with a deploy target the button asks the per-DESTINATION
       // question, and that compares `latestContentAt` to the target's `lastDeployedAt`. Without a
@@ -219,7 +219,7 @@ export function PublishBar({
       }, 300);
       let actor: string | undefined;
       try {
-        actor = (JSON.parse((e as MessageEvent).data) as { actor?: string }).actor;
+        actor = (JSON.parse(e.data as string) as { actor?: string }).actor;
       } catch {
         /* non-JSON payload — ignore */
       }
@@ -235,9 +235,18 @@ export function PublishBar({
           loadConnectionsRef.current();
         }, 12_000);
       }
+    };
+    const stream = openLiveStream(eventsUrl(project.id), {
+      content: onContent,
+      // After a drop, re-read the deploy state: a change made while the stream was down was never announced.
+      open: (reopened) => {
+        if (!reopened) return;
+        loadStatusRef.current();
+        loadConnectionsRef.current();
+      },
     });
     return () => {
-      source.close();
+      stream.close();
       if (agentTimer.current) clearTimeout(agentTimer.current);
       if (contentPollTimer.current) clearTimeout(contentPollTimer.current);
     };

@@ -34,10 +34,15 @@ async function mint(who: TestClient, capabilities: string[], extra: Record<strin
 
 beforeEach(async () => {
   h = await makeHarness();
-  admin = await h.signup({ admin: true });
-  dev = await h.signup({ email: 'dev@agency.test' });
-  otherDev = await h.signup({ email: 'other@agency.test' });
-  client = await h.signup({ email: 'client@customer.test' });
+  // Together, not one after another: each signup hashes and then verifies a password with production-cost scrypt,
+  // which runs on libuv's thread pool. Four in a row took ~1.1 s idle and pushed this hook past its 10 s limit
+  // under a full parallel verify; four at once take ~0.4 s.
+  [admin, dev, otherDev, client] = await Promise.all([
+    h.signup({ admin: true }),
+    h.signup({ email: 'dev@agency.test' }),
+    h.signup({ email: 'other@agency.test' }),
+    h.signup({ email: 'client@customer.test' }),
+  ]);
   await setPlatformRole(h.db, dev.userId, 'developer');
   await setPlatformRole(h.db, otherDev.userId, 'developer');
 });

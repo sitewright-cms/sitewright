@@ -7,11 +7,13 @@ const stamp = Date.now();
 // Applying settings updates the editor's draft; the editor's Save persists all.
 // Set draft + header nav + order + dropdown, save, and confirm persistence.
 
-test('code page settings: stacked modal sets draft + nav, persisted across reopen', async ({ page }) => {
-  await signUp(page, `cset-${stamp}@e2e.test`);
+test('code page settings: stacked modal sets draft + nav, persisted across reopen', async ({ page }, info) => {
+  // Unique per repeat, so `--repeat-each` (how a flake is hunted) does not collide on the account.
+  const id = `${stamp}-${info.repeatEachIndex}`;
+  await signUp(page, `cset-${id}@e2e.test`);
   await page.getByRole('button', { name: 'New project' }).click();
   await page.getByLabel('Project name').fill('Code Settings Site');
-  await page.getByLabel('Project slug').fill(`cset-${stamp}`);
+  await page.getByLabel('Project slug').fill(`cset-${id}`);
   await page.getByRole('button', { name: 'Create project' }).click();
 
   // Create a code page and open it.

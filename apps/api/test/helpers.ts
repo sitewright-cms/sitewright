@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, inject } from 'vitest';
@@ -27,6 +27,8 @@ function cleanupCreatedDbs(): void {
     }
     for (const suffix of ['', '-wal', '-shm']) rmSync(`${file}${suffix}`, { force: true });
   }
+  for (const file of templates.splice(0)) rmSync(file, { force: true });
+  migratedTemplate = undefined;
 }
 
 // Prompt cleanup when the test file's suite finishes, plus a worker-exit backstop so a
@@ -41,6 +43,31 @@ process.once('exit', cleanupCreatedDbs);
 // OS temp dir is only the fallback for a config without that global setup.
 const testDbDir: string = inject('testDbDir') ?? tmpdir();
 
+// ★ ONE migrated database per test file, COPIED for each test. Every test used to run every migration into a new
+// file: ~65 ms idle, twice that under a moderate load, and under a full parallel `pnpm verify` (load averages of
+// 35-40) it alone pushed `beforeEach` hooks past their 10 s limit — in files whose hook did nothing else
+// (rank-tracker). A copy is one read and one write. `VACUUM INTO` writes a self-contained file (no -wal sibling
+// to lose), and the copy is then opened exactly as a freshly migrated file was.
+const templates: string[] = [];
+let migratedTemplate: Promise<string> | undefined;
+function migratedTemplateFile(): Promise<string> {
+  migratedTemplate ??= (async () => {
+    const scratch = join(testDbDir, `sw-api-test-${randomUUID()}.db`);
+    const template = join(testDbDir, `sw-api-template-${randomUUID()}.db`);
+    const { db, client } = await createDb(`file:${scratch}`);
+    try {
+      await runMigrations(db);
+      await client.execute({ sql: 'VACUUM INTO ?', args: [template] });
+      templates.push(template);
+    } finally {
+      client.close();
+      for (const suffix of ['', '-wal', '-shm']) rmSync(`${scratch}${suffix}`, { force: true });
+    }
+    return template;
+  })();
+  return migratedTemplate;
+}
+
 /**
  * A fresh, migrated database for a test. Uses a unique temp **file** DB: file
  * databases are shared across every connection the driver opens (migrate vs
@@ -51,9 +78,9 @@ const testDbDir: string = inject('testDbDir') ?? tmpdir();
  */
 export async function makeTestDb(): Promise<Database> {
   const file = join(testDbDir, `sw-api-test-${randomUUID()}.db`);
+  copyFileSync(await migratedTemplateFile(), file);
   const { db, client } = await createDb(`file:${file}`);
   createdDbs.push({ file, client });
-  await runMigrations(db);
   return db;
 }
 

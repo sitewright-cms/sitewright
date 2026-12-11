@@ -145,9 +145,12 @@ async function cast(db: Awaited<ReturnType<typeof makeTestDb>>) {
     const r = await app.inject({ method: 'POST', url: '/auth/login', payload: { email, password: 'Pw-secret-1' } });
     return { id: userId, t: r.cookies.find((c) => c.name === 'sw_session')!.value };
   };
-  const admin = await login('admin@agency.test', 'admin');
-  const dev = await login('dev@agency.test', 'developer');
-  const client = await login('owner@client.test');
+  // Together: each login is a production-cost scrypt hash and verify, on libuv's thread pool (see member-tokens-http).
+  const [admin, dev, client] = await Promise.all([
+    login('admin@agency.test', 'admin'),
+    login('dev@agency.test', 'developer'),
+    login('owner@client.test'),
+  ]);
   const created = await app.inject({ method: 'POST', url: '/projects', cookies: { sw_session: dev.t }, payload: { name: 'Pharmacy', slug: 'pharmacy' } });
   const pid = (created.json() as { project: { id: string } }).project.id;
   await addProjectMember(db, client.id, pid, 'owner');

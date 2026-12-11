@@ -26,6 +26,10 @@ The running version of an instance is reported at `GET /version` (baked into the
   ended the process, without a word and before its clean-up ran. It now stops the way a cancelled turn does (its
   access token revoked, what it used metered) and reports "The server is restarting, so this was stopped. Send it again
   in a moment." The same applies to an AI clone run.
+- **A quick double Escape closes two stacked dialogs, not one.** A dialog that was closing stayed the top one until its
+  exit animation had finished and it was gone, and swallowed every Escape (and ⌘S) meant for the dialog beneath it:
+  pressing Escape twice over the page settings closed the settings and left the page editor open. A dialog now hands
+  the keyboard to the one beneath as soon as its close is confirmed.
 
 ## [0.91.4] — 2026-12-10
 

@@ -173,11 +173,15 @@ test('mobile: every visible control clears the 44px touch floor', async ({ page 
   // HEIGHT is the assertion: that is the axis every one of them failed on (a text button is already
   // wider than 44px, so the width floor only ever binds on the icon-only ones). Zero-sized buttons are
   // skipped — a collapsed strip's controls are not on screen to be tapped.
+  // ★ A hundredth of a pixel of slack, and no more. The page rows lift in (`sw-stack-in`, a translateY), and a
+  // box measured THROUGH a running transform at this device's 2.625 scale reads 43.99998px for a row laid out
+  // at exactly 44 (sampled every frame: 44 at rest, 43.99998474 mid-animation). That float error failed this
+  // test under load, reported as "Home/ — 44px". A control that is really short misses by whole pixels.
   const tooSmall = await page.evaluate(() =>
     [...document.querySelectorAll('button')]
       .map((b) => ({ b, r: b.getBoundingClientRect() }))
-      .filter(({ r }) => r.width > 0 && r.height > 0 && r.height < 44)
-      .map(({ b, r }) => `${b.getAttribute('aria-label') ?? b.textContent?.trim().slice(0, 30)} — ${Math.round(r.height)}px`),
+      .filter(({ r }) => r.width > 0 && r.height > 0 && r.height < 43.99)
+      .map(({ b, r }) => `${b.getAttribute('aria-label') ?? b.textContent?.trim().slice(0, 30)} — ${r.height.toFixed(2)}px`),
   );
   expect(tooSmall, 'controls under the 44px touch floor').toEqual([]);
 });

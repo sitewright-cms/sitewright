@@ -367,7 +367,12 @@ describe('what staff manage', () => {
     fireEvent.click(within(list).getByRole('button', { name: 'Resume geyser repair' }));
     await waitFor(() => expect(api.setRankKeywordPaused).toHaveBeenCalledWith('p1', 'k2', false));
 
-    fireEvent.click(within(list).getByRole('button', { name: 'Remove geyser repair' }));
+    // The row stays busy (its buttons disabled) until the list has been read again. Clicking Remove before that
+    // clicked a disabled button: no confirmation opened, and the wait for its "Remove" failed whenever the read
+    // was slow.
+    const removeGeyser = () => within(list).getByRole('button', { name: 'Remove geyser repair' });
+    await waitFor(() => expect(removeGeyser()).toBeEnabled());
+    fireEvent.click(removeGeyser());
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(api.removeRankKeyword).toHaveBeenCalledWith('p1', 'k2'));
     // Every change reads the rankings again (the first read, then pause, resume, remove, and the check).

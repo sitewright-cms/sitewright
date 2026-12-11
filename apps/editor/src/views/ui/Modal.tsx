@@ -133,6 +133,13 @@ export function Modal({ title, onClose, onSave, saving = false, saveDisabled = f
   const [visible, setVisible] = useState(true);
   const onBeforeCloseRef = useRef(onBeforeClose);
   onBeforeCloseRef.current = onBeforeClose;
+  // Identity token on the modal stack (see OVERLAY_STACK above).
+  const stackId = useRef<object>({});
+  // Idempotent: a confirmed close leaves early (requestClose), and unmount leaves for every other way out.
+  const leaveStack = (): void => {
+    const at = OVERLAY_STACK.indexOf(stackId.current);
+    if (at !== -1) OVERLAY_STACK.splice(at, 1);
+  };
   const closing = useRef(false);
   // Ask the parent's guard first; only then start the exit. `closing` is latched BEFORE the
   // await so a second trigger arriving while an async confirm is open can't re-enter (which
@@ -151,6 +158,10 @@ export function Modal({ title, onClose, onSave, saving = false, saveDisabled = f
       closing.current = false;
       return;
     }
+    // ★ Leave the overlay stack NOW, not on unmount. Unmount comes after the exit animation and the parent's
+    // re-render; until then this modal stayed the top overlay and swallowed every Escape (and ⌘S) meant for
+    // the dialog beneath it, so a quick double-Esc closed one dialog instead of two.
+    leaveStack();
     setVisible(false);
   };
   const requestCloseRef = useRef(requestClose);
@@ -176,8 +187,6 @@ export function Modal({ title, onClose, onSave, saving = false, saveDisabled = f
   onSaveRef.current = onSave;
   const saveDisabledRef = useRef(saveDisabled);
   saveDisabledRef.current = saveDisabled;
-  // Identity token on the modal stack (see OVERLAY_STACK above).
-  const stackId = useRef<object>({});
   // A modal opened from WITHIN a side panel must sit above the panel layer (z-60/61); a normal
   // modal sits below the panel tabs so they stay visible over it.
   const elevated = useContext(InSidePanel) || elevate;
@@ -223,7 +232,7 @@ export function Modal({ title, onClose, onSave, saving = false, saveDisabled = f
     OVERLAY_STACK.push(id);
     return () => {
       const at = OVERLAY_STACK.indexOf(id);
-      if (at !== -1) OVERLAY_STACK.splice(at, 1);
+      if (at !== -1) OVERLAY_STACK.splice(at, 1); // already gone if the close was confirmed (requestClose)
     };
   }, []);
 

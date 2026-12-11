@@ -169,8 +169,13 @@ describe('★★ checkout sends the market and the ship-to country — and asks 
     (root.querySelector('[data-sw-part="channel"]') as HTMLElement).click();
     await vi.waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]!.body).toMatchObject({ market: 'us', shipTo: 'CA', items: [{ sku: 'mug', qty: 1 }] });
-    // Still nothing price-shaped: the server charges from its own list.
-    expect(JSON.stringify(posted[0]!.body)).not.toMatch(/23|price/i);
+    // Still nothing price-shaped: the server charges from its own list. The anti-spam stamps are counts, not
+    // prices, and are left out of the check: `_elapsed` is the milliseconds since load (a run that took 23 ms
+    // read as the price) and `_ix` counts pointer, key and field events.
+    const { _elapsed, _ix, ...order } = posted[0]!.body;
+    expect(_elapsed).toMatch(/^\d+$/);
+    expect(_ix).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(JSON.stringify(order)).not.toMatch(/23|price/i);
   });
 
   it('a market shipping to one country has it chosen already', async () => {

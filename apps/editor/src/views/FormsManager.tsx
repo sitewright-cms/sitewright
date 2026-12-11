@@ -105,9 +105,13 @@ export function FormsManager({ project }: { project: Project }) {
   // LIVE-REFRESH the forms list when an agent (or another tab) adds/edits/removes a form. Single-flight:
   // a reload is five requests, and a burst of events must not become five per event.
   const reload = useSingleFlight(() => load());
-  useProjectEvents(project.id, (c) => {
-    if (c.kind === 'form') void reload();
-  });
+  useProjectEvents(
+    project.id,
+    (c) => {
+      if (c.kind === 'form') void reload();
+    },
+    () => void reload(),
+  );
 
   function create(e: FormEvent) {
     e.preventDefault();

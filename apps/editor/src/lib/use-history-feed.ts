@@ -150,12 +150,18 @@ export function useHistoryFeed(projectId: string, filters: HistoryFilters, pageS
   });
 
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useProjectEvents(projectId, (change) => {
-    // Media, folders and credentials have no history — an upload burst must not re-read this feed.
-    if (!HISTORY_KINDS.has(change.kind)) return;
+  const refreshSoon = (): void => {
     clearTimeout(settle.current);
     settle.current = setTimeout(() => void refresh(), EVENT_SETTLE_MS);
-  });
+  };
+  useProjectEvents(
+    projectId,
+    (change) => {
+      // Media, folders and credentials have no history — an upload burst must not re-read this feed.
+      if (HISTORY_KINDS.has(change.kind)) refreshSoon();
+    },
+    refreshSoon,
+  );
   useEffect(() => () => clearTimeout(settle.current), []);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);

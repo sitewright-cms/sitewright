@@ -114,12 +114,7 @@ export function CodeRecordManager({ projectId, noun, load, save, remove, makeId,
   // event only marks the list STALE; when the read settles, one more read covers all of them.
   const reading = useRef(false);
   const staleWhileReading = useRef(false);
-  useProjectEvents(projectId, (c) => {
-    if (c.kind !== noun) return;
-    // Skip the echo of our OWN save (we already hold that version) — it would re-fetch what we wrote.
-    // ★ This only recognises the TAB as the writer, not this panel: a write made by a SIBLING view
-    // looks identical. Re-opening the rail revalidates (below), which is what covers that case.
-    if (isOwnContentChange(projectId, c.kind, c.entityId, c.version, c.scope ?? '')) return;
+  const reread = (): void => {
     if (reading.current) {
       staleWhileReading.current = true;
       return;
@@ -128,7 +123,19 @@ export function CodeRecordManager({ projectId, noun, load, save, remove, makeId,
     // second read only to cancel the first.
     reading.current = true;
     setReloadNonce((n) => n + 1);
-  });
+  };
+  useProjectEvents(
+    projectId,
+    (c) => {
+      if (c.kind !== noun) return;
+      // Skip the echo of our OWN save (we already hold that version) — it would re-fetch what we wrote.
+      // ★ This only recognises the TAB as the writer, not this panel: a write made by a SIBLING view
+      // looks identical. Re-opening the rail revalidates (below), which is what covers that case.
+      if (isOwnContentChange(projectId, c.kind, c.entityId, c.version, c.scope ?? '')) return;
+      reread();
+    },
+    reread,
+  );
 
   // REVALIDATE ON OPEN. The rail stays mounted behind its backdrop, so without this it serves whatever
   // it fetched when the project view mounted. That went stale the moment another view in this tab wrote

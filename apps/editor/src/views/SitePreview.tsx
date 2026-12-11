@@ -4,6 +4,7 @@ import { PREVIEW_SANDBOX_ATTR } from '@sitewright/schema';
 import { PreviewSkeleton } from './editor/PreviewSkeleton';
 import { PreviewProgressPill } from './editor/PreviewProgressPill';
 import { api, eventsUrl, previewUrlFrom } from '../api';
+import { openLiveStream } from '../lib/live-stream';
 import { AgentDrawer } from './AgentDrawer';
 import type { PreviewTarget } from '../lib/preview-target';
 import { useIsMobile } from '../lib/use-is-mobile';
@@ -184,13 +185,12 @@ export function SitePreview({ target }: { target: PreviewTarget }) {
 
   // Subscribe to the change stream: debounce, track the agent "working" state, then reload/navigate.
   useEffect(() => {
-    const source = new EventSource(eventsUrl(projectId), { withCredentials: true });
     let handle: ReturnType<typeof setTimeout> | undefined;
     let lastEntity: string | undefined;
-    source.addEventListener('content', (e) => {
+    const onContent = (e: MessageEvent): void => {
       let data: { entityId?: string; actor?: string } = {};
       try {
-        data = JSON.parse((e as MessageEvent).data) as { entityId?: string; actor?: string };
+        data = JSON.parse(e.data as string) as { entityId?: string; actor?: string };
       } catch {
         /* non-JSON payload — ignore */
       }
@@ -205,11 +205,20 @@ export function SitePreview({ target }: { target: PreviewTarget }) {
         void onChange(lastEntity);
         refreshFailures();
       }, CHANGE_DEBOUNCE_MS);
+    };
+    const stream = openLiveStream(eventsUrl(projectId), {
+      content: onContent,
+      // After a drop, reload the page shown: a change made while the stream was down was never announced.
+      open: (reopened) => {
+        if (!reopened) return;
+        void onChange(undefined);
+        refreshFailures();
+      },
     });
     return () => {
       if (handle) clearTimeout(handle);
       if (workingTimer.current) clearTimeout(workingTimer.current);
-      source.close();
+      stream.close();
     };
   }, [projectId, onChange, refreshFailures]);
 

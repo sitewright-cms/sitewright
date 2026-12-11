@@ -273,9 +273,13 @@ export function FileBrowser({ projectId, mode = 'manage', accept, onPick, intro,
   // File Manager reflects it without a full SPA reload. A bulk operation emits one event PER FILE, so
   // the re-read is single-flight: a 450-file delete costs two reads, not 900 rate-limited requests.
   const reload = useSingleFlight(() => load());
-  useProjectEvents(projectId, (c) => {
-    if (c.kind === 'media' || c.kind === 'mediafolder') void reload();
-  });
+  useProjectEvents(
+    projectId,
+    (c) => {
+      if (c.kind === 'media' || c.kind === 'mediafolder') void reload();
+    },
+    () => void reload(),
+  );
 
   const crumbs = folder === '' ? [] : folder.split('/');
   const pathOf = (seg: string) => (folder === '' ? seg : `${folder}/${seg}`);

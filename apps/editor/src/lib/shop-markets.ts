@@ -15,9 +15,13 @@ export function useShopMarkets(projectId: string): { markets: readonly ShopMarke
   // Until (or unless) the settings answer, nothing is known — not "this shop has no markets".
   const [loaded, setLoaded] = useState(false);
   const [nonce, setNonce] = useState(0);
-  useProjectEvents(projectId, (c) => {
-    if (c.kind === 'settings') setNonce((n) => n + 1);
-  });
+  useProjectEvents(
+    projectId,
+    (c) => {
+      if (c.kind === 'settings') setNonce((n) => n + 1);
+    },
+    () => setNonce((n) => n + 1),
+  );
   useEffect(() => {
     let alive = true;
     void Promise.resolve()

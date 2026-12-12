@@ -80,36 +80,28 @@ describe('Modal', () => {
   // ★ A closing modal leaves the overlay stack when its close is CONFIRMED, not when it unmounts. It used to stay
   // the stack's top for its whole exit animation (and until the parent re-rendered), swallowing every Escape
   // meant for the dialog beneath: a quick double-Esc closed one dialog, not two.
-  it('★ a second Escape during the exit animation closes the dialog beneath', async () => {
+  // The inner dialog's parent never unmounts it, which holds that window (confirmed, still mounted) open for as
+  // long as the test needs: the old code kept such a dialog on the stack for good, so it fails every time. A version
+  // that raced the 0.22 s exit animation instead failed on a slow host, where the exit was over before it looked.
+  it('★ once its close is confirmed, a dialog still mounted hands the next Escape to the one beneath', async () => {
     const outerClosed = vi.fn();
     const innerClosed = vi.fn();
-    function Stack() {
-      const [outer, setOuter] = useState(true);
-      const [inner, setInner] = useState(true);
-      return (
-        <>
-          {outer && (
-            <Modal title="Outer" onClose={() => { outerClosed(); setOuter(false); }}>
-              <p>outer</p>
-            </Modal>
-          )}
-          {inner && (
-            <Modal title="Inner" onClose={() => { innerClosed(); setInner(false); }}>
-              <p>inner</p>
-            </Modal>
-          )}
-        </>
-      );
-    }
-    render(<Stack />);
+    render(
+      <>
+        <Modal title="Outer" onClose={outerClosed}>
+          <p>outer</p>
+        </Modal>
+        <Modal title="Inner" onClose={innerClosed}>
+          <p>inner</p>
+        </Modal>
+      </>,
+    );
     fireEvent.keyDown(document, { key: 'Escape' });
-    await act(async () => {}); // the close is confirmed; the inner panel is animating out
-    expect(innerClosed).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: 'Inner' })).toBeInTheDocument();
+    await waitFor(() => expect(innerClosed).toHaveBeenCalledTimes(1)); // closed, and still mounted
+    expect(outerClosed).not.toHaveBeenCalled();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(outerClosed).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(innerClosed).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(innerClosed).toHaveBeenCalledTimes(1);
   });
 
   it('a vetoed close keeps the modal the Escape owner', async () => {

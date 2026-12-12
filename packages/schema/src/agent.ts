@@ -203,8 +203,10 @@ tooling? Say so in your report.
 MAKE ALL CONTENT EDITABLE: every headline / paragraph / image / link / button a client might change
 must carry a data-sw-* directive (data-sw-text / html / src / href / bg) or a {{sw-control}} — never
 hard-code final copy as plain inline text (bound text is also what makes a page TRANSLATABLE by
-inheritance — see get_guide("i18n")). USE DATASETS for REPEATING content (service cards, team,
-FAQs, testimonials, logos, pricing tiers): FIRST put_content({kind:"dataset", id, data:{name, slug,
+inheritance — see get_guide("i18n")). USE DATASETS for REPEATING content (services, team, FAQs,
+testimonials, logos, prices). A dataset is how content is STORED, not how it LOOKS: its rows take
+whatever form the page's direction calls for, never a card grid by default (get_guide("design")).
+FIRST put_content({kind:"dataset", id, data:{name, slug,
 fields:[{name,type}]}}), THEN one put_content({kind:"entry", id, dataset:<slug>, data:{values:{…}}})
 per row, and render with {{#each dataset.<slug>}} — never hand-copy the same block N times (that isn't
 editable and bloats the page).

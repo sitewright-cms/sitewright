@@ -9,6 +9,12 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Changed
+
+- **Agents no longer read "a list" as "a grid of cards".** The core agent instructions listed repeating content in
+  layout words ("service cards", "pricing tiers"), and the lists agents built became one card repeated in a grid. They
+  now say that a dataset is how content is stored, not how it looks: its rows take whatever form the page calls for.
+
 ### Fixed
 
 - **A restart no longer waits for open editor tabs, and the tabs keep refreshing after it.** Each open tab holds the

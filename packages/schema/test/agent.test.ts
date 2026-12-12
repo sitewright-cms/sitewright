@@ -79,6 +79,16 @@ describe('DEFAULT_AGENT_INSTRUCTIONS', () => {
     }
   });
 
+  // The core described repeating content in layout words ("service cards", "pricing tiers"), and every list the
+  // agents built became {{#each}} around one card in a grid. A dataset is how content is stored; its look is the
+  // page's to choose (2026-12-12).
+  it('★ describes a dataset as how content is stored, not as cards', () => {
+    expect(DEFAULT_AGENT_INSTRUCTIONS).toContain('A dataset is how content is STORED, not how it LOOKS');
+    expect(DEFAULT_AGENT_INSTRUCTIONS).toContain('never a card grid by default');
+    expect(DEFAULT_AGENT_INSTRUCTIONS).not.toContain('service cards');
+    expect(DEFAULT_AGENT_INSTRUCTIONS).not.toContain('pricing tiers');
+  });
+
   it('the design guide leads the index and the core steers the agent to it', () => {
     // Design is the first (most foundational) guide.
     expect(GUIDE_TOPICS[0]).toBe('design');

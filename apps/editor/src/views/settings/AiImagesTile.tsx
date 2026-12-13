@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { WandSparkles } from 'lucide-react';
-import type { ImageGenQuality, ProjectImageGenView } from '@sitewright/schema';
+import type { ImageGenModelSummary, ImageGenQuality, ProjectImageGenView } from '@sitewright/schema';
 import { api } from '../../api';
+import { priceLine, shortPrice } from './imageGenPrices';
 import { Row, RowBlock, SwitchRow, Tile } from './board/Tile';
 import type { TileStatus } from './board/summaries';
 
@@ -30,6 +31,22 @@ function switchedOn(view: ProjectImageGenView): string {
   if (!view.changedAt) return 'never';
   const day = new Date(view.changedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   return view.changedBy ? `${view.changedBy} · ${day}` : day;
+}
+
+/** "FLUX 3 Image · $0.07 · 2 of 10 today" — or that the model is gone, which refuses every request for it. */
+export function modelValue(model: ImageGenModelSummary | null, q: ImageGenQuality, used: number, limit: number): string {
+  if (!model) return 'no model';
+  if (model.offered === false) return `${model.label} — no longer offered`;
+  const price = shortPrice(model, q);
+  return `${model.label}${price ? ` · ${price}` : ''} · ${used} of ${limit} today`;
+}
+
+export function modelTip(model: ImageGenModelSummary, q: ImageGenQuality): string {
+  if (model.offered === false) {
+    return `${model.ref} is no longer offered by its service, so every ${q} request is refused — an administrator picks another model in System Settings → AI Assistant → AI images`;
+  }
+  const price = priceLine(model, q);
+  return `${model.ref}${price ? ` — ${price}` : ''} — the day resets at 00:00 UTC`;
 }
 
 function disabledReason(view: ProjectImageGenView, busy: boolean): string | undefined {
@@ -99,14 +116,7 @@ export function AiImagesTile({ projectId }: { projectId: string }) {
             {(['draft', 'final'] as const).map((q) => {
               const model = view.models[q];
               const { used, limit } = view.today[q];
-              return (
-                <Row
-                  key={q}
-                  label={QUALITY_LABEL[q]}
-                  value={model ? `${model.label} · ${used} of ${limit} today` : 'no model'}
-                  tip={model ? `${model.ref} — the day resets at 00:00 UTC` : undefined}
-                />
-              );
+              return <Row key={q} label={QUALITY_LABEL[q]} value={modelValue(model, q, used, limit)} tip={model ? modelTip(model, q) : undefined} />;
             })}
           </>
         )}

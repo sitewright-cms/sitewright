@@ -2264,7 +2264,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'get_image_generation',
     {
       description:
-        'Whether AI image generation is switched on for this project, which models make a draft and a final, and how many of each are left today. It is switched on in the editor by the agency (or by the project\'s members when it has its own AI agent key) — you cannot switch it.',
+        'Whether AI image generation is switched on for this project, which models make a draft and a final (with what one image costs, in USD — tell the person when you suggest one), and how many of each are left today. It is switched on in the editor by the agency (or by the project\'s members when it has its own AI agent key) — you cannot switch it.',
     },
     gate('content:read', () => client.imageGeneration()),
   );

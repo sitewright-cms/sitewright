@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CloudflareImageClient } from '../src/imagegen/providers/cloudflare.js';
 import { OpenRouterImageClient, parseModel, requestShape } from '../src/imagegen/providers/openrouter.js';
+import { priceFromEndpoints, resolutionFor } from '../src/imagegen/providers/openrouter-pricing.js';
 import { ImageGenProviderError, type FetchFn } from '../src/imagegen/providers/types.js';
 import { dimensionsFor } from '../src/imagegen/dimensions.js';
 
@@ -154,8 +155,203 @@ describe('Cloudflare Workers AI', () => {
     const models = await client.models();
     const klein = models.find((m) => m.ref === 'cloudflare:@cf/black-forest-labs/flux-2-klein-4b')!;
     expect(klein).toMatchObject({ provider: 'cloudflare', maxReferences: 4 });
-    expect(klein.priceNote).toMatch(/about 9\d a day/);
     expect(models.find((m) => m.ref.endsWith('phoenix-1.0'))!.maxReferences).toBe(0);
+  });
+
+  it('prices each quality at the size it asks for (past the free allowance), and how many the allowance covers', async () => {
+    const client = new CloudflareImageClient(fake(() => json({})).fetch);
+    const klein = (await client.models()).find((m) => m.ref === 'cloudflare:@cf/black-forest-labs/flux-2-klein-4b')!;
+    // A draft is 1024×1024 = 4 tiles of 512² × 26.05 Neurons; a final 1456×1456 = 9 tiles. $0.011 per 1,000 Neurons.
+    expect(klein.price).toEqual({
+      perImage: { draft: { min: 0.001146, max: 0.001146 }, final: { min: 0.002579, max: 0.002579 } },
+      freePerDay: { draft: 95, final: 42 },
+      referencesExtra: true, // FLUX.2 bills each reference's tiles too, by an amount not worked out here
+    });
+    const { prices, pending } = await client.prices(['@cf/black-forest-labs/flux-2-klein-4b', '@cf/nobody/unknown']);
+    expect(pending).toBe(false);
+    expect([...prices.keys()]).toEqual(['@cf/black-forest-labs/flux-2-klein-4b']);
+    expect(prices.get('@cf/black-forest-labs/flux-2-klein-4b')).toEqual(klein.price);
+    expect((await client.models()).find((m) => m.ref.endsWith('phoenix-1.0'))!.price!.referencesExtra).toBeUndefined();
+  });
+});
+
+/** Pricing rows as OpenRouter's `/images/models/{id}/endpoints` publishes them (copied from its answers, December 2026). */
+const row = (billable: string, unit: string, cost_usd: number, variant?: string) => ({ billable, unit, cost_usd, ...(variant ? { variant } : {}) });
+const endpoints = (...pricings: Array<Array<ReturnType<typeof row>>>) => ({ id: 'x', endpoints: pricings.map((pricing) => ({ provider_name: 'p', pricing })) });
+const FLUX3_TIERS = ['768', '1K', '1.5K', '2K', '4K'];
+
+describe('OpenRouter prices', () => {
+  it('asks a draft for the largest tier up to 1K (cheap), a final for the smallest from 1.5K up (large enough)', () => {
+    expect(resolutionFor(FLUX3_TIERS, 'draft')).toBe('1K');
+    expect(resolutionFor(FLUX3_TIERS, 'final')).toBe('1.5K');
+    // No 1.5K: a final goes UP to 2K rather than down to a draft's size.
+    expect(resolutionFor(['1K', '2K', '4K'], 'final')).toBe('2K');
+    expect(resolutionFor(['2K', '4K'], 'draft')).toBe('2K');
+    expect(resolutionFor(['512', '1K'], 'final')).toBe('1K');
+    expect(resolutionFor([], 'final')).toBeNull();
+    expect(resolutionFor(['huge'], 'draft')).toBeNull();
+  });
+
+  it('prices each quality at the tier it asks for', () => {
+    const flux3 = endpoints([
+      row('output_image', 'image', 0.041, '768'),
+      row('output_image', 'image', 0.048, '1k'),
+      row('output_image', 'image', 0.07, '1.5k'),
+      row('output_image', 'image', 0.1, '2k'),
+      row('output_image', 'image', 0.607, '4k'),
+    ]);
+    expect(priceFromEndpoints(FLUX3_TIERS, flux3)).toEqual({ perImage: { draft: { min: 0.048, max: 0.048 }, final: { min: 0.07, max: 0.07 } } });
+    // The same answer wrapped in `data` reads the same.
+    expect(priceFromEndpoints(FLUX3_TIERS, { data: flux3 })).toEqual(priceFromEndpoints(FLUX3_TIERS, flux3));
+  });
+
+  it('a quality this platform never sends ("low_", "high_") makes a range; a row without a variant prices the other tiers', () => {
+    const flux31 = endpoints([
+      row('output_image', 'image', 0.0075, 'low_1k'),
+      row('output_image', 'image', 0.015, 'high_1k'),
+      row('output_image', 'image', 0.012, 'low_1.5k'),
+      row('output_image', 'image', 0.021, 'high_1.5k'),
+    ]);
+    expect(priceFromEndpoints(['1K', '1.5K', '2K'], flux31)!.perImage).toEqual({ draft: { min: 0.0075, max: 0.015 }, final: { min: 0.012, max: 0.021 } });
+    const riverflow = endpoints([row('output_image', 'image', 0.02), row('output_image', 'image', 0.04, '2k'), row('output_image', 'image', 0.33, '4k')]);
+    expect(priceFromEndpoints(['1K', '2K', '4K'], riverflow)!.perImage).toEqual({ draft: { min: 0.02, max: 0.02 }, final: { min: 0.04, max: 0.04 } });
+  });
+
+  it('an option that may apply ("style_references", a surcharge) raises only the top of the range', () => {
+    const krea = endpoints([
+      row('output_image', 'image', 0.06),
+      row('output_image', 'image', 0.065, 'style_references'),
+      row('output_image', 'image', 0.07, 'moodboards'),
+      row('output_image', 'request', 0.02, 'high_thinking_surcharge'),
+    ]);
+    expect(priceFromEndpoints(['1K'], krea)!.perImage.draft).toEqual({ min: 0.06, max: 0.09 });
+  });
+
+  it('prices per megapixel at the tier’s size (about 1 MP without one), adds units up, and spans several endpoints', () => {
+    expect(priceFromEndpoints([], endpoints([row('output_image', 'megapixel', 0.03)]))!.perImage.final).toEqual({ min: 0.03, max: 0.03 });
+    // 1.5K is 1536² ≈ 2.36 MP.
+    expect(priceFromEndpoints(['1.5K'], endpoints([row('output_image', 'megapixel', 0.03)]))!.perImage.final).toEqual({ min: 0.070779, max: 0.070779 });
+    // FLUX.2 klein 4B: one endpoint charges $0.014 an image plus $0.001 a megapixel, the other $0.014 a megapixel.
+    const klein = endpoints(
+      [row('output_image', 'image', 0.014), row('output_image', 'megapixel', 0.001), row('input_image', 'image', 0.001)],
+      [row('output_image', 'megapixel', 0.014)],
+    );
+    expect(priceFromEndpoints([], klein)).toEqual({ perImage: { draft: { min: 0.014, max: 0.015 }, final: { min: 0.014, max: 0.015 } }, perReference: { min: 0, max: 0.001 } });
+  });
+
+  it('a token price is not known up front; reference charges are counted, fonts and tokens are not', () => {
+    const gemini = endpoints([row('input_image', 'token', 0.000002), row('output_image', 'token', 0.00012)]);
+    expect(priceFromEndpoints(['1K', '2K'], gemini)).toEqual({ perImage: { draft: null, final: null }, byTokens: true });
+    const riverflow = endpoints([row('output_image', 'image', 0.02), row('input_font', 'image', 0.03), row('input_reference', 'image', 0.2)]);
+    expect(priceFromEndpoints(['1K'], riverflow)!.perReference).toEqual({ min: 0.2, max: 0.2 });
+    // One endpoint per image, another by tokens: which one serves is not known, so neither is the price.
+    expect(priceFromEndpoints([], endpoints([row('output_image', 'image', 0.04)], [row('output_image', 'token', 0.00003)]))!.perImage.draft).toBeNull();
+  });
+
+  it('★ priced per tier but not for the tier asked for: unknown — never a price that leaves that charge out', () => {
+    // The catalog offers 1.5K, the price table only 1k and 2k; a per-megapixel fee alone must not pass for the price.
+    const gap = endpoints([row('output_image', 'image', 0.02, '1k'), row('output_image', 'image', 0.05, '2k'), row('output_image', 'megapixel', 0.001)]);
+    const price = priceFromEndpoints(['1K', '1.5K', '2K'], gap)!;
+    expect(price.perImage.draft).toEqual({ min: 0.021049, max: 0.021049 }); // $0.02 + 1.05 MP × $0.001
+    expect(price.perImage.final).toBeNull();
+    expect(price.byTokens).toBeUndefined();
+  });
+
+  it('an answer without a priced endpoint has no price', () => {
+    expect(priceFromEndpoints(['1K'], { endpoints: [] })).toBeNull();
+    expect(priceFromEndpoints(['1K'], { endpoints: [{ pricing: [{ billable: 'output_image', unit: 'image', cost_usd: 'free' }] }] })).toBeNull();
+    expect(priceFromEndpoints(['1K'], null)).toBeNull();
+    expect(priceFromEndpoints(['1K'], 'nope')).toBeNull();
+  });
+
+  it('reads each model’s prices once per six hours, a few at a time; an unreadable price is left out and read again a minute later', async () => {
+    let now = 0;
+    let inFlight = 0;
+    let most = 0;
+    const many = { data: Array.from({ length: 14 }, (_, i) => ({ id: `acme/m${i}`, name: `M${i}`, supported_parameters: {} })) };
+    let failing = true;
+    const f = fake(async (url) => {
+      if (url.endsWith('/images/models')) return json(many);
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 2));
+      inFlight--;
+      if (url.includes('/acme/m13/') && failing) return json({ error: { message: 'down' } }, 503);
+      return json(endpoints([row('output_image', 'image', 0.01)]));
+    });
+    const client = new OpenRouterImageClient(f.fetch, () => now);
+    const ids = [...many.data.map((m) => m.id), 'not/in-the-catalog'];
+    const first = (await client.prices(ids, 10_000)).prices;
+    expect(first.size).toBe(13);
+    expect(first.has('acme/m13')).toBe(false);
+    expect(most).toBeLessThanOrEqual(6);
+    expect(f.seen.filter((s) => s.url === 'https://openrouter.ai/api/v1/images/models/acme/m0/endpoints')).toHaveLength(1);
+    expect(f.seen.some((s) => s.url.includes('not/in-the-catalog'))).toBe(false);
+
+    failing = false;
+    const reads = (): number => f.seen.filter((s) => s.url.endsWith('/endpoints')).length;
+    const before = reads();
+    now += 30_000;
+    expect((await client.prices(ids, 10_000)).prices.size).toBe(13);
+    expect(reads()).toBe(before);
+    now += 31_000;
+    expect((await client.prices(ids, 10_000)).prices.size).toBe(14);
+    expect(reads()).toBe(before + 1);
+    now += 6 * 60 * 60 * 1000;
+    // Every price is past its time: the held ones answer at once, and all fourteen are read again behind them.
+    const stale = await client.prices(ids, 10_000);
+    expect(stale.prices.size).toBe(14);
+    await vi.waitFor(() => expect(reads()).toBe(before + 1 + 14));
+    expect(most).toBeLessThanOrEqual(6);
+  });
+
+  it('★ a failed refresh keeps the price held before; a price past its time is answered at once while it is read again', async () => {
+    let now = 0;
+    let down = false;
+    let slow = false;
+    const f = fake(async (url) => {
+      if (url.endsWith('/images/models')) return json(CATALOG);
+      if (slow) await new Promise((r) => setTimeout(r, 300));
+      return down ? json({ error: { message: 'down' } }, 503) : json(endpoints([row('output_image', 'image', 0.03)]));
+    });
+    const client = new OpenRouterImageClient(f.fetch, () => now);
+    const id = 'black-forest-labs/flux.2-pro';
+    expect((await client.prices([id], 5_000)).prices.get(id)!.perImage.final).toEqual({ min: 0.03, max: 0.03 });
+    now += 6 * 60 * 60 * 1000 + 1;
+    down = true;
+    expect((await client.prices([id], 5_000)).prices.get(id)!.perImage.final).toEqual({ min: 0.03, max: 0.03 });
+    // Not asking OpenRouter again for a minute, and the held price still answers.
+    const reads = f.seen.filter((s) => s.url.endsWith('/endpoints')).length;
+    expect((await client.prices([id], 5_000)).prices.has(id)).toBe(true);
+    expect(f.seen.filter((s) => s.url.endsWith('/endpoints'))).toHaveLength(reads);
+    // A slow refresh does not hold the answer up: the held price comes back at once.
+    now += 61_000;
+    down = false;
+    slow = true;
+    const started = Date.now();
+    const answer = await client.prices([id], 5_000);
+    expect(Date.now() - started).toBeLessThan(200);
+    expect(answer).toMatchObject({ pending: false });
+    expect(answer.prices.has(id)).toBe(true);
+  });
+
+  it('answers with the prices it has when the caller stops waiting', async () => {
+    const f = fake(async (url) => {
+      if (url.endsWith('/images/models')) return json(CATALOG);
+      if (url.includes('gemini')) await new Promise((r) => setTimeout(r, 200));
+      return json(endpoints([row('output_image', 'image', 0.03)]));
+    });
+    const client = new OpenRouterImageClient(f.fetch);
+    await client.models();
+    const ids = ['google/gemini-2.5-flash-image', 'black-forest-labs/flux.2-pro'];
+    const early = await client.prices(ids, 80);
+    expect([...early.prices.keys()]).toEqual(['black-forest-labs/flux.2-pro']);
+    expect(early.pending).toBe(true);
+    // The read went on; asked again (without waiting), the price is there.
+    await new Promise((r) => setTimeout(r, 250));
+    const later = await client.prices(ids, 0);
+    expect(later.pending).toBe(false);
+    expect(later.prices.size).toBe(2);
   });
 });
 

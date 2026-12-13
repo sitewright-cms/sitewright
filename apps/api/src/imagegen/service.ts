@@ -12,6 +12,7 @@ import {
   type ImageGenerateRequest,
   type ImageGenerateResult,
   type ImageGenModelOption,
+  type ImageGenModelPrice,
   type ImageGenModelRef,
   type ImageGenModelsView,
   type ImageGenModelSummary,
@@ -27,6 +28,13 @@ import { ImageGenProviderError, type ImageGenClient, type ImageGenCredentials, t
 /** How long one generation may take before it is given up on (the large models take tens of seconds). */
 const GENERATE_TIMEOUT_MS = 150_000;
 const LIST_TIMEOUT_MS = 15_000;
+/**
+ * How long the admin's model list waits for prices it does not hold yet (on a cold cache, a request per OpenRouter
+ * model, a few at a time — about three seconds for sixty). Later ones are marked pending; the editor asks again.
+ */
+const ADMIN_PRICES_WAIT_MS = 8_000;
+/** How long a project's view (the tile, an agent's get_image_generation) waits for its few models' prices. */
+const STATUS_PRICES_WAIT_MS = 1_500;
 const PREVIEW_WIDTH = 512;
 /** Where an administrator sets image generation up, as messages name it. */
 const WHERE = 'System Settings → AI Assistant → AI images';
@@ -119,18 +127,41 @@ export class ImageGenService {
     return this.adminView();
   }
 
-  /** Every model an admin can pick. A service whose list cannot be read is reported, not fatal. */
+  /**
+   * Every model an admin can pick, with what an image costs on it and what its images have cost here on average. A
+   * service whose list cannot be read is reported, not fatal; a model whose price cannot be read is listed without one.
+   */
   async models(): Promise<ImageGenModelsView> {
-    const models: ImageGenModelOption[] = [];
+    const paid = await this.deps.repo.averageCosts(this.now());
     const errors: NonNullable<ImageGenModelsView['errors']> = [];
-    for (const provider of IMAGE_GEN_PROVIDERS) {
-      try {
-        models.push(...(await this.deps.clients[provider].models(AbortSignal.timeout(LIST_TIMEOUT_MS))));
-      } catch (err) {
-        errors.push({ provider, error: err instanceof ImageGenProviderError ? err.message : 'the model list could not be read' });
-      }
-    }
-    return errors.length > 0 ? { models, errors } : { models };
+    let pricesPending = false;
+    const lists = await Promise.all(
+      IMAGE_GEN_PROVIDERS.map(async (provider): Promise<ImageGenModelOption[]> => {
+        const client = this.deps.clients[provider];
+        let list: ImageGenModelOption[];
+        try {
+          list = await client.models(AbortSignal.timeout(LIST_TIMEOUT_MS));
+        } catch (err) {
+          errors.push({ provider, error: err instanceof ImageGenProviderError ? err.message : 'the model list could not be read' });
+          return [];
+        }
+        const unpriced = list.filter((m) => !m.price).map((m) => modelIdOf(m.ref));
+        const { prices, pending } = unpriced.length > 0 ? await client.prices(unpriced, ADMIN_PRICES_WAIT_MS).catch(() => NO_PRICES) : NO_PRICES;
+        if (pending) pricesPending = true;
+        return list.map((m) => {
+          const id = modelIdOf(m.ref);
+          const price = m.price ?? prices.get(id);
+          const own = paid.filter((p) => p.provider === provider && p.model === id && isQuality(p.quality));
+          return {
+            ...m,
+            ...(price ? { price } : {}),
+            ...(own.length > 0 ? { paid: Object.fromEntries(own.map((p) => [p.quality, { averageUsd: p.averageUsd, images: p.images }])) } : {}),
+          };
+        });
+      }),
+    );
+    const models = lists.flat();
+    return { models, ...(errors.length > 0 ? { errors } : {}), ...(pricesPending ? { pricesPending } : {}) };
   }
 
   /** Checks a service's stored credentials with a call that costs nothing. */
@@ -166,8 +197,11 @@ export class ImageGenService {
     // ONE read of each service's model list for the whole view (OpenRouter's is a network call).
     const usable = (r: Resolved | null): r is Resolved => r !== null && Boolean(creds[r.provider]);
     const shown = [routes.draft, routes.final, ...(config?.allowed ?? []).map(resolve)].filter(usable);
-    const index = await this.modelIndex(new Set(shown.map((r) => r.provider)));
-    const summary = (r: Resolved | null): ImageGenModelSummary | null => (usable(r) ? (index.get(r.ref) ?? { ref: r.ref, label: r.model, maxReferences: 0 }) : null);
+    const { index, read } = await this.modelIndex(shown);
+    // A model missing from a list that WAS read is gone (a request for it is refused); one whose list could not be
+    // read is only unknown.
+    const summary = (r: Resolved | null): ImageGenModelSummary | null =>
+      usable(r) ? (index.get(r.ref) ?? { ref: r.ref, label: r.model, maxReferences: 0, ...(read.has(r.provider) ? { offered: false } : {}) }) : null;
     const allowed = (config?.allowed ?? []).map((ref) => summary(resolve(ref))).filter((m): m is ImageGenModelSummary => m !== null);
     // Who last switched it (a member's address) is shown only to those who may switch it themselves.
     const changedBy = sw && canSwitch ? await this.deps.userEmail(sw.changedBy) : null;
@@ -344,14 +378,36 @@ export class ImageGenService {
     return creds;
   }
 
-  /** The models of the given services by reference — each list read once; a list that cannot be read is left out. */
-  private async modelIndex(providers: ReadonlySet<ImageGenProvider>): Promise<Map<string, ImageGenModelSummary>> {
+  /**
+   * The given models as their services list them, with their prices — each service's list read once. `read` names the
+   * services whose list could be read; a list that cannot be read leaves its models out, and a price that cannot be
+   * read in time leaves the price out.
+   */
+  private async modelIndex(models: readonly Resolved[]): Promise<{ index: Map<string, ImageGenModelSummary>; read: Set<ImageGenProvider> }> {
     const index = new Map<string, ImageGenModelSummary>();
-    const lists = await Promise.all(
-      [...providers].map((p) => this.deps.clients[p].models(AbortSignal.timeout(LIST_TIMEOUT_MS)).catch(() => [] as ImageGenModelOption[])),
+    const read = new Set<ImageGenProvider>();
+    const providers = [...new Set(models.map((r) => r.provider))];
+    await Promise.all(
+      providers.map(async (p) => {
+        const client = this.deps.clients[p];
+        let list: ImageGenModelOption[];
+        try {
+          list = await client.models(AbortSignal.timeout(LIST_TIMEOUT_MS));
+        } catch {
+          return;
+        }
+        read.add(p);
+        const wanted = new Set(models.filter((r) => r.provider === p).map((r) => r.ref));
+        const listed = list.filter((m) => wanted.has(m.ref));
+        const unpriced = listed.filter((m) => !m.price).map((m) => modelIdOf(m.ref));
+        const { prices } = unpriced.length > 0 ? await client.prices(unpriced, STATUS_PRICES_WAIT_MS).catch(() => NO_PRICES) : NO_PRICES;
+        for (const m of listed) {
+          const price = m.price ?? prices.get(modelIdOf(m.ref));
+          index.set(m.ref, { ref: m.ref, label: m.label, maxReferences: m.maxReferences, ...(price ? { price } : {}) });
+        }
+      }),
     );
-    for (const m of lists.flat()) index.set(m.ref, { ref: m.ref, label: m.label, maxReferences: m.maxReferences });
-    return index;
+    return { index, read };
   }
 
   /** The model a request runs on, as its service lists it — refused (nothing claimed yet) when it cannot be. */
@@ -367,6 +423,17 @@ export class ImageGenService {
     if (!found) throw new ImageGenRefused(400, `${r.ref} is not offered by ${service} (any more); an administrator picks another model in ${WHERE}`);
     return { ref: r.ref, label: found.label, maxReferences: found.maxReferences };
   }
+}
+
+const NO_PRICES: { prices: ReadonlyMap<string, ImageGenModelPrice>; pending: boolean } = { prices: new Map(), pending: false };
+
+/** The service's own id in a model reference: `openrouter:a/b` → `a/b`. */
+function modelIdOf(ref: string): string {
+  return ref.slice(ref.indexOf(':') + 1);
+}
+
+function isQuality(q: string): q is ImageGenQuality {
+  return (IMAGE_GEN_QUALITIES as readonly string[]).includes(q);
 }
 
 function resolve(ref: string): Resolved | null {

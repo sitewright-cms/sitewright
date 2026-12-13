@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { ImageAsset, ImageGenAdminView, ImageGenerateResult, ProjectImageGenView } from '@sitewright/schema';
+import type { ImageAsset, ImageGenAdminView, ImageGenerateResult, ImageGenModelsView, ProjectImageGenView } from '@sitewright/schema';
 import { aiSourceTypeOf, imageSize, renderTrustedSvgToPng } from '@sitewright/image-pipeline';
 import { makeTestDb } from './helpers.js';
 import { createApp } from '../src/http/app.js';
@@ -46,6 +46,9 @@ async function fakeFetch(url: string, init?: RequestInit): Promise<Response> {
     return cfAnswer();
   }
   if (url === 'https://openrouter.ai/api/v1/images/models') return json(OR_CATALOG);
+  if (url === 'https://openrouter.ai/api/v1/images/models/google/gemini-2.5-flash-image/endpoints') {
+    return json({ id: 'google/gemini-2.5-flash-image', endpoints: [{ pricing: [{ billable: 'output_image', unit: 'image', cost_usd: 0.039 }] }] });
+  }
   if (url === 'https://openrouter.ai/api/v1/images') return json({ data: [{ b64_json: png.toString('base64') }], usage: { cost: 0.039 } });
   if (url === 'https://openrouter.ai/api/v1/key') return json({ data: {} });
   return json({ error: 'unexpected' }, 404);
@@ -206,6 +209,32 @@ describe('setting it up (instance admin)', () => {
     expect(t.json()).toEqual({ ok: true });
     const models = (await app.inject({ method: 'GET', url: '/admin/image-generation/models', ...as(ctx.admin.t) })).json() as { models: Array<{ ref: string }> };
     expect(models.models.map((m) => m.ref)).toEqual(expect.arrayContaining(['cloudflare:@cf/black-forest-labs/flux-2-klein-4b', 'openrouter:google/gemini-2.5-flash-image']));
+  });
+
+  it('lists each model with its price per image, and what its images have cost here on average', async () => {
+    await setUp({ openrouter: { apiKey: 'k' }, allowed: ['openrouter:google/gemini-2.5-flash-image'] });
+    await switchOn();
+    for (const prompt of ['a sign', 'a door']) {
+      const made = await generate({ prompt, quality: 'final', model: 'openrouter:google/gemini-2.5-flash-image' });
+      expect(made.statusCode, made.body).toBe(201);
+    }
+    expect((await generate({ prompt: 'a sketch' })).statusCode).toBe(201); // Cloudflare reports no cost: nothing to average
+    const view = (await app.inject({ method: 'GET', url: '/admin/image-generation/models', ...as(ctx.admin.t) })).json() as ImageGenModelsView;
+    const nano = view.models.find((m) => m.ref === 'openrouter:google/gemini-2.5-flash-image')!;
+    expect(nano.price).toEqual({ perImage: { draft: { min: 0.039, max: 0.039 }, final: { min: 0.039, max: 0.039 } } });
+    expect(nano.paid).toEqual({ final: { averageUsd: 0.039, images: 2 } });
+    const klein = view.models.find((m) => m.ref === 'cloudflare:@cf/black-forest-labs/flux-2-klein-4b')!;
+    expect(klein.price?.freePerDay).toEqual({ draft: 95, final: 42 });
+    expect(klein.paid).toBeUndefined();
+  });
+
+  it('a project’s view prices its models, and marks one its service no longer lists', async () => {
+    await setUp({ openrouter: { apiKey: 'k' }, routes: { final: 'openrouter:acme/retired-model' }, allowed: ['openrouter:google/gemini-2.5-flash-image'] });
+    const view = await status();
+    expect(view.models.draft?.price?.perImage.draft).toEqual({ min: 0.001146, max: 0.001146 });
+    expect(view.models.allowed[0]).toMatchObject({ ref: 'openrouter:google/gemini-2.5-flash-image', price: { perImage: { final: { min: 0.039, max: 0.039 } } } });
+    expect(view.models.allowed[0]!.offered).toBeUndefined();
+    expect(view.models.final).toMatchObject({ ref: 'openrouter:acme/retired-model', offered: false });
   });
 });
 

@@ -1,4 +1,5 @@
-import type { ImageGenAspect, ImageGenModelOption, ImageGenQuality } from '@sitewright/schema';
+import type { ImageGenAspect, ImageGenModelOption, ImageGenModelPrice, ImageGenQuality } from '@sitewright/schema';
+import { priceFromEndpoints, resolutionFor } from './openrouter-pricing.js';
 import {
   ImageGenProviderError,
   isDefiniteRefusal,
@@ -27,6 +28,15 @@ const CATALOG_TTL_MS = 10 * 60 * 1000;
 const CATALOG_TIMEOUT_MS = 15_000;
 /** How long a failed read is remembered: a catalog that is down answers at once, not after another timeout. */
 const CATALOG_FAILURE_TTL_MS = 60_000;
+/**
+ * How long a model's published prices are reused. They change rarely, and reading them takes a request per model
+ * (the catalog carries none), so an admin opening the model list does not send sixty requests every time.
+ */
+const PRICES_TTL_MS = 6 * 60 * 60 * 1000;
+/** How many models' prices are read at once. */
+const PRICES_CONCURRENCY = 6;
+/** How long one model's price read may take. */
+const PRICE_TIMEOUT_MS = 10_000;
 /** Reference images are sent inline (data URIs) — OpenRouter never fetches a URL of ours. */
 const REFERENCE_MAX_SIDE = 1536;
 /** Attribution headers OpenRouter asks apps to send (as the AI assistant does). Never seen by a site's visitors. */
@@ -53,6 +63,11 @@ export class OpenRouterImageClient implements ImageGenClient {
   private catalog: { at: number; models: Map<string, OpenRouterImageModel> } | null = null;
   private inflight: Promise<Map<string, OpenRouterImageModel>> | null = null;
   private failed: { at: number; error: ImageGenProviderError } | null = null;
+  /** Each model's price, and until when it is reused (a failed read keeps the price held before, for a minute). */
+  private readonly priceCache = new Map<string, { price: ImageGenModelPrice | null; until: number }>();
+  private readonly priceReads = new Map<string, Promise<ImageGenModelPrice | null>>();
+  private priceSlots = 0;
+  private readonly priceQueue: Array<() => void> = [];
 
   constructor(
     private readonly fetchFn: FetchFn = fetch,
@@ -70,9 +85,80 @@ export class OpenRouterImageClient implements ImageGenClient {
         label: m.name,
         ...(m.description ? { description: m.description } : {}),
         maxReferences: m.references.max,
-        priceNote: 'priced per image by OpenRouter; each result reports what it cost',
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
+  }
+
+  /**
+   * Each model's price per image, from its endpoints (one request per model, {@link PRICES_CONCURRENCY} at a time,
+   * each reused for {@link PRICES_TTL_MS}). ★ It answers at once with what it holds — a price past its time too, while
+   * a fresh one is read — and waits at most `waitMs` for the prices it does not hold, so a slow OpenRouter never
+   * holds up the page asking. The reads go on after it answers and fill the cache; `pending` says some are still
+   * running. A read that fails keeps the price held before (read again a minute later).
+   */
+  async prices(ids: readonly string[], waitMs: number): Promise<{ prices: Map<string, ImageGenModelPrice>; pending: boolean }> {
+    const catalog = await this.readCatalog();
+    const todo = [...new Set(ids)].filter((id) => catalog.has(id));
+    const found = new Map<string, ImageGenModelPrice>();
+    /** Reads of prices not held at all — the only ones worth waiting for (a held price past its time answers now). */
+    const missing: Array<Promise<void>> = [];
+    for (const id of todo) {
+      const held = this.priceCache.get(id);
+      if (held?.price) found.set(id, held.price);
+      if (held && this.now() < held.until) continue;
+      const read = this.readPrice(catalog.get(id)!);
+      if (!held?.price) {
+        missing.push(
+          read.then((price) => {
+            if (price) found.set(id, price);
+          }),
+        );
+      }
+    }
+    if (missing.length > 0 && waitMs > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.all(missing), new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs)))]);
+      clearTimeout(timer);
+    }
+    return { prices: new Map(found), pending: todo.some((id) => !found.has(id) && this.priceReads.has(id)) };
+  }
+
+  /** Reads one model's price (one read per model at a time, a few models at once) and keeps it. Never rejects. */
+  private readPrice(model: OpenRouterImageModel): Promise<ImageGenModelPrice | null> {
+    let read = this.priceReads.get(model.id);
+    if (!read) {
+      read = this.inPriceSlot(async () => {
+        let price: ImageGenModelPrice | null = null;
+        try {
+          const res = await call(this.fetchFn, `${API}/images/models/${model.id}/endpoints`, {
+            headers: { ...ATTRIBUTION },
+            signal: AbortSignal.timeout(PRICE_TIMEOUT_MS),
+          });
+          price = priceFromEndpoints(enumValues(model.params.resolution), parseJson(await readAnswer(res, 'OpenRouter', 1024 * 1024)));
+        } catch {
+          // No price is a missing price, never an error: the model can still be chosen.
+        }
+        if (price) this.priceCache.set(model.id, { price, until: this.now() + PRICES_TTL_MS });
+        else this.priceCache.set(model.id, { price: this.priceCache.get(model.id)?.price ?? null, until: this.now() + CATALOG_FAILURE_TTL_MS });
+        return price ?? this.priceCache.get(model.id)!.price;
+      }).finally(() => this.priceReads.delete(model.id));
+      this.priceReads.set(model.id, read);
+    }
+    return read;
+  }
+
+  /** Runs `work` once fewer than {@link PRICES_CONCURRENCY} price reads are running. */
+  private async inPriceSlot<T>(work: () => Promise<T>): Promise<T> {
+    if (this.priceSlots >= PRICES_CONCURRENCY) await new Promise<void>((resolve) => this.priceQueue.push(resolve));
+    else this.priceSlots++;
+    try {
+      return await work();
+    } finally {
+      // Hand the slot straight to the next waiting read, or give it back.
+      const next = this.priceQueue.shift();
+      if (next) next();
+      else this.priceSlots--;
+    }
   }
 
   async referenceLimits(model: string, signal?: AbortSignal): Promise<ReferenceLimits | null> {
@@ -212,23 +298,17 @@ export function parseModel(raw: unknown): OpenRouterImageModel | null {
   };
 }
 
-/** Resolution tiers in ascending order, as the Image API names them. */
-const RESOLUTIONS = ['512', '768', '1K', '1.5K', '2K', '2.5K', '3.5K', '4K', '8K'];
-const WANTED_RESOLUTION: Readonly<Record<ImageGenQuality, string>> = { draft: '1K', final: '2K' };
-
-/** The size fields a model takes: its closest aspect ratio, and the resolution tier nearest the quality's. */
+/**
+ * The size fields a model takes: its closest aspect ratio, and the resolution tier for the quality (see
+ * {@link resolutionFor} — the tier its price is worked out at, too).
+ */
 export function requestShape(model: OpenRouterImageModel | undefined, aspect: ImageGenAspect, quality: ImageGenQuality): Record<string, string> {
   if (!model) return {};
   const out: Record<string, string> = {};
   const ratios = enumValues(model.params.aspect_ratio).filter((v) => /^\d+:\d+$/.test(v));
   if (ratios.length > 0) out.aspect_ratio = closestRatio(aspect, ratios);
-  const tiers = enumValues(model.params.resolution).filter((v) => RESOLUTIONS.includes(v));
-  if (tiers.length > 0) {
-    const want = RESOLUTIONS.indexOf(WANTED_RESOLUTION[quality]);
-    // The largest tier not above the one wanted, else the smallest there is.
-    const sorted = [...tiers].sort((a, b) => RESOLUTIONS.indexOf(a) - RESOLUTIONS.indexOf(b));
-    out.resolution = [...sorted].reverse().find((t) => RESOLUTIONS.indexOf(t) <= want) ?? sorted[0]!;
-  }
+  const tier = resolutionFor(enumValues(model.params.resolution), quality);
+  if (tier) out.resolution = tier;
   return out;
 }
 

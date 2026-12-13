@@ -24,6 +24,16 @@ The running version of an instance is reported at `GET /version` (baked into the
   machine-readable marking the EU AI Act asks for), a mark every size the site serves keeps. A day's allowance is
   claimed before the service is called; a request the service refuses gives its slot back, one that fails in a way
   that may still have been charged does not.
+- **What an AI image costs, before it is made.** System Settings → AI images shows every model's price for a draft
+  and for a final. OpenRouter prices come from the prices it publishes, read again every six hours; Cloudflare prices
+  come from its rates, including how many images its free daily allowance covers. Each model also shows what its
+  images have actually cost on average over the last 90 days. A few recommended models come first, each saying what
+  it is for: free drafts, free finals, budget, balanced, lettering and premium. Every other model is behind "Show
+  all", cheapest first. A new set-up lets requests name the recommended models worth naming (budget, balanced and
+  lettering, never premium). A chosen model its service no longer lists is called out, so an administrator can
+  replace it. OpenRouter finals now ask for 1.5K instead of 2K where a model offers it: about 2.4 megapixels, close
+  to a Cloudflare final, for $0.07 instead of $0.10 on FLUX 3 Image. A project's AI images tile and
+  `get_image_generation` show each model's price too.
 
 ### Changed
 

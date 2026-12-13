@@ -6,13 +6,14 @@ import { MediaAltSchema, MediaFolderSchema, type ImageAsset } from './media.js';
  * AI IMAGE GENERATION — images made by a generative model, stored as ordinary media assets.
  *
  * Who decides what:
- *  - The INSTANCE ADMIN sets the services up (System Settings → Image generation): the accounts, which model
- *    serves each quality, which further models may be named, and how many images a project may make a day.
- *  - A PROJECT MEMBER decides whether the project uses generated images at all, with a switch only a person in
- *    the editor can turn on — never an agent or an API key (the user's rule: no rule set an agent could follow
- *    covers every case, so the choice stays with the people working on the project).
- *  - The AGENT (or the member) says what it needs — draft or final, the shape, reference images — and the
- *    server picks the model. It may name a model only from the admin's list.
+ *  - The INSTANCE ADMIN sets the services up (System Settings → AI Assistant → AI images): the accounts, which
+ *    model serves each quality, which further models may be named, and how many images a project may make a day.
+ *  - The AGENCY (an admin or a developer) decides whether a project uses generated images at all, with a switch
+ *    only a person in the editor can turn — never an agent or an API key. A project with its own AI agent key lets
+ *    its members switch it too.
+ *  - The AGENT makes an image only when the person it works for asks (its instructions say so). It says what it
+ *    needs — draft or final, the shape, reference images — and the server picks the model. It may name a model
+ *    only from the admin's list.
  */
 
 export const IMAGE_GEN_PROVIDERS = ['cloudflare', 'openrouter'] as const;
@@ -88,20 +89,128 @@ export const ImageGenerateRequestSchema = z.object({
 });
 export type ImageGenerateRequest = z.infer<typeof ImageGenerateRequestSchema>;
 
+/** An amount in USD: the lowest and the highest it can come to (the same when the price is exact). */
+export interface ImageGenCost {
+  min: number;
+  max: number;
+}
+
+/**
+ * What one image from a model costs, worked out BEFORE it is made from the service's published prices — the price
+ * past any free allowance. Each result still reports what it really cost (OpenRouter), and that is what is recorded.
+ */
+export interface ImageGenModelPrice {
+  /** One image of each quality, at the size that quality asks for; null when it cannot be known up front (priced by tokens). */
+  perImage: Record<ImageGenQuality, ImageGenCost | null>;
+  /** Charged on top for each reference image, when the service charges for them. */
+  perReference?: ImageGenCost;
+  /** Reference images cost extra, by an amount not worked out here. */
+  referencesExtra?: boolean;
+  /** It is priced by the tokens an image takes — why a quality's price can be null. */
+  byTokens?: boolean;
+  /** Images of each quality a day that cost nothing (Cloudflare's free allowance, were this the only model used). */
+  freePerDay?: Record<ImageGenQuality, number>;
+}
+
 /** A model as a person or an agent chooses it. */
 export interface ImageGenModelSummary {
   ref: ImageGenModelRef;
   label: string;
   /** How many reference images it takes (0 = none). */
   maxReferences: number;
+  /** What an image costs, when the service's prices could be read. */
+  price?: ImageGenModelPrice;
+  /** False when its service's model list was read and the model is no longer in it — a request for it is refused. */
+  offered?: boolean;
 }
 
-/** A model the admin can pick, with what it costs where that is known up front. */
+/** A model the admin can pick, with what it costs. */
 export interface ImageGenModelOption extends ImageGenModelSummary {
   provider: ImageGenProvider;
   description?: string;
-  /** A plain sentence about the price, e.g. "≈ $0.0011 a 1024×1024 image; about 95 a day free". */
-  priceNote?: string;
+  /** What this platform has paid for it so far, per quality, as the service reported each image's cost. */
+  paid?: Partial<Record<ImageGenQuality, { averageUsd: number; images: number }>>;
+}
+
+/**
+ * A model to suggest to an administrator who does not know the field: a few choices that cover what a website needs,
+ * with what each is for. ★ Only a model its service still lists is shown, so an entry that goes stale disappears
+ * rather than misleads; revisit the list when the services' catalogs move on.
+ */
+export interface ImageGenRecommendation {
+  ref: ImageGenModelRef;
+  /** What it is for, in a word or two: "Free drafts", "Balanced". */
+  pick: string;
+  /** The qualities it suits. */
+  for: readonly ImageGenQuality[];
+  /** Why, in one sentence an administrator can act on. */
+  why: string;
+  /** The one to choose when unsure, for each of its qualities. */
+  star?: boolean;
+  /** Ticked in a new set-up's list of models a request may name — those worth naming, never the costliest. */
+  allow?: boolean;
+}
+
+export const IMAGE_GEN_RECOMMENDED: readonly ImageGenRecommendation[] = [
+  {
+    ref: 'cloudflare:@cf/black-forest-labs/flux-2-klein-4b',
+    pick: 'Free drafts',
+    for: ['draft'],
+    star: true,
+    why: "Quick sketches to try ideas, within Cloudflare's free daily allowance.",
+  },
+  {
+    ref: 'cloudflare:@cf/black-forest-labs/flux-2-klein-9b',
+    pick: 'Free finals',
+    for: ['final'],
+    why: "Finals at no cost while the day's free allowance lasts (a handful a day), then billed by Cloudflare.",
+  },
+  {
+    ref: 'openrouter:black-forest-labs/flux-3-image-klein',
+    pick: 'Budget',
+    for: ['draft', 'final'],
+    allow: true,
+    why: 'The small FLUX 3 model: about a cent an image, and it keeps a subject from reference images.',
+  },
+  {
+    ref: 'openrouter:black-forest-labs/flux-3-image',
+    pick: 'Balanced',
+    for: ['final'],
+    star: true,
+    allow: true,
+    why: "Black Forest Labs' flagship: sharp, true to the prompt, up to 10 reference images — good value for a site's photos.",
+  },
+  {
+    ref: 'openrouter:qwen/qwen-image-3',
+    pick: 'Lettering',
+    for: ['final'],
+    allow: true,
+    why: 'Renders text in an image precisely (signs, posters, labels) — the model to name when an image needs words.',
+  },
+  {
+    ref: 'openrouter:google/gemini-nano-banana-3',
+    pick: 'Premium',
+    for: ['final'],
+    why: "Google's newest image model, for edits from many reference images (up to 14).",
+  },
+];
+
+/** "$0.07", "$0.0011", "$1.20" — a price as people read it. */
+export function formatUsd(usd: number): string {
+  if (usd <= 0) return '$0';
+  if (usd < 0.0001) return '<$0.0001';
+  if (usd < 0.01) return `$${Number(usd.toPrecision(2))}`;
+  const cents = usd.toFixed(3);
+  return `$${cents.endsWith('0') ? cents.slice(0, -1) : cents}`;
+}
+
+/** "$0.07", "$0.04–0.06", "up to $0.001" — or null when it is not known up front. */
+export function formatImageGenCost(cost: ImageGenCost | null | undefined): string | null {
+  if (!cost) return null;
+  const low = formatUsd(cost.min);
+  const high = formatUsd(cost.max);
+  if (low === high) return low;
+  return cost.min <= 0 ? `up to ${high}` : `${low}–${high.slice(1)}`;
 }
 
 /** `GET /admin/image-generation/models` */
@@ -109,6 +218,8 @@ export interface ImageGenModelsView {
   models: ImageGenModelOption[];
   /** A service whose list could not be read (its models are then missing above). */
   errors?: Array<{ provider: ImageGenProvider; error: string }>;
+  /** Some prices are still being read (a cold cache, a slow service): asking again in a few seconds shows them. */
+  pricesPending?: boolean;
 }
 
 /** `PUT /admin/image-generation` — a section `null` removes it, an omitted one keeps what is stored. */

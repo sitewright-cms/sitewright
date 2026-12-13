@@ -1,4 +1,4 @@
-import type { ImageGenModelOption } from '@sitewright/schema';
+import { IMAGE_GEN_QUALITIES, type ImageGenModelOption, type ImageGenModelPrice, type ImageGenQuality } from '@sitewright/schema';
 import { dimensionsFor } from '../dimensions.js';
 import {
   ImageGenProviderError,
@@ -91,13 +91,22 @@ export const CLOUDFLARE_MODELS: Readonly<Record<string, CloudflareModel>> = {
   },
 };
 
-/** "≈ $0.0011 a 1024×1024 image; about 95 a day free". */
-function priceNote(m: CloudflareModel): string {
-  const n = m.neurons(1024, 1024);
-  const usd = n * NEURON_USD;
-  const free = Math.floor(FREE_NEURONS_PER_DAY / n);
-  const money = usd < 0.01 ? usd.toFixed(4) : usd.toFixed(3);
-  return `≈ $${money} a 1024×1024 image; ${free > 0 ? `about ${free} a day` : 'none'} within the free daily allowance`;
+/**
+ * What one image of each quality costs past the free daily allowance (on Workers Paid), at the size that quality asks
+ * for (1:1), and how many a day the allowance covers were this the only model used.
+ */
+function cloudflarePrice(m: CloudflareModel): ImageGenModelPrice {
+  const perImage = {} as ImageGenModelPrice['perImage'];
+  const freePerDay = {} as Record<ImageGenQuality, number>;
+  for (const q of IMAGE_GEN_QUALITIES) {
+    const { width, height } = dimensionsFor('1:1', q, m.maxSide);
+    const neurons = m.neurons(width, height);
+    const usd = Math.round(neurons * NEURON_USD * 1_000_000) / 1_000_000;
+    perImage[q] = { min: usd, max: usd };
+    freePerDay[q] = Math.floor(FREE_NEURONS_PER_DAY / neurons);
+  }
+  // FLUX.2 charges for each reference image's tiles too (Cloudflare's rate card); that is not worked out here.
+  return { perImage, freePerDay, ...(m.style === 'flux2' && m.maxReferences > 0 ? { referencesExtra: true } : {}) };
 }
 
 export class CloudflareImageClient implements ImageGenClient {
@@ -112,8 +121,18 @@ export class CloudflareImageClient implements ImageGenClient {
       label: m.label,
       description: m.description,
       maxReferences: m.maxReferences,
-      priceNote: priceNote(m),
+      price: cloudflarePrice(m),
     }));
+  }
+
+  /** Worked out from the rates, so always known at once (its list carries the same prices). */
+  async prices(ids: readonly string[]): Promise<{ prices: Map<string, ImageGenModelPrice>; pending: boolean }> {
+    const prices = new Map<string, ImageGenModelPrice>();
+    for (const id of ids) {
+      const m = CLOUDFLARE_MODELS[id];
+      if (m) prices.set(id, cloudflarePrice(m));
+    }
+    return { prices, pending: false };
   }
 
   async referenceLimits(model: string): Promise<ReferenceLimits | null> {

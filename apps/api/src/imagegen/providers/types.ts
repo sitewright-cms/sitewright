@@ -1,4 +1,4 @@
-import type { ImageGenAspect, ImageGenModelOption, ImageGenProvider, ImageGenQuality } from '@sitewright/schema';
+import type { ImageGenAspect, ImageGenModelOption, ImageGenModelPrice, ImageGenProvider, ImageGenQuality } from '@sitewright/schema';
 
 /** The fetch surface the clients use (tests pass a fake). */
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
@@ -61,6 +61,11 @@ export interface ImageGenClient {
   models(signal?: AbortSignal): Promise<ImageGenModelOption[]>;
   /** The reference limits of one model, or null when the model is not one this service offers. */
   referenceLimits(model: string, signal?: AbortSignal): Promise<ReferenceLimits | null>;
+  /**
+   * What an image costs on each of the given models (the service's own ids), where its prices are known — waiting at
+   * most `waitMs` for those still being read. A model missing from the answer has no known price (yet: `pending`).
+   */
+  prices(models: readonly string[], waitMs: number): Promise<{ prices: Map<string, ImageGenModelPrice>; pending: boolean }>;
   generate(input: GenerateInput, creds: ImageGenCredentials, signal?: AbortSignal): Promise<GeneratedImage>;
   /** Checks the credentials with a call that costs nothing. Throws an {@link ImageGenProviderError} when refused. */
   test(creds: ImageGenCredentials, signal?: AbortSignal): Promise<void>;

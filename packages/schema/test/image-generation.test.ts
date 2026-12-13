@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   IMAGE_GEN_DEFAULT_DAILY_LIMITS,
   IMAGE_GEN_DEFAULT_ROUTES,
+  IMAGE_GEN_MAX_ALLOWED_MODELS,
   IMAGE_GEN_MAX_REFERENCES,
+  IMAGE_GEN_RECOMMENDED,
+  formatImageGenCost,
+  formatUsd,
   ImageAssetSchema,
   ImageGenAdminInputSchema,
   ImageGenerateRequestSchema,
@@ -26,6 +30,31 @@ describe('image generation schema', () => {
     }
     // The defaults are themselves valid references.
     for (const ref of Object.values(IMAGE_GEN_DEFAULT_ROUTES)) expect(ImageGenModelRefSchema.parse(ref)).toBe(ref);
+  });
+
+  it('writes a price as people read it: cents to the tenth, fractions of a cent to two figures, a range once', () => {
+    expect(formatUsd(0.07)).toBe('$0.07');
+    expect(formatUsd(0.1)).toBe('$0.10');
+    expect(formatUsd(0.048)).toBe('$0.048');
+    expect(formatUsd(0.607)).toBe('$0.607');
+    expect(formatUsd(0.001146)).toBe('$0.0011');
+    expect(formatUsd(0.0075)).toBe('$0.0075');
+    expect(formatUsd(1.2)).toBe('$1.20');
+    expect(formatUsd(0)).toBe('$0');
+    expect(formatUsd(0.00000005)).toBe('<$0.0001'); // never "$5e-8"
+    expect(formatImageGenCost({ min: 0.04, max: 0.06 })).toBe('$0.04–0.06');
+    expect(formatImageGenCost({ min: 0.0701, max: 0.0704 })).toBe('$0.07'); // the same once written
+    expect(formatImageGenCost({ min: 0, max: 0.001 })).toBe('up to $0.001'); // a charge only some endpoints make
+    expect(formatImageGenCost(null)).toBeNull();
+  });
+
+  it('recommends a few valid models: a starred one per quality, and never more to allow than the list holds', () => {
+    for (const rec of IMAGE_GEN_RECOMMENDED) expect(ImageGenModelRefSchema.parse(rec.ref)).toBe(rec.ref);
+    expect(new Set(IMAGE_GEN_RECOMMENDED.map((r) => r.ref)).size).toBe(IMAGE_GEN_RECOMMENDED.length);
+    for (const q of ['draft', 'final'] as const) expect(IMAGE_GEN_RECOMMENDED.filter((r) => r.star && r.for.includes(q)), q).toHaveLength(1);
+    expect(IMAGE_GEN_RECOMMENDED.filter((r) => r.allow).length).toBeLessThanOrEqual(IMAGE_GEN_MAX_ALLOWED_MODELS);
+    // The free models are what the qualities use by default; recommending them must not contradict that.
+    expect(IMAGE_GEN_RECOMMENDED.find((r) => r.ref === IMAGE_GEN_DEFAULT_ROUTES.draft)?.for).toContain('draft');
   });
 
   it('defaults a request to a square draft and bounds what it may carry', () => {

@@ -1,4 +1,4 @@
-import { and, count, eq, sql } from 'drizzle-orm';
+import { and, count, eq, gte, isNotNull, sql } from 'drizzle-orm';
 import {
   IMAGE_GEN_DEFAULT_DAILY_LIMITS,
   IMAGE_GEN_QUALITIES,
@@ -26,6 +26,9 @@ interface Secrets {
   cloudflareToken?: string;
   openrouterKey?: string;
 }
+
+/** How far back "what it cost on average" looks: long enough to have images, short enough to follow price changes. */
+export const PAID_WINDOW_DAYS = 90;
 
 /** The UTC day a moment falls in, as the daily limits count it. */
 export function utcDay(at: Date): string {
@@ -164,6 +167,26 @@ export class ImageGenRepository {
   /** It may have been made (and charged): the claim stays, counting against the day. */
   async fail(id: string): Promise<void> {
     await this.db.update(imageGenerations).set({ status: 'failed' }).where(eq(imageGenerations.id, id));
+  }
+
+  /**
+   * What each model's images cost on average over the last {@link PAID_WINDOW_DAYS} days, per quality, across every
+   * project — from the costs the services reported (OpenRouter does; Cloudflare does not, so its models have none).
+   */
+  async averageCosts(at = new Date()): Promise<Array<{ provider: string; model: string; quality: string; averageUsd: number; images: number }>> {
+    const since = new Date(at.getTime() - PAID_WINDOW_DAYS * 86_400_000);
+    const rows = await this.db
+      .select({
+        provider: imageGenerations.provider,
+        model: imageGenerations.model,
+        quality: imageGenerations.quality,
+        micros: sql<number>`avg(${imageGenerations.costMicros})`,
+        images: count(),
+      })
+      .from(imageGenerations)
+      .where(and(eq(imageGenerations.status, 'done'), isNotNull(imageGenerations.costMicros), gte(imageGenerations.createdAt, since)))
+      .groupBy(imageGenerations.provider, imageGenerations.model, imageGenerations.quality);
+    return rows.map((r) => ({ provider: r.provider, model: r.model, quality: r.quality, averageUsd: Math.round(Number(r.micros)) / 1_000_000, images: r.images }));
   }
 
   /** Images claimed today per quality. */

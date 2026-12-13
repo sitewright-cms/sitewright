@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import type { ThumbFormat } from './sizes.js';
+import { provenanceXmpFor } from './provenance.js';
 
 // Originals can be large (retina photos, 2400px+), so allow a higher pixel ceiling than the
 // old fixed-variant path. Still bounded to stop a decompression bomb.
@@ -65,10 +66,14 @@ export async function generateThumbnail(
   // that tag, so the stored original looks upright — but sharp ignores it unless asked AND strips
   // metadata on encode, so an unrotated thumbnail is sideways *and* has lost the tag that would have
   // let the browser correct it. Every derived size then contradicts the original it came from.
-  const pipe = sharp(input, { ...SHARP_OPTIONS, animated: readAnimated, autoOrient: true }).resize({
+  let pipe = sharp(input, { ...SHARP_OPTIONS, animated: readAnimated, autoOrient: true }).resize({
     width,
     withoutEnlargement: true,
   });
+  // The encode strips metadata (see above). An image that declares it was made by a generative model
+  // keeps declaring it in every size served (see provenance.ts); nothing else of the source's is kept.
+  const provenance = provenanceXmpFor(meta);
+  if (provenance) pipe = pipe.withXmp(provenance);
   const encoded = format === 'avif' ? pipe.avif({ quality }) : pipe.webp({ quality });
   const { data, info } = await encoded.toBuffer({ resolveWithObject: true });
 

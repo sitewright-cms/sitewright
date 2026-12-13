@@ -27,6 +27,7 @@ export * from './project-export.js';
 export * from './screenshot-viewports.js';
 export * from './snippet.js';
 export * from './stock.js';
+export * from './image-generation.js';
 export * from './template.js';
 export * from './translation.js';
 export * from './website.js';

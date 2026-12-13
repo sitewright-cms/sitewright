@@ -1,4 +1,9 @@
 import type {
+  ImageGenAdminInput,
+  ImageGenAdminView,
+  ImageGenModelsView,
+  ImageGenProvider,
+  ProjectImageGenView,
   CaptchaPublic,
   ProjectRankings,
   SearchPerformanceAvailability,
@@ -2597,6 +2602,14 @@ export const api = {
 
   // --- per-project AI assistant config ("bring your own agent") ---
   /** The project's own agent (secret masked), and whether THIS viewer may flip "Use Built-In Agent" (staff). */
+  /** AI image generation: the instance's services and models (admin), and a project's switch. */
+  getImageGenAdmin: () => request<ImageGenAdminView>('GET', '/admin/image-generation'),
+  putImageGenAdmin: (body: ImageGenAdminInput) => request<ImageGenAdminView>('PUT', '/admin/image-generation', body),
+  getImageGenModels: () => request<ImageGenModelsView>('GET', '/admin/image-generation/models'),
+  testImageGen: (provider: ImageGenProvider) => request<{ ok: boolean; error?: string }>('POST', '/admin/image-generation/test', { provider }),
+  getProjectImageGen: (projectId: string) => request<ProjectImageGenView>('GET', `/projects/${projectId}/image-generation`),
+  /** Only a member in the editor may switch it (the server refuses every token). */
+  setProjectImageGen: (projectId: string, enabled: boolean) => request<ProjectImageGenView>('PUT', `/projects/${projectId}/image-generation`, { enabled }),
   getAiConfig: (projectId: string) =>
     request<{ aiConfig: AiConfigView | null; canSetBuiltIn?: boolean }>('GET', `/projects/${projectId}/ai-config`),
   /** "Use Built-In Agent": the platform's assistant on this project. Agency staff only (the server refuses others). */

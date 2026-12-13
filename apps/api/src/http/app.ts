@@ -479,6 +479,11 @@ import { dataFeedChannels, exportDataFeeds, importDataFeeds } from '../social/tr
 import { JsonSnapshotCache } from '../social/json-snapshot-cache.js';
 import { isPostChannel } from '@sitewright/schema';
 import { registerSocialRoutes } from '../social/routes.js';
+import { registerImageGenRoutes } from '../imagegen/routes.js';
+import { ImageGenRepository } from '../imagegen/repo.js';
+import { ImageGenService } from '../imagegen/service.js';
+import { CloudflareImageClient } from '../imagegen/providers/cloudflare.js';
+import { OpenRouterImageClient } from '../imagegen/providers/openrouter.js';
 import { SOCIAL_PROVIDERS } from '../social/providers/index.js';
 import { ApiProviderStore } from '../providers/store.js';
 import { apiProviderCatalog } from '../providers/catalog.js';
@@ -492,6 +497,7 @@ import {
   type ApiKeyCapability,
   type ContentKind,
   type MemberTokenCapability,
+  users,
 } from '../db/schema.js';
 
 const SESSION_COOKIE = 'sw_session';
@@ -1923,6 +1929,8 @@ export interface AppOptions {
   onSocialService?: (service: import('../social/service.js').SocialFeedService) => void;
   /** @internal test seam — the pinned fetch RSS feeds and article pages are read through. */
   socialRssFetch?: (url: string, opts: import('../import/pinned-fetch.js').PinnedOptions) => Promise<import('../import/pinned-fetch.js').PinnedResult>;
+  /** @internal test seam — the transport the image-generation services (Cloudflare, OpenRouter) are called through. */
+  imageGenFetch?: import('../imagegen/providers/types.js').FetchFn;
   /** @internal test seam — the transport Google and Bing (search engine accounts) are called through. */
   webmasterFetch?: import('../payments/executor.js').FetchLike;
   /** How long an untouched preview build / source reference survives. Default 30 days; 0 disables. */
@@ -7048,7 +7056,15 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       ctx: ProjectContext,
       projectSlug: string,
       buffer: Buffer,
-      meta: { filename: string; mimetype: string; folder?: string; alt?: string; attribution?: MediaAsset['attribution'] },
+      meta: {
+        filename: string;
+        mimetype: string;
+        folder?: string;
+        alt?: string;
+        attribution?: MediaAsset['attribution'];
+        /** How a generative model made it (image generation only). */
+        generated?: ImageAsset['generated'];
+      },
       storeOpts?: { cap?: number },
     ): Promise<ImageAsset> {
       const assetId = await mintAssetId(ctx);
@@ -7095,6 +7111,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           url: `/media/${projectSlug}/${stored.storedName}`,
           ...altField(meta.alt),
           ...(meta.attribution ? { attribution: meta.attribution } : {}),
+          ...(meta.generated ? { generated: meta.generated } : {}),
         });
         return (await contentRepo.put(ctx, 'media', assetId, asset)) as ImageAsset;
       } catch (err) {
@@ -8140,6 +8157,35 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       isWriter: (ctx) => WRITE_ROLES.has(ctx.role),
       stockService,
       createMediaAsset,
+      rl,
+    });
+
+    // AI image generation (Cloudflare Workers AI, OpenRouter): set up by the instance admin, switched on per project
+    // by a member in the editor, and stored as ordinary media assets carrying the AI marker. See ../imagegen.
+    const imageGenFetch = opts.imageGenFetch ?? ((url: string, init?: RequestInit) => fetch(url, init));
+    const imageGenService = new ImageGenService({
+      repo: new ImageGenRepository(db, opts.encryptionKey),
+      clients: { cloudflare: new CloudflareImageClient(imageGenFetch), openrouter: new OpenRouterImageClient(imageGenFetch) },
+      assistantOpenRouterKey: async () => {
+        const ai = await instanceSettingsRepo.getAiConfig().catch(() => null);
+        return ai?.provider === 'openrouter' && ai.apiKey ? ai.apiKey : null;
+      },
+      readImage: async (ctx, slug, assetId) => {
+        const asset = (await contentRepo.get(ctx, 'media', assetId).catch(() => null)) as MediaAsset | null;
+        if (!asset || asset.kind !== 'image' || asset.format === 'svg' || !asset.original) return null;
+        return storage.readStored(slug, asset.id, asset.original).catch(() => null);
+      },
+      storeImage: (ctx, slug, buffer, meta) => createMediaAsset(ctx, slug, buffer, meta),
+      userEmail: async (userId) => {
+        const [row] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId));
+        return row?.email ?? null;
+      },
+    });
+    registerImageGenRoutes(app, {
+      service: imageGenService,
+      resolveProject,
+      isWriter: (ctx) => WRITE_ROLES.has(ctx.role),
+      requireInstanceAdmin,
       rl,
     });
 

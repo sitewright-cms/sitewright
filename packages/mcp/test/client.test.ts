@@ -325,6 +325,21 @@ describe('SitewrightClient', () => {
     expect(JSON.parse(String(calls[3]!.init!.body))).toEqual({ provider: 'openverse', id: 'ov1', alt: 'a cat' });
   });
 
+  it('reads the image switch and generates with a preview', async () => {
+    const result = { item: { id: 'g1' }, generation: { ref: 'cloudflare:m' }, preview: { mimeType: 'image/webp', base64: 'x' } };
+    const { client, calls } = await introspected((input) => {
+      if (input.endsWith('/api-key/self')) return { status: 200, body: JSON.stringify(scope) };
+      if (input.endsWith('/image-generation')) return { status: 200, body: JSON.stringify({ enabled: false }) };
+      if (input.includes('/images/generate')) return { status: 201, body: JSON.stringify(result) };
+      return { status: 404 };
+    });
+    expect(await client.imageGeneration()).toEqual({ enabled: false });
+    expect(await client.generateImage({ prompt: 'a cat', aspect: '3:2' })).toEqual(result);
+    const paths = calls.map((c) => `${c.init?.method} ${c.input.replace('https://cms.test', '')}`);
+    expect(paths.slice(1)).toEqual(['GET /projects/p1/image-generation', 'POST /projects/p1/images/generate?preview=1']);
+    expect(JSON.parse(String(calls[2]!.init!.body))).toEqual({ prompt: 'a cat', aspect: '3:2' });
+  });
+
   it('falls back to statusText when the error body is not JSON', async () => {
     const { client } = await introspected((input) =>
       input.endsWith('/api-key/self')

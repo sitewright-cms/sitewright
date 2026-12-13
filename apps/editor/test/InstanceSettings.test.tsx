@@ -51,6 +51,16 @@ vi.mock('../src/views/settings/SocialFeedsAdminSettings', async () => {
     }),
   };
 });
+// AI images have their own tests (ImageGeneration.test.tsx).
+vi.mock('../src/views/settings/ImageGenerationSettings', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
+  return {
+    ImageGenerationSettings: forwardRef(function ImageGenStub(_props, ref) {
+      useImperativeHandle(ref, () => ({ save: async () => undefined, validate: () => null }));
+      return <fieldset aria-label="AI images" />;
+    }),
+  };
+});
 // The instance-wide token list has its own tests; here it only has to open and close.
 vi.mock('../src/views/settings/MemberTokensAdminModal', () => ({
   MemberTokensAdminModal: ({ onClose }: { onClose: () => void }) => (

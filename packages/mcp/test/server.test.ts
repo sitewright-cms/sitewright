@@ -143,6 +143,12 @@ function fakeClient(overrides: Partial<Record<keyof SitewrightClient, unknown>> 
     stockProviders: vi.fn(async () => ({ providers: [{ name: 'openverse', available: true, requiresKey: false }] })),
     stockSearch: vi.fn(async () => ({ provider: 'openverse', page: 1, results: [{ provider: 'openverse', id: 'ov1', author: 'Ann' }] })),
     importStock: vi.fn(async () => ({ id: 'asset1', url: '/media/p/asset1/x.jpg' })),
+    imageGeneration: vi.fn(async () => ({ enabled: true, available: true, canSwitch: false, models: {}, today: { draft: { used: 1, limit: 40 }, final: { used: 0, limit: 10 } } })),
+    generateImage: vi.fn(async () => ({
+      item: { id: 'gen1', kind: 'image', url: '/media/p/gen1/ai-x.png', generated: { provider: 'cloudflare', model: 'm', quality: 'draft', prompt: 'x', createdAt: '2026-12-13T10:00:00.000Z' } },
+      generation: { ref: 'cloudflare:m', label: 'M', quality: 'draft', width: 1024, height: 1024, remaining: { draft: 39, final: 10 } },
+      preview: { mimeType: 'image/webp', base64: 'UklGRg==' },
+    })),
     importWebsite: vi.fn(async () => ({ ok: true, jobId: 'imp_1', status: 'running' })),
     importStatus: vi.fn(async () => ({ id: 'imp_1', url: 'https://x.test/', status: 'running', startedAt: Date.now() - 120_000, progress: ['crawl: 7 pages'] })),
     listMedia: vi.fn(async () => ({ items: [{ id: 'm1', kind: 'image', url: '/media/p/m1/x.webp', alt: '' }] })),
@@ -1566,6 +1572,37 @@ describe('createSitewrightMcpServer — stock over MCP', () => {
     expect((client as unknown as Record<string, ReturnType<typeof vi.fn>>).importStock).toHaveBeenCalledWith('openverse', 'ov1', 'a cat');
     expect((res.content as Array<{ text: string }>)[0]!.text).toContain('asset1');
     expect(res.isError).toBeFalsy();
+  });
+
+  it('generate_image needs content:write, forwards the request, and returns the asset with the preview as an image block', async () => {
+    const reader = fakeClient();
+    const r = await connect(reader, readScope);
+    expect((await r.callTool({ name: 'get_image_generation', arguments: {} })).isError).toBeFalsy();
+    const refused = await r.callTool({ name: 'generate_image', arguments: { prompt: 'a lighthouse' } });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toMatch(/content:write/);
+    expect(callsOf(reader).generateImage).not.toHaveBeenCalled();
+
+    const client = fakeClient();
+    const mcp = await connect(client, writeScope);
+    const res = await mcp.callTool({ name: 'generate_image', arguments: { prompt: 'a lighthouse', aspect: '16:9', quality: 'final', referenceImages: ['m1'], alt: 'Lighthouse' } });
+    expect(res.isError).toBeFalsy();
+    expect(callsOf(client).generateImage).toHaveBeenCalledWith({ prompt: 'a lighthouse', aspect: '16:9', quality: 'final', referenceImages: ['m1'], alt: 'Lighthouse' });
+    const blocks = res.content as Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+    expect(JSON.parse(blocks[0]!.text!)).toMatchObject({ item: { id: 'gen1', generated: { quality: 'draft' } }, generation: { remaining: { draft: 39 } } });
+    expect(blocks[0]!.text).not.toContain('UklGRg'); // the preview travels once, as the image
+    expect(blocks[1]).toEqual({ type: 'image', data: 'UklGRg==', mimeType: 'image/webp' });
+  });
+
+  it('generate_image passes the refusal on as a tool error — the switch is not the agent’s', async () => {
+    const off = 'AI image generation is switched off for this project. Only a project member can switch it on, in the editor.';
+    const client = fakeClient({ generateImage: vi.fn(() => Promise.reject(new SitewrightApiError(403, off))) });
+    const mcp = await connect(client, writeScope);
+    const res = await mcp.callTool({ name: 'generate_image', arguments: { prompt: 'x' } });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toBe(`Error 403: ${off}`);
+    const badAspect = await mcp.callTool({ name: 'generate_image', arguments: { prompt: 'x', aspect: '5:4' } });
+    expect(badAspect.isError).toBe(true);
   });
 
   it('rejects an unknown stock provider via inputSchema (no client call)', async () => {

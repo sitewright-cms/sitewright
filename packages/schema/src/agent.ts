@@ -517,13 +517,18 @@ Rungs: xs=150 sm=500 md=1000 lg=1600 xl=2400 (px wide). Pick the one that covers
   \`lg\` for a full-width band, \`xl\` only for a true full-bleed hero. A background with no \`?size=\` is
   the most common cause of the stutter above.
 
-IMAGES — three ways to bring one in, all self-hosted (never hotlink), then reference the returned
+IMAGES — the ways to bring one in, all self-hosted (never hotlink), then reference the returned
 media url in \`source\`:
 - STOCK: search_stock_images with provider "all" — it queries every enabled provider at once and
   interleaves the hits, so there is no need to call list_stock_providers first (do that only to
   explain a gap: openverse is always on; unsplash / pexels / pixabay need a key). Pass each
   hit's OWN \`provider\` back to import_stock_image with its id (downloaded, optimized, attributed);
   \`hasMore\` says whether page+1 is worth fetching.
+- AI-GENERATED: generate_image — only where the project's people switched AI images on (get_image_generation
+  says; you cannot switch it, so while it is off use the other ways). Describe subject, setting, composition,
+  style, light and colours; pass the box's aspect. quality "draft" (default) to try an idea, "final" for an
+  image you place — each counts against a daily allowance. referenceImages (media ids) keep a product, person
+  or style the same across images. Look at the preview it returns before you place it.
 - BY URL: import_media with a public https URL (downloaded + optimized, follows redirects). It takes ANY
   file the File Manager takes, not just images — see VIDEO / AUDIO / PDF / FONT FROM A URL below.
 - FROM YOUR OWN DISK, SMALL (<=256KB — an SVG logo, an icon, a favicon): upload_media with the bytes
@@ -2329,6 +2334,8 @@ export const MCP_TOOL_CATALOG: readonly McpToolMeta[] = [
   { name: 'list_revisions', description: "List a content entity's revision history (newest first: id, op, who, when).", capability: 'content:read' },
   { name: 'restore_revision', description: "Restore a content entity to an earlier revision (non-destructive; recreates a deleted entity).", capability: 'content:write' },
   { name: 'import_stock_image', description: "Import a stock photo into the project (downloaded, optimized, self-hosted with attribution).", capability: 'content:write' },
+  { name: 'get_image_generation', description: "Whether AI image generation is switched on for the project (only a member can, in the editor), its models and today's allowance.", capability: 'content:read' },
+  { name: 'generate_image', description: "Generate an image with an AI model into the media library, marked as AI-generated (only while the project's switch is on).", capability: 'content:write' },
   { name: 'import_media', description: "Import ANY file from a public https URL into the media library — the server downloads and self-hosts it and stores it as an upload would: images optimized (15MB), SVG sanitized, fonts usable (family/weight/style/fallback), video/audio playable, PDFs, documents and archives as downloads (200MB when the URL names the extension; 15MB without one). A media URL of this instance itself (another project's file) is copied from storage at full size. A 413 is not a dead end — download the file and use create_media_upload. Never leave an asset hotlinked because an import failed.", capability: 'content:write' },
   { name: 'import_image', description: "Same tool as import_media, under its original name (any file by public https URL, self-hosted). Prefer import_media.", capability: 'content:write' },
   { name: 'create_media_upload', description: "Upload LARGE local files (on YOUR disk): returns one-shot uploadUrls to send the files to yourself (curl -T), so the bytes never enter the conversation. `count` mints up to 50 tickets in one call; `alt` (one file) or `alts` (one per ticket) set alt text; family/weight/style/fallback describe a font. Use import_media when the file is already at a public URL; upload_media for something small. If the uploadUrl is unreachable from your sandbox, follow the ticket's ifUnreachable (the user uploads in the project's File Manager).", capability: 'content:write' },
@@ -2377,6 +2384,7 @@ export const CAPABILITY_MAP: readonly { need: string; where: string }[] = [
   { need: 'background texture / paper, fabric, noise, grid overlay pattern', where: 'search_textures — transparent tileable PNGs; returns names + copy-paste CSS (colour = a var(--sw-color-*) token; resolves in preview + exports)' },
   { need: 'fonts, colors, light/dark theme, spacing tokens', where: 'get_guide("design") + the COLORS/THEME notes in the core instructions' },
   { need: 'use a Google font / upload my own font / fix a font recorded at the wrong weight', where: 'search_google_fonts + select_google_font (self-hosted) · create_media_upload with family/weight · set_font_metadata — then identity.typography { source:"asset", assetId } (get_guide("design") FONTS)' },
+  { need: 'an AI-generated image / illustration', where: 'get_image_generation (switched on per project by its members, never by an agent) + generate_image — get_guide("images")' },
   { need: 'alt text for many images / a folder gallery that ships alt=""', where: 'set_media_alt({ items:[{ id, alt }] }) — or `alts` on create_media_upload at upload time; {{#sw-folder}} binds each asset\'s {{alt}}' },
   { need: 'upload MANY local files', where: 'create_media_upload({ count, alts? }) — up to 50 one-shot tickets per call (get_guide("images"))' },
   { need: 'store a gradient / shadow ramp / easing curve as a reusable token', where: 'identity.cssTokens — an open record of ANY CSS value → `--sw-<key>`; reference with var(). (colors/spacing/radii are open too, for values of THOSE kinds.)' },

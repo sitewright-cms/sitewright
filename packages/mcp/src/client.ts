@@ -6,7 +6,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { ScreenshotViewportName } from '@sitewright/schema';
+import type { ImageGenAspect, ImageGenerateResult, ImageGenQuality, ScreenshotViewportName } from '@sitewright/schema';
 
 /**
  * Bearer-token capabilities, as the MCP bridge knows them.
@@ -1327,6 +1327,24 @@ export class SitewrightClient {
       { provider, id, ...(alt ? { alt } : {}) },
     );
     return res.item;
+  }
+
+  /** The project's AI image switch, its models and today's allowance. */
+  async imageGeneration(): Promise<unknown> {
+    return this.request('GET', this.projectPath('/image-generation'));
+  }
+
+  /** Generate an image into the media library (with a small preview to look at). Refused while the project's switch is off. */
+  async generateImage(req: {
+    prompt: string;
+    quality?: ImageGenQuality;
+    aspect?: ImageGenAspect;
+    referenceImages?: string[];
+    model?: string;
+    alt?: string;
+    folder?: string;
+  }): Promise<ImageGenerateResult> {
+    return this.request<ImageGenerateResult>('POST', this.projectPath('/images/generate?preview=1'), req);
   }
 
   /** List the project's media assets (optionally filtered by kind). */

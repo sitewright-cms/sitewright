@@ -33,6 +33,15 @@ vi.mock('../src/api', () => ({
     // The security.txt drill-in lists pages for its contact picker.
     listPages: (p: string) => listPages(p),
     pruneThumbnails: () => Promise.resolve({ removed: 12 }),
+    // The AI images tile reads the project's switch (off, nothing set up on this instance).
+    getProjectImageGen: () =>
+      Promise.resolve({
+        enabled: false,
+        available: false,
+        models: { draft: null, final: null, allowed: [] },
+        today: { draft: { used: 0, limit: 40 }, final: { used: 0, limit: 10 } },
+        canSwitch: true,
+      }),
     // Staff see the Search engines tile (no platform account configured here).
     getSiteRegistration: () =>
       Promise.resolve({

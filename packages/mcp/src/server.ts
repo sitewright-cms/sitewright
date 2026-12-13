@@ -41,6 +41,12 @@ import {
   statsDay,
   shiftStatsDay,
   WebmasterServiceSchema,
+  IMAGE_GEN_ASPECTS,
+  IMAGE_GEN_QUALITIES,
+  IMAGE_GEN_PROMPT_MAX,
+  IMAGE_GEN_MAX_REFERENCES,
+  ImageGenModelRefSchema,
+  type ImageGenerateResult,
   type SearchPerformancePeriod,
   type GuideTopic,
   type ScreenshotViewportName,
@@ -339,12 +345,17 @@ async function run(fn: () => Promise<unknown>): Promise<ToolResult> {
   try {
     return ok(await fn());
   } catch (err) {
-    if (err instanceof SitewrightApiError) {
-      return { content: [{ type: 'text', text: `Error ${err.status}: ${err.message}` }], isError: true };
-    }
-    const message = err instanceof Error ? err.message : 'unknown error';
-    return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true };
+    return failure(err);
   }
+}
+
+/** A thrown error as an MCP tool error. */
+function failure(err: unknown): ToolResult {
+  if (err instanceof SitewrightApiError) {
+    return { content: [{ type: 'text', text: `Error ${err.status}: ${err.message}` }], isError: true };
+  }
+  const message = err instanceof Error ? err.message : 'unknown error';
+  return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true };
 }
 
 function toolError(text: string): ToolResult {
@@ -592,24 +603,27 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
 
   /** Gate a content tool on (connected ∧ capability — any one of them, given a list); returns an
    *  actionable message otherwise. */
+  /** Why this connection may not use a tool needing `cap` (any one, given a list) — a tool error — or null when it may. */
+  const denied = (cap: Capability | AccountCapability | readonly Capability[] | null): ToolResult | null => {
+    const scope = holder.scope;
+    if (!scope) {
+      return toolError('Not connected. Use the `login` tool, approve in your browser, then retry this action.');
+    }
+    const anyOf: readonly string[] = cap === null ? [] : typeof cap === 'string' ? [cap] : cap;
+    if (anyOf.length > 0 && !anyOf.some((c) => (scope.capabilities as string[]).includes(c))) {
+      const named = anyOf.map((c) => `“${c}”`).join(' or ');
+      return toolError(
+        isMemberScope(scope)
+          ? `Your member token lacks the ${named} capability — it has to be minted with it (Account → Access keys).`
+          : `Your connection to project ${scope.projectId} (role ${scope.role}) lacks the ${named} capability — re-connect with the right scope via the \`login\` tool.`,
+      );
+    }
+    return null;
+  };
   const gate =
     <A>(cap: Capability | AccountCapability | readonly Capability[] | null, fn: (args: A) => Promise<unknown>) =>
-    async (args: A): Promise<ToolResult> => {
-      const scope = holder.scope;
-      if (!scope) {
-        return toolError('Not connected. Use the `login` tool, approve in your browser, then retry this action.');
-      }
-      const anyOf: readonly string[] = cap === null ? [] : typeof cap === 'string' ? [cap] : cap;
-      if (anyOf.length > 0 && !anyOf.some((c) => (scope.capabilities as string[]).includes(c))) {
-        const named = anyOf.map((c) => `“${c}”`).join(' or ');
-        return toolError(
-          isMemberScope(scope)
-            ? `Your member token lacks the ${named} capability — it has to be minted with it (Account → Access keys).`
-            : `Your connection to project ${scope.projectId} (role ${scope.role}) lacks the ${named} capability — re-connect with the right scope via the \`login\` tool.`,
-        );
-      }
-      return run(async () => absolutizeInstanceUrls(await fn(args), client.publicOrigin));
-    };
+    async (args: A): Promise<ToolResult> =>
+      denied(cap) ?? run(async () => absolutizeInstanceUrls(await fn(args), client.publicOrigin));
 
   // ---------------------------------------------------------------- auth + orientation (always on)
   // Lazy-login state (interactive bridges only): the in-flight device grant (so repeated login
@@ -2242,6 +2256,48 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
       },
     },
     gate('content:write', ({ provider, id, alt }) => client.importStock(provider, id, alt)),
+  );
+
+  // AI image generation. Whether a project uses generated images is the decision of the people working on it: a
+  // member switches it on in the editor, and nothing reachable from here (no tool, no token) can switch it.
+  server.registerTool(
+    'get_image_generation',
+    {
+      description:
+        'Whether AI image generation is switched on for this project, which models make a draft and a final, and how many of each are left today. Only a project member can switch it on, in the editor — you cannot; while it is off, bring images in the other ways.',
+    },
+    gate('content:read', () => client.imageGeneration()),
+  );
+
+  server.registerTool(
+    'generate_image',
+    {
+      description:
+        'Generate an image with an AI model and store it in the media library (folder "ai-images"; the file and its record are marked as AI-generated). Works only while a project member has switched AI images on — get_image_generation says. ' +
+        'Describe the subject, setting, composition, style, lighting and colours, and pass the aspect of the box it will fill. quality "draft" (default) is for trying an idea; "final" uses the better model and has a smaller daily allowance — use it for an image you will place. ' +
+        'referenceImages (media asset ids of this project) keep a product, person or style the same across images. Returns the stored asset (use its url) and a small preview: LOOK at it before you place the image, and refine the prompt rather than accept a near miss — every try counts against the day\'s allowance.',
+      inputSchema: {
+        prompt: z.string().min(1).max(IMAGE_GEN_PROMPT_MAX),
+        quality: z.enum(IMAGE_GEN_QUALITIES).optional(),
+        aspect: z.enum(IMAGE_GEN_ASPECTS).optional().describe('Width:height of the box the image fills. Default 1:1.'),
+        referenceImages: z.array(z.string().min(1).max(64)).max(IMAGE_GEN_MAX_REFERENCES).optional(),
+        model: ImageGenModelRefSchema.optional().describe('Leave it out: the platform picks the model for the quality. Name one only from the allowed list get_image_generation shows.'),
+        alt: MediaAltSchema.optional().describe('Alt text the stored asset is born with.'),
+        folder: MediaFolderSchema.optional(),
+      },
+    },
+    async (args: Parameters<SitewrightClient['generateImage']>[0]): Promise<ToolResult> => {
+      const refusal = denied('content:write');
+      if (refusal) return refusal;
+      try {
+        const res = await client.generateImage(args);
+        const content: ContentBlock[] = [{ type: 'text', text: JSON.stringify(absolutizeInstanceUrls({ item: res.item, generation: res.generation }, client.publicOrigin), null, 2) }];
+        if (res.preview) content.push({ type: 'image', data: res.preview.base64, mimeType: res.preview.mimeType });
+        return { content };
+      } catch (err) {
+        return failure(err);
+      }
+    },
   );
 
   server.registerTool(

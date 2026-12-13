@@ -1596,6 +1596,27 @@ describe('project transfer api', () => {
     expect(JSON.parse((fetchMock.mock.calls[11]![1] as RequestInit).body as string)).toEqual({ purposes: ['social'] });
   });
 
+  it('AI images: the admin set-up and the project switch hit their routes', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, {}));
+    await api.getImageGenAdmin();
+    await api.putImageGenAdmin({ cloudflare: { accountId: 'ab'.repeat(16) }, dailyLimits: { draft: 5, final: 1 } });
+    await api.getImageGenModels();
+    await api.testImageGen('openrouter');
+    await api.getProjectImageGen('p1');
+    await api.setProjectImageGen('p1', true);
+    const calls = fetchMock.mock.calls.map(([url, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${url as string}`);
+    expect(calls).toEqual([
+      'GET /admin/image-generation',
+      'PUT /admin/image-generation',
+      'GET /admin/image-generation/models',
+      'POST /admin/image-generation/test',
+      'GET /projects/p1/image-generation',
+      'PUT /projects/p1/image-generation',
+    ]);
+    expect(JSON.parse((fetchMock.mock.calls[3]![1] as RequestInit).body as string)).toEqual({ provider: 'openrouter' });
+    expect(JSON.parse((fetchMock.mock.calls[5]![1] as RequestInit).body as string)).toEqual({ enabled: true });
+  });
+
   it('search engine accounts: read, save and test hit the admin routes', async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, {}));
     await api.getWebmasterAccounts();

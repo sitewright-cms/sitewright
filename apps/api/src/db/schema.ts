@@ -1535,6 +1535,73 @@ export const socialCharges = sqliteTable(
 );
 
 /**
+ * Image generation (System Settings → Image generation): the instance's image services and choices. A singleton
+ * (id {@link IMAGE_GEN_CONFIG_ID}). `secret` is an `EncryptedSecret` ({iv, ct, tag}) of a JSON object holding the
+ * Cloudflare API token and the OpenRouter key; nothing else here is secret.
+ */
+export const imageGenConfig = sqliteTable('image_gen_config', {
+  id: text('id').primaryKey(),
+  /** NULL = Cloudflare is not set up. */
+  cloudflareAccountId: text('cloudflare_account_id'),
+  secret: text('secret', { mode: 'json' }).$type<{ iv: string; ct: string; tag: string }>(),
+  /** OpenRouter is set up (with its own key, or the assistant's). */
+  openrouterEnabled: integer('openrouter_enabled', { mode: 'boolean' }).notNull().default(false),
+  /** Use the platform AI assistant's OpenRouter key instead of a key of its own. */
+  openrouterUseAssistantKey: integer('openrouter_use_assistant_key', { mode: 'boolean' }).notNull().default(false),
+  /** Quality → model reference; a quality absent here uses the default. */
+  routes: text('routes', { mode: 'json' }).$type<Record<string, string>>().notNull().default(sql`'{}'`),
+  /** Further model references a request may name. */
+  allowed: text('allowed', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
+  draftDailyLimit: integer('draft_daily_limit').notNull(),
+  finalDailyLimit: integer('final_daily_limit').notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+/** The fixed primary key of the image-generation config singleton. */
+export const IMAGE_GEN_CONFIG_ID = 'instance';
+
+/**
+ * Whether a project uses generated images. ★ Switched ON only by a person in the editor (a writer, in a session),
+ * never through a token: the people working on the project decide, not an agent. Who switched it last is kept.
+ */
+export const imageGenProjects = sqliteTable('image_gen_projects', {
+  projectId: text('project_id')
+    .primaryKey()
+    .references(() => projects.id),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull(),
+  /** The user who switched it last. */
+  changedBy: text('changed_by').notNull(),
+  changedAt: integer('changed_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+/**
+ * One generation. ★ The row is CLAIMED before the service is called, by an insert that counts the day's rows in
+ * the same statement, so concurrent requests cannot pass the daily limit together. A definite refusal (the
+ * service said no, nothing was made) deletes the claim; a timeout or a server error keeps it as `failed`, since
+ * the image may have been made and charged.
+ */
+export const imageGenerations = sqliteTable(
+  'image_generations',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id').notNull(),
+    userId: text('user_id').notNull(),
+    actor: text('actor', { enum: ['agent', 'user'] }).notNull(),
+    /** The UTC day (YYYY-MM-DD) the claim counts against. */
+    day: text('day').notNull(),
+    quality: text('quality').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    status: text('status', { enum: ['pending', 'done', 'failed'] }).notNull(),
+    assetId: text('asset_id'),
+    /** USD × 1,000,000, when the service reports what it charged. */
+    costMicros: integer('cost_micros'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [index('image_generations_project_day').on(t.projectId, t.day)],
+);
+
+/**
  * The platform's search engine accounts (instance admins): one row per service (`google`, `bing`). The secret
  * is an `EncryptedSecret` ({iv, ct, tag}) of a JSON object; `info` is what the admin view may show (the Google
  * service account's email and project) and never holds a secret.

@@ -9,6 +9,20 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Added
+
+- **AI-generated images.** An instance admin sets up Cloudflare Workers AI (a free daily allowance, then billed to the
+  Cloudflare account) and/or OpenRouter (more models, billed to its credits) in System Settings → AI Assistant → AI
+  images, picks the model drafts and finals use, the models a request may name instead, and how many of each a project
+  may make a day. Whether a project uses generated images is decided by the people working on it: a member switches it
+  on in Website Settings → AI images, and nothing that acts through a token — an MCP agent, the on-page assistant, an
+  API key — can switch it, on or off. While it is on, an agent generates images with the new `generate_image` tool (and
+  sees a preview of what it made) or reads the state with `get_image_generation`. Each image is stored as an ordinary
+  media asset in the `ai-images` folder, records the model and the prompt, and is marked as AI-generated inside the
+  file (IPTC "trained algorithmic media", the machine-readable marking the EU AI Act asks for), a mark every size the
+  site serves keeps. A day's allowance is claimed before the service is called; a request the service refuses gives
+  its slot back, one that fails in a way that may still have been charged does not.
+
 ### Changed
 
 - **Agents no longer read "a list" as "a grid of cards".** The core agent instructions listed repeating content in

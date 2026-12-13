@@ -34,6 +34,8 @@ import {
   socialFeeds,
   dataFeedSnapshots,
   webmasterSites,
+  imageGenProjects,
+  imageGenerations,
 } from '../db/schema.js';
 import { ConflictError, NotFoundError } from './context.js';
 
@@ -236,6 +238,9 @@ export class ProjectRepository {
       await tx.delete(bookingCalendarWrites).where(eq(bookingCalendarWrites.projectId, id));
       await tx.delete(bookingFeeds).where(eq(bookingFeeds.projectId, id));
       await tx.delete(bookingMails).where(eq(bookingMails.projectId, id));
+      // Image generation: the project's switch and its claims (they only count against the project's own limits).
+      await tx.delete(imageGenProjects).where(eq(imageGenProjects.projectId, id));
+      await tx.delete(imageGenerations).where(eq(imageGenerations.projectId, id));
       await tx.delete(projects).where(eq(projects.id, id));
     });
   }

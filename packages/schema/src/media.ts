@@ -55,6 +55,20 @@ export type MediaAttribution = z.infer<typeof AttributionSchema>;
  */
 export const MediaAltSchema = z.string().max(500);
 
+/**
+ * How a generated image was made (see image-generation.ts): the service, the model, the quality asked for and
+ * the prompt. Shown in the media library, and the reason its files carry the AI marker. Loosely typed on
+ * purpose: a record outlives the services and models it names.
+ */
+export const GeneratedImageSchema = z.object({
+  provider: z.string().min(1).max(40),
+  model: z.string().min(1).max(200),
+  quality: z.string().min(1).max(20),
+  prompt: z.string().max(2000),
+  createdAt: z.string().datetime(),
+});
+export type GeneratedImage = z.infer<typeof GeneratedImageSchema>;
+
 // Fields shared by every asset kind.
 const baseShape = {
   id: IdSchema,
@@ -89,6 +103,8 @@ export const ImageAssetSchema = z.object({
   hasAlpha: z.boolean().default(false),
   /** Source is multi-frame (animated GIF/WebP → animated WebP thumbnails). */
   animated: z.boolean().default(false),
+  /** Made by a generative model (absent for uploads, imports and stock photos). */
+  generated: GeneratedImageSchema.optional(),
   /** Stored ORIGINAL file name on disk (sanitized base + extension) — the retained source of truth. */
   original: StoredFileNameSchema,
   /** Root-relative DELIVERY URL — id-bearing, ends in the stored original's (image) name; a bare fetch

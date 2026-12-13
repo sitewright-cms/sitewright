@@ -71,6 +71,7 @@ import { RankTrackingSettings, type RankTrackingSettingsHandle } from './setting
 import { ApiProvidersSettings } from './settings/ApiProvidersSettings';
 import { SocialFeedsAdminSettings, type SocialFeedsAdminSettingsHandle } from './settings/SocialFeedsAdminSettings';
 import { WebmasterAccountsSettings, type WebmasterAccountsSettingsHandle } from './settings/WebmasterAccountsSettings';
+import { ImageGenerationSettings, type ImageGenerationSettingsHandle } from './settings/ImageGenerationSettings';
 import { secretFieldProps } from '../lib/secret-field';
 import { revealElement, SYSTEM_SETTINGS_SECTION_ID, type SystemSettingsSection } from '../lib/settings-links';
 import { Tooltip } from './ui/Tooltip';
@@ -543,6 +544,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
   const rankRef = useRef<RankTrackingSettingsHandle>(null);
   const webmasterRef = useRef<WebmasterAccountsSettingsHandle>(null);
   const socialRef = useRef<SocialFeedsAdminSettingsHandle>(null);
+  const imageGenRef = useRef<ImageGenerationSettingsHandle>(null);
 
   // A link may open System Settings at one of the Integrations sections. Both read their own data after the form has
   // loaded, and rank tracking sits ABOVE the accounts: scroll only once everything above the section has its height,
@@ -707,7 +709,8 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
     if (logoDraft !== undefined) input.platformLogo = logoDraft; // {mime,data} to set, null to remove
     // Rank tracking and the search engine accounts keep their own stores and routes. Their forms are checked
     // FIRST, so a mistake there stops the save before anything is stored rather than after the rest already was.
-    const sectionInvalid = rankRef.current?.validate() ?? socialRef.current?.validate() ?? webmasterRef.current?.validate() ?? null;
+    const sectionInvalid =
+      rankRef.current?.validate() ?? socialRef.current?.validate() ?? webmasterRef.current?.validate() ?? imageGenRef.current?.validate() ?? null;
     if (sectionInvalid) {
       setError(sectionInvalid);
       return;
@@ -720,6 +723,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
         ['rank tracking was not', rankRef],
         ['the social feeds budget was not', socialRef],
         ['the search engine accounts were not', webmasterRef],
+        ['the AI image settings were not', imageGenRef],
       ] as const) {
         try {
           await section.current?.save();
@@ -1291,6 +1295,8 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
           </div>
         )}
       </fieldset>
+
+      <ImageGenerationSettings ref={imageGenRef} />
 
       <fieldset className={`${glassCard} p-4`}>
         <legend className="flex items-center gap-1.5 px-1 text-sm font-bold">

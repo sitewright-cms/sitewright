@@ -1,5 +1,6 @@
 import sharp, { type Metadata } from 'sharp';
 import { MAX_INPUT_PIXELS, type QuarterTurn } from './orientation.js';
+import { provenanceXmpFor } from './provenance.js';
 
 /**
  * Editing an image's PIXELS: turning it, and cutting a rectangle out of it.
@@ -106,6 +107,9 @@ export async function transformImage(input: Buffer | string, ops: ImageTransform
   if (rotate !== undefined) pipeline = pipeline.rotate(rotate);
   // extract() after rotate() operates on the rotated raster — the order the interface promises.
   if (crop) pipeline = pipeline.extract({ left: crop.left, top: crop.top, width: crop.width, height: crop.height });
+  // A crop of an AI-generated image is still one: keep its marker through the re-encode (see provenance.ts).
+  const provenance = provenanceXmpFor(meta);
+  if (provenance) pipeline = pipeline.withXmp(provenance);
 
   const encoded =
     target === 'jpeg' ? pipeline.jpeg({ quality: 90 })

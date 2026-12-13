@@ -50,6 +50,7 @@ describe('project reap', () => {
     'content_revisions',
     'form_filtered',
     'form_submissions',
+    'image_gen_projects',
     'invites',
     'member_token_projects',
     'oauth_auth_codes',

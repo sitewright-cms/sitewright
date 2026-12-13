@@ -34,6 +34,7 @@ import { EffectsControls, EFFECTS_HELP } from './website/EffectsControls';
 import { SecuritySheet } from './website/SecuritySheet';
 import { SkeletonMap } from './website/SkeletonMap';
 import { AiAgentTile } from './AiAgentTile';
+import { AiImagesTile } from './AiImagesTile';
 import { SearchEnginesTile } from './SearchEnginesTile';
 import { SocialFeedsTile } from './SocialFeedsTile';
 import {
@@ -652,6 +653,8 @@ export function WebsiteSection({
         </Tile>
         {/* Social feeds: staff set them up; a client sees their state (the tile hides when there are none). */}
         <SocialFeedsTile projectId={projectId} />
+        {/* Agency staff — or a project's members when it has its own agent key — see and switch it (never a token). */}
+        <AiImagesTile projectId={projectId} />
       </Band>
 
       {/* ── Drill-ins: each section's existing form, unchanged. ── */}

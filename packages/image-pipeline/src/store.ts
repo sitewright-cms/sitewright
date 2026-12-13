@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { renderPlaceholder } from './orientation.js';
+import { provenanceXmpFor } from './provenance.js';
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024; // 50 MB on-disk
 const MAX_INPUT_PIXELS = 50_000_000; // ~50 MP decoded per frame — a generous ceiling for web originals
@@ -160,6 +161,9 @@ export async function storeOriginal(
     // — the one file everything else is derived from.
     let pipeline = sharp(input, { ...SHARP_OPTIONS, animated, autoOrient: true });
     if (capApplies) pipeline = pipeline.resize({ width: options.cap!, withoutEnlargement: true });
+    // A re-encode strips metadata; an AI-generated source keeps its marker (see provenance.ts).
+    const provenance = provenanceXmpFor(metadata);
+    if (provenance) pipeline = pipeline.withXmp(provenance);
     const { data, info } = await pipeline.webp({ quality }).toBuffer({ resolveWithObject: true });
     await writeFile(join(outDir, storedName), data);
     format = 'webp';

@@ -173,6 +173,13 @@
     ]
   },
   {
+    "name": "generate_image",
+    "required": [
+      "project",
+      "prompt"
+    ]
+  },
+  {
     "name": "get_capabilities",
     "required": []
   },
@@ -191,6 +198,12 @@
   {
     "name": "get_guide",
     "required": []
+  },
+  {
+    "name": "get_image_generation",
+    "required": [
+      "project"
+    ]
   },
   {
     "name": "get_order",

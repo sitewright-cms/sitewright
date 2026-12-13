@@ -46,7 +46,6 @@ import {
   IMAGE_GEN_PROMPT_MAX,
   IMAGE_GEN_MAX_REFERENCES,
   ImageGenModelRefSchema,
-  type ImageGenerateResult,
   type SearchPerformancePeriod,
   type GuideTopic,
   type ScreenshotViewportName,
@@ -2258,13 +2257,14 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     gate('content:write', ({ provider, id, alt }) => client.importStock(provider, id, alt)),
   );
 
-  // AI image generation. Whether a project uses generated images is the decision of the people working on it: a
-  // member switches it on in the editor, and nothing reachable from here (no tool, no token) can switch it.
+  // AI image generation. The agency switches it on per project in the editor (or a project's members, when the
+  // project has its own AI agent key); nothing reachable from here (no tool, no token) can switch it. Even while it
+  // is on, an agent generates only when the person it works for asks.
   server.registerTool(
     'get_image_generation',
     {
       description:
-        'Whether AI image generation is switched on for this project, which models make a draft and a final, and how many of each are left today. Only a project member can switch it on, in the editor — you cannot; while it is off, bring images in the other ways.',
+        'Whether AI image generation is switched on for this project, which models make a draft and a final, and how many of each are left today. It is switched on in the editor by the agency (or by the project\'s members when it has its own AI agent key) — you cannot switch it.',
     },
     gate('content:read', () => client.imageGeneration()),
   );
@@ -2273,7 +2273,8 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'generate_image',
     {
       description:
-        'Generate an image with an AI model and store it in the media library (folder "ai-images"; the file and its record are marked as AI-generated). Works only while a project member has switched AI images on — get_image_generation says. ' +
+        'Generate an image with an AI model and store it in the media library (folder "ai-images"; the file and its record are marked as AI-generated). ' +
+        'ONLY when the person you work for asks for an AI image, or agrees after you suggest one — never on your own initiative, not even to fill an empty box. It also needs the project\'s AI images switch on (get_image_generation says). ' +
         'Describe the subject, setting, composition, style, lighting and colours, and pass the aspect of the box it will fill. quality "draft" (default) is for trying an idea; "final" uses the better model and has a smaller daily allowance — use it for an image you will place. ' +
         'referenceImages (media asset ids of this project) keep a product, person or style the same across images. Returns the stored asset (use its url) and a small preview: LOOK at it before you place the image, and refine the prompt rather than accept a near miss — every try counts against the day\'s allowance.',
       inputSchema: {

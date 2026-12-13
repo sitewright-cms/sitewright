@@ -116,7 +116,8 @@ async function setUp(payload: Record<string, unknown> = {}): Promise<ImageGenAdm
   return r.json() as ImageGenAdminView;
 }
 
-async function switchOn(t = ctx.client.t): Promise<ProjectImageGenView> {
+/** Agency staff (the developer) switch it on — the default way it happens. */
+async function switchOn(t = ctx.dev.t): Promise<ProjectImageGenView> {
   const r = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/image-generation`, ...as(t), payload: { enabled: true } });
   expect(r.statusCode, r.body).toBe(200);
   return r.json() as ProjectImageGenView;
@@ -126,7 +127,7 @@ function generate(payload: Record<string, unknown>, auth: object = as(ctx.client
   return app.inject({ method: 'POST', url: `/projects/${ctx.pid}/images/generate${query}`, ...auth, payload });
 }
 
-async function status(auth: object = as(ctx.client.t)): Promise<ProjectImageGenView> {
+async function status(auth: object = as(ctx.dev.t)): Promise<ProjectImageGenView> {
   const r = await app.inject({ method: 'GET', url: `/projects/${ctx.pid}/image-generation`, ...auth });
   expect(r.statusCode, r.body).toBe(200);
   return r.json() as ProjectImageGenView;
@@ -197,15 +198,47 @@ describe('setting it up (instance admin)', () => {
   });
 });
 
-describe('the project switch — the people working on the project decide', () => {
-  it('is off until a member switches it on in the editor; the view says who did, and when', async () => {
+describe('the project switch — the agency decides (a project with its own agent key: its members too)', () => {
+  it('is off until agency staff switch it on in the editor; the view says who did, and when', async () => {
     await setUp();
     expect(await status()).toMatchObject({ enabled: false, available: true, canSwitch: true });
     const on = await switchOn();
-    expect(on).toMatchObject({ enabled: true, changedBy: 'owner@client.test' });
+    expect(on).toMatchObject({ enabled: true, changedBy: 'dev@agency.test' });
     expect(Date.parse(on.changedAt!)).toBeGreaterThan(Date.now() - 60_000);
     expect(on.models.draft).toMatchObject({ ref: 'cloudflare:@cf/black-forest-labs/flux-2-klein-4b', label: 'FLUX.2 [klein] 4B', maxReferences: 4 });
     expect(on.today).toEqual({ draft: { used: 0, limit: 40 }, final: { used: 0, limit: 10 } });
+  });
+
+  it('★ a client — even the project’s owner — may not switch it, and is not shown who did', async () => {
+    await setUp();
+    await switchOn();
+    const forClient = await status(as(ctx.client.t));
+    expect(forClient).toMatchObject({ enabled: true, canSwitch: false });
+    expect(forClient.changedBy).toBeUndefined();
+    const refused = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/image-generation`, ...as(ctx.client.t), payload: { enabled: false } });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error).toContain('only your agency (an admin or a developer)');
+    expect((await status()).enabled).toBe(true);
+  });
+
+  it('★ a project with its OWN agent key lets its members switch it — a key that is off does not count', async () => {
+    await setUp();
+    const own = (enabled: boolean) =>
+      app.inject({
+        method: 'PUT',
+        url: `/projects/${ctx.pid}/ai-config`,
+        ...as(ctx.client.t),
+        payload: { enabled, provider: 'openrouter', model: 'some/model', apiKey: 'project-own-key' },
+      });
+    expect((await own(false)).statusCode).toBe(200);
+    expect((await status(as(ctx.client.t))).canSwitch).toBe(false);
+    expect((await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/image-generation`, ...as(ctx.client.t), payload: { enabled: true } })).statusCode).toBe(403);
+    expect((await own(true)).statusCode).toBe(200);
+    expect((await status(as(ctx.client.t))).canSwitch).toBe(true);
+    expect(await switchOn(ctx.client.t)).toMatchObject({ enabled: true, changedBy: 'owner@client.test' });
+    // …still never through a token.
+    const viaToken = await app.inject({ method: 'PUT', url: `/projects/${ctx.pid}/image-generation`, ...bearer(ctx.token), payload: { enabled: false } });
+    expect(viaToken.statusCode).toBe(403);
   });
 
   it('★ no token can switch it — not an agent’s, not a member token — in either direction; a token only reads it', async () => {
@@ -227,7 +260,8 @@ describe('the project switch — the people working on the project decide', () =
     await setUp();
     const r = await generate({ prompt: 'a lighthouse' }, bearer(ctx.token));
     expect(r.statusCode).toBe(403);
-    expect(r.json().error).toContain('Only a project member can switch it on');
+    expect(r.json().error).toContain('The agency (an admin or a developer) switches it on');
+    expect(r.json().error).toContain('cannot be switched on from here');
     expect(calls.filter((c) => c.url.includes('/ai/run/'))).toHaveLength(0);
   });
 

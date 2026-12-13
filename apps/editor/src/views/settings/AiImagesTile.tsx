@@ -8,14 +8,15 @@ import type { TileStatus } from './board/summaries';
 /**
  * AI IMAGES, on the Website Settings board: whether this project uses AI-generated images.
  *
- * ★ The decision belongs to the people working on the project. Only a member who may edit it can switch it, here in
- * the editor; the server refuses every token, so no AI agent (nor the on-page assistant) can switch it on — or off.
- * While it is on, images can be generated into the media library, each marked as AI-generated; the instance admin
- * picks the services and models and sets the daily allowance.
+ * ★ The agency decides (an admin or a developer), here in the editor. A project with its own AI agent key lets its
+ * members decide too; anyone else never sees the tile. The server refuses every token, so no AI agent (nor the
+ * on-page assistant) can switch it on — or off. While it is on, an agent still generates only when the person it
+ * works for asks (its instructions say so). The instance admin picks the services and models and the daily
+ * allowance.
  */
 
 const HELP =
-  'Whether this site may use AI-generated images. The people working on the project decide: only a member can switch it, here in the editor — an AI agent cannot. While it is on, an agent (or you) can generate images into the media library, marked as AI-generated. Drafts are for trying ideas; finals use the better model and have a smaller daily allowance.';
+  'Whether this site may use AI-generated images, marked as AI-generated in the media library. Your agency switches it on (or, when the project has its own AI agent key, its members) — an AI agent cannot. Even while it is on, an agent makes an image only when you ask it for one; it may suggest it. Drafts are for trying ideas; finals use the better model and have a smaller daily allowance.';
 
 export function aiImagesStatus(view: ProjectImageGenView | null): TileStatus {
   if (view?.enabled) return { kind: 'set', label: 'On' };
@@ -32,7 +33,6 @@ function switchedOn(view: ProjectImageGenView): string {
 }
 
 function disabledReason(view: ProjectImageGenView, busy: boolean): string | undefined {
-  if (!view.canSwitch) return 'Only a member who may edit this project can switch AI images on or off.';
   // Switching OFF stays possible when the instance has lost its service; switching ON needs one.
   if (!view.enabled && !view.available) return view.unavailableReason ?? 'AI image generation is not set up on this instance.';
   return busy ? 'Saving…' : undefined;
@@ -72,6 +72,10 @@ export function AiImagesTile({ projectId }: { projectId: string }) {
       setBusy(false);
     }
   }
+
+  // Only those who may switch it see it (agency staff; a project's members when it has its own agent key). Nothing is
+  // drawn before the server says so: a client must not see it flash in and vanish.
+  if (!unavailable && (!view || !view.canSwitch)) return null;
 
   return (
     <Tile title="AI images" icon={<WandSparkles className="h-4 w-4" />} status={aiImagesStatus(view)} span="c6" md={6} help={HELP}>

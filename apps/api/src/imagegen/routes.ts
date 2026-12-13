@@ -14,7 +14,9 @@ import { ImageGenRefused, type ImageGenService } from './service.js';
  *   GET  /admin/image-generation/models           every model an admin can pick — instance admin
  *   POST /admin/image-generation/test             check a service's credentials — instance admin
  *   GET  /projects/:id/image-generation           the project's switch, its models and today's use — anyone who reads it
- *   PUT  /projects/:id/image-generation           switch it on or off — ★ a writer IN THE EDITOR only, never a token
+ *   PUT  /projects/:id/image-generation           switch it on or off — ★ agency staff (an admin or a developer), or
+ *                                                 a project member when the project has its own AI agent key; IN THE
+ *                                                 EDITOR only, never through a token
  *   POST /projects/:id/images/generate            make one image (needs the switch on) — a writer, in the editor or by token
  */
 export interface ImageGenRouteDeps {
@@ -24,14 +26,19 @@ export interface ImageGenRouteDeps {
     access: 'content:read' | 'content:write' | 'session-only',
   ) => Promise<{ ctx: ProjectContext; project: { id: string; slug: string }; apiKey: unknown }>;
   isWriter: (ctx: ProjectContext) => boolean;
+  /** May this person switch the project's AI images: agency staff, or a writer on a project with its own agent key. */
+  maySwitch: (ctx: ProjectContext) => Promise<boolean>;
   requireInstanceAdmin: (req: FastifyRequest) => Promise<unknown>;
   rl: (max: number) => object;
 }
 
+const SWITCH_REFUSED =
+  'only your agency (an admin or a developer) can switch AI images on or off for this project — or its members, once the project has its own AI agent key (Website Settings → AI Agent)';
+
 type ProjectReq = FastifyRequest<{ Params: { projectId: string }; Querystring: { preview?: string } }>;
 
 export function registerImageGenRoutes(app: FastifyInstance, deps: ImageGenRouteDeps): void {
-  const { service, resolveProject, isWriter, requireInstanceAdmin, rl } = deps;
+  const { service, resolveProject, isWriter, maySwitch, requireInstanceAdmin, rl } = deps;
 
   app.get('/admin/image-generation', { config: rl(60) }, async (req, reply) => {
     await requireInstanceAdmin(req);
@@ -59,21 +66,16 @@ export function registerImageGenRoutes(app: FastifyInstance, deps: ImageGenRoute
     const { ctx, project, apiKey } = await resolveProject(req, 'content:read');
     // Only a person in the editor may switch it — the agent (or anything else holding a token) reads it. Who last
     // switched it (a member's address) is shown to those who may switch it too, and to nobody else.
-    const canSwitch = apiKey === null && isWriter(ctx);
-    return guarded(reply, async () => {
-      const view = await service.status(project.id, canSwitch);
-      if (canSwitch) return view;
-      const { changedBy: _member, ...withoutMember } = view;
-      return withoutMember;
-    });
+    const canSwitch = apiKey === null && (await maySwitch(ctx));
+    return guarded(reply, () => service.status(project.id, canSwitch));
   });
 
   app.put<{ Params: { projectId: string } }>('/projects/:projectId/image-generation', { config: rl(30) }, async (req, reply) => {
     // ★ 'session-only' refuses every bearer token — an API key, a member token, an MCP agent and the editor's own
-    // AI assistant (which acts through a scoped token). Whether the project uses generated images is decided by
-    // the people working on it, in the editor.
+    // AI assistant (which acts through a scoped token). The agency decides, in the editor; a project with its own
+    // AI agent key lets its members decide too.
     const { ctx, project } = await resolveProject(req, 'session-only');
-    if (!isWriter(ctx)) return reply.code(403).send({ error: 'only a member who may edit the project can switch AI images on or off' });
+    if (!(await maySwitch(ctx))) return reply.code(403).send({ error: SWITCH_REFUSED });
     const { enabled } = ProjectImageGenInputSchema.parse(req.body);
     return guarded(reply, async () => {
       await service.setSwitch(project.id, enabled, ctx.userId);

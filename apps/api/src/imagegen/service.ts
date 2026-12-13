@@ -169,7 +169,8 @@ export class ImageGenService {
     const index = await this.modelIndex(new Set(shown.map((r) => r.provider)));
     const summary = (r: Resolved | null): ImageGenModelSummary | null => (usable(r) ? (index.get(r.ref) ?? { ref: r.ref, label: r.model, maxReferences: 0 }) : null);
     const allowed = (config?.allowed ?? []).map((ref) => summary(resolve(ref))).filter((m): m is ImageGenModelSummary => m !== null);
-    const changedBy = sw ? await this.deps.userEmail(sw.changedBy) : null;
+    // Who last switched it (a member's address) is shown only to those who may switch it themselves.
+    const changedBy = sw && canSwitch ? await this.deps.userEmail(sw.changedBy) : null;
     return {
       enabled: sw?.enabled ?? false,
       ...(changedBy ? { changedBy } : {}),
@@ -201,7 +202,7 @@ export class ImageGenService {
     if (!sw?.enabled) {
       throw new ImageGenRefused(
         403,
-        'AI image generation is switched off for this project. Only a project member can switch it on, in the editor (Website Settings → AI images) — ask them; it cannot be switched on from here.',
+        'AI image generation is switched off for this project. The agency (an admin or a developer) switches it on in the editor, under Website Settings → AI images — or a project member, when the project has its own AI agent key. It cannot be switched on from here.',
       );
     }
     const config = await this.deps.repo.getConfig();

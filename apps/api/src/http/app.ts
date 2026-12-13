@@ -8185,6 +8185,15 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       service: imageGenService,
       resolveProject,
       isWriter: (ctx) => WRITE_ROLES.has(ctx.role),
+      // The agency's call (an admin or a developer); a project that runs its own AI agent key lets its members
+      // make it too.
+      maySwitch: async (ctx) => {
+        if (ctx.actor === 'agent') return false;
+        if (await isStaff(ctx.userId)) return true;
+        if (!WRITE_ROLES.has(ctx.role)) return false;
+        const own = await projectAiConfig(ctx);
+        return Boolean(own?.enabled && own.secret);
+      },
       requireInstanceAdmin,
       rl,
     });

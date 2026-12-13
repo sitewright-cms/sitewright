@@ -19,8 +19,8 @@ import { Tooltip } from '../ui/Tooltip';
 /**
  * AI IMAGES in System Settings (instance admins): the services images are generated with (Cloudflare Workers AI,
  * OpenRouter), the model each quality uses, the models a request may name instead, and each project's daily
- * allowance. Whether a project uses generated images at all is decided per project, by its members, in its
- * website settings. Saved with the rest of the settings, like keyword tracking.
+ * allowance. Whether a project uses generated images at all is switched per project in its website settings (by
+ * agency staff, or its members when it has its own agent key). Saved with the rest of the settings.
  */
 
 export interface ImageGenerationSettingsHandle {
@@ -201,7 +201,7 @@ export const ImageGenerationSettings = forwardRef<ImageGenerationSettingsHandle>
     <fieldset className={`${glassCard} p-4`}>
       <legend className="flex items-center gap-1.5 px-1 text-sm font-bold">
         AI images
-        <SectionHelp tip="Generate images into a project's media library with Cloudflare Workers AI (a free daily allowance, then billed to your Cloudflare account) and/or OpenRouter (more models, billed to your OpenRouter credits). Each project's members decide whether that project uses generated images (Website Settings → AI images); an AI agent cannot switch it on. Every generated image is marked as AI-generated in its file. Keys are encrypted at rest and never leave the server." />
+        <SectionHelp tip="Generate images into a project's media library with Cloudflare Workers AI (a free daily allowance, then billed to your Cloudflare account) and/or OpenRouter (more models, billed to your OpenRouter credits). Agency staff switch it on per project (Website Settings → AI images) — or a project's members, when it has its own AI agent key; an AI agent cannot. Even then an agent makes an image only when asked for one. Every generated image is marked as AI-generated in its file. Keys are encrypted at rest and never leave the server." />
       </legend>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

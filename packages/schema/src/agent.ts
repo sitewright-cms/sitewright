@@ -217,6 +217,8 @@ get_components (contracts + skeletons) before laying out a page.
 USE ICONS: {{sw-icon "name"}} (Phosphor, FILLED default; "name:weight" picks
 thin|light|regular|bold|fill|duotone), brand:<slug> logos, {{sw-flag "de"}} country flags; search_icons
 finds names (countries by NAME too). Use them where they help a reader scan (contact details, lists, the footer).
+AI-GENERATED IMAGES (generate_image): ONLY when the user asks for them — never on your own initiative, not even to
+fill an empty box. You may suggest them where no real photo fits.
 DELETING is separate: delete_page / delete_content / delete_content_bulk (many ids) need the
 \`content:delete\` capability, often NOT granted (it is opt-in, not implied by \`content:write\`). Check get_scope first — if absent,
 don't attempt removals: ask the user to delete it in the editor, or to grant \`content:delete\`. Prefer
@@ -324,7 +326,7 @@ A font or SVG referenced from CSS — website.criticalCss, a <style> block — D
 
 COLOUR. Stay TOKEN-ONLY (base-100/200/300, base-content, primary, primary-content, …) so light AND dark both work; a strategy that needs more hues adds them as custom identity.colors keys (→ bg-<key>, text-<key>). Whatever the strategy, ONE colour leads the calls to action. Text on a coloured band uses that band's -content token (bg-primary text-primary-content); keep long reading text on base surfaces. Secondary text = text-base-content/70. Gradients only on always-coloured elements (an accent shape, a band), e.g. bg-gradient-to-br from-primary to-secondary.
 
-IMAGERY. Use search_stock_images + import_stock_image for REAL photos — empty boxes and placeholder greys read as unfinished. Pick ONE treatment for the site and keep a consistent aspect within a group (aspect-[4/3], aspect-video, aspect-square) with object-cover; never distort an image. Galleries → data-sw-component="lightbox". Size every image to its box (get_guide("images")).
+IMAGERY. Use search_stock_images + import_stock_image for REAL photos — empty boxes and placeholder greys read as unfinished. AI-generated images (generate_image) ONLY when the person you work for asks for them — never on your own initiative; you may suggest them. Pick ONE treatment for the site and keep a consistent aspect within a group (aspect-[4/3], aspect-video, aspect-square) with object-cover; never distort an image. Galleries → data-sw-component="lightbox". Size every image to its box (get_guide("images")).
 
 MOTION. Match the direction, with restraint by default: animate a few focal elements, never every block. To stagger a grid's children inside an {{#each}}, use data-sw-delay="{{sw-stagger @index 90}}".
 
@@ -524,11 +526,13 @@ media url in \`source\`:
   explain a gap: openverse is always on; unsplash / pexels / pixabay need a key). Pass each
   hit's OWN \`provider\` back to import_stock_image with its id (downloaded, optimized, attributed);
   \`hasMore\` says whether page+1 is worth fetching.
-- AI-GENERATED: generate_image — only where the project's people switched AI images on (get_image_generation
-  says; you cannot switch it, so while it is off use the other ways). Describe subject, setting, composition,
-  style, light and colours; pass the box's aspect. quality "draft" (default) to try an idea, "final" for an
-  image you place — each counts against a daily allowance. referenceImages (media ids) keep a product, person
-  or style the same across images. Look at the preview it returns before you place it.
+- AI-GENERATED: generate_image — ONLY when the person you work for asks for AI images, or agrees after you
+  suggest them (where no real photo fits, say so and offer it). Never on your own initiative, not even to fill
+  an empty box. It also needs the project's AI images switch on (get_image_generation says; the agency switches
+  it in the editor — you cannot). Describe subject, setting, composition, style, light and colours; pass the
+  box's aspect. quality "draft" (default) to try an idea, "final" for an image you place — each counts against
+  a daily allowance. referenceImages (media ids) keep a product, person or style the same across images. Look
+  at the preview it returns before you place it.
 - BY URL: import_media with a public https URL (downloaded + optimized, follows redirects). It takes ANY
   file the File Manager takes, not just images — see VIDEO / AUDIO / PDF / FONT FROM A URL below.
 - FROM YOUR OWN DISK, SMALL (<=256KB — an SVG logo, an icon, a favicon): upload_media with the bytes
@@ -2334,8 +2338,8 @@ export const MCP_TOOL_CATALOG: readonly McpToolMeta[] = [
   { name: 'list_revisions', description: "List a content entity's revision history (newest first: id, op, who, when).", capability: 'content:read' },
   { name: 'restore_revision', description: "Restore a content entity to an earlier revision (non-destructive; recreates a deleted entity).", capability: 'content:write' },
   { name: 'import_stock_image', description: "Import a stock photo into the project (downloaded, optimized, self-hosted with attribution).", capability: 'content:write' },
-  { name: 'get_image_generation', description: "Whether AI image generation is switched on for the project (only a member can, in the editor), its models and today's allowance.", capability: 'content:read' },
-  { name: 'generate_image', description: "Generate an image with an AI model into the media library, marked as AI-generated (only while the project's switch is on).", capability: 'content:write' },
+  { name: 'get_image_generation', description: "Whether AI image generation is switched on for the project (the agency switches it, in the editor), its models and today's allowance.", capability: 'content:read' },
+  { name: 'generate_image', description: "Generate an image with an AI model into the media library, marked as AI-generated — only when the person asks for one, and while the project's switch is on.", capability: 'content:write' },
   { name: 'import_media', description: "Import ANY file from a public https URL into the media library — the server downloads and self-hosts it and stores it as an upload would: images optimized (15MB), SVG sanitized, fonts usable (family/weight/style/fallback), video/audio playable, PDFs, documents and archives as downloads (200MB when the URL names the extension; 15MB without one). A media URL of this instance itself (another project's file) is copied from storage at full size. A 413 is not a dead end — download the file and use create_media_upload. Never leave an asset hotlinked because an import failed.", capability: 'content:write' },
   { name: 'import_image', description: "Same tool as import_media, under its original name (any file by public https URL, self-hosted). Prefer import_media.", capability: 'content:write' },
   { name: 'create_media_upload', description: "Upload LARGE local files (on YOUR disk): returns one-shot uploadUrls to send the files to yourself (curl -T), so the bytes never enter the conversation. `count` mints up to 50 tickets in one call; `alt` (one file) or `alts` (one per ticket) set alt text; family/weight/style/fallback describe a font. Use import_media when the file is already at a public URL; upload_media for something small. If the uploadUrl is unreachable from your sandbox, follow the ticket's ifUnreachable (the user uploads in the project's File Manager).", capability: 'content:write' },
@@ -2384,7 +2388,7 @@ export const CAPABILITY_MAP: readonly { need: string; where: string }[] = [
   { need: 'background texture / paper, fabric, noise, grid overlay pattern', where: 'search_textures — transparent tileable PNGs; returns names + copy-paste CSS (colour = a var(--sw-color-*) token; resolves in preview + exports)' },
   { need: 'fonts, colors, light/dark theme, spacing tokens', where: 'get_guide("design") + the COLORS/THEME notes in the core instructions' },
   { need: 'use a Google font / upload my own font / fix a font recorded at the wrong weight', where: 'search_google_fonts + select_google_font (self-hosted) · create_media_upload with family/weight · set_font_metadata — then identity.typography { source:"asset", assetId } (get_guide("design") FONTS)' },
-  { need: 'an AI-generated image / illustration', where: 'get_image_generation (switched on per project by its members, never by an agent) + generate_image — get_guide("images")' },
+  { need: 'an AI-generated image / illustration (only when the person asks for one)', where: 'get_image_generation (switched on per project by the agency, never by an agent) + generate_image — get_guide("images")' },
   { need: 'alt text for many images / a folder gallery that ships alt=""', where: 'set_media_alt({ items:[{ id, alt }] }) — or `alts` on create_media_upload at upload time; {{#sw-folder}} binds each asset\'s {{alt}}' },
   { need: 'upload MANY local files', where: 'create_media_upload({ count, alts? }) — up to 50 one-shot tickets per call (get_guide("images"))' },
   { need: 'store a gradient / shadow ramp / easing curve as a reusable token', where: 'identity.cssTokens — an open record of ANY CSS value → `--sw-<key>`; reference with var(). (colors/spacing/radii are open too, for values of THOSE kinds.)' },

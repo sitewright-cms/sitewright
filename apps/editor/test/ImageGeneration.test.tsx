@@ -47,12 +47,13 @@ describe('the AI images tile (Website Settings)', () => {
     expect(screen.getByText(/owner@client\.test/)).toBeInTheDocument();
   });
 
-  it('is locked, saying why, for someone who may not switch it', async () => {
-    api.getProjectImageGen.mockResolvedValue({ ...off, canSwitch: false });
-    render(<AiImagesTile projectId="p1" />);
-    const sw = await screen.findByRole('switch', { name: 'Use AI-generated images on this project' });
-    expect(sw).toBeDisabled();
-    expect(sw).toHaveAccessibleDescription('Only a member who may edit this project can switch AI images on or off.');
+  it('is not shown at all to someone who may not switch it (a client, on a project without its own agent key)', async () => {
+    api.getProjectImageGen.mockResolvedValue({ ...off, enabled: true, canSwitch: false });
+    const { container } = render(<AiImagesTile projectId="p1" />);
+    await waitFor(() => expect(api.getProjectImageGen).toHaveBeenCalledWith('p1'));
+    await act(async () => undefined);
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText('AI images')).toBeNull();
   });
 
   it('cannot be switched on while the instance has no service — but can still be switched off', async () => {
@@ -71,7 +72,7 @@ describe('the AI images tile (Website Settings)', () => {
 
   it('shows a refused save, and an unreadable state', async () => {
     api.getProjectImageGen.mockResolvedValue(off);
-    api.setProjectImageGen.mockRejectedValue(new Error('only a member who may edit the project can switch AI images on or off'));
+    api.setProjectImageGen.mockRejectedValue(new Error('only your agency (an admin or a developer) can switch AI images on or off for this project'));
     const { unmount } = render(<AiImagesTile projectId="p1" />);
     fireEvent.click(await screen.findByRole('switch', { name: 'Use AI-generated images on this project' }));
     expect(await screen.findByText('Not saved')).toBeInTheDocument();

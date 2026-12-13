@@ -653,7 +653,7 @@ export function WebsiteSection({
         </Tile>
         {/* Social feeds: staff set them up; a client sees their state (the tile hides when there are none). */}
         <SocialFeedsTile projectId={projectId} />
-        {/* Every member sees it; only a writer, here in the editor, may switch it (never a token, so never an agent). */}
+        {/* Agency staff — or a project's members when it has its own agent key — see and switch it (never a token). */}
         <AiImagesTile projectId={projectId} />
       </Band>
 

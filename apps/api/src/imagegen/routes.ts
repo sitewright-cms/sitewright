@@ -91,16 +91,25 @@ export function registerImageGenRoutes(app: FastifyInstance, deps: ImageGenRoute
       if (!isWriter(ctx)) return reply.code(403).send({ error: 'insufficient role for this operation' });
       const body = ImageGenerateRequestSchema.parse(req.body);
       const preview = req.query.preview === '1' || req.query.preview === 'true';
-      return guarded(reply, async () => reply.code(201).send(await service.generate(ctx, project, body, { preview })));
+      return guarded(reply, async () => {
+        const made = await service.generate(ctx, project, body, { preview });
+        reply.code(201);
+        return made;
+      });
     },
   );
 }
 
-/** Runs a handler and turns this feature's refusals into their status and sentence. */
-async function guarded(reply: FastifyReply, fn: () => Promise<unknown>): Promise<unknown> {
+/**
+ * Runs a handler and turns this feature's refusals into their status and sentence.
+ *
+ * ★ `fn` returns the BODY and never sends. A reply is a thenable: an async `fn` that returns `reply.send(…)` resolves
+ * to `undefined` once the response has ended, not to the reply — so the body was sent a second time ("Reply was already
+ * sent"). The answer is sent here, once, and the reply returned (a handler that resolves to it cannot be re-sent).
+ */
+async function guarded(reply: FastifyReply, fn: () => Promise<unknown>): Promise<FastifyReply> {
   try {
-    const out = await fn();
-    return out === reply ? out : reply.send(out);
+    return reply.send(await fn());
   } catch (err) {
     if (err instanceof ImageGenRefused) return reply.code(err.status).send({ error: err.message });
     if (err instanceof EncryptionUnavailableError) return reply.code(503).send({ error: err.message });

@@ -22,6 +22,7 @@ let app: FastifyInstance;
 let base: string;
 let db: Database;
 let calls: Array<{ url: string; init?: RequestInit }>;
+let sends: string[] = [];
 /** What the fake Cloudflare answers next (default: an image). */
 let cfAnswer: () => Response;
 let png: Buffer;
@@ -66,6 +67,16 @@ beforeEach(async () => {
     rankTickMs: 0,
     socialTickMs: 0,
     imageGenFetch: fakeFetch,
+  });
+  // Every reply.send, by request. A route that answers twice shows up here — Fastify itself only logs a warning once
+  // the first answer has ended, and a second send racing the async onSend hooks has crashed the process before.
+  sends = [];
+  app.addHook('onRequest', async (req, reply) => {
+    const send = reply.send.bind(reply);
+    reply.send = ((payload?: unknown) => {
+      sends.push(`${req.method} ${req.url}`);
+      return send(payload);
+    }) as typeof reply.send;
   });
   await app.ready();
   ctx = await cast();
@@ -278,6 +289,7 @@ describe('generating', () => {
     await switchOn();
     const r = await generate({ prompt: 'A lighthouse at dusk, flat illustration', aspect: '16:9', alt: 'Lighthouse' }, bearer(ctx.token), '?preview=1');
     expect(r.statusCode, r.body).toBe(201);
+    expect(sends.filter((s) => s.includes('/images/generate'))).toHaveLength(1); // answered ONCE
     const out = r.json() as ImageGenerateResult;
     expect(out.item).toMatchObject({ kind: 'image', folder: 'ai-images', alt: 'Lighthouse', filename: 'ai-a-lighthouse-at-dusk-flat-illustration.png' });
     expect(out.item.generated).toMatchObject({ provider: 'cloudflare', model: '@cf/black-forest-labs/flux-2-klein-4b', quality: 'draft', prompt: 'A lighthouse at dusk, flat illustration' });

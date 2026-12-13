@@ -33,6 +33,12 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Fixed
 
+- **Generating an AI image answered its request twice.** The second answer came after the first had ended, so it only
+  logged a warning, but a second answer racing the response hooks has taken the server down before. Each generation
+  now answers once. The `generate_image` tool also tells an agent what to do when its call times out: a final can
+  take longer than an MCP client waits, and the image is usually still made and charged. The agent finds it in the
+  media library instead of paying for it again.
+
 - **A restart no longer waits for open editor tabs, and the tabs keep refreshing after it.** Each open tab holds the
   project's live change stream, which never ends by itself, and a graceful shutdown waits for every open request: one
   tab held every restart or update for the full 10 seconds until the shutdown's failsafe forced the process out. The

@@ -64,7 +64,7 @@
     "@types/yazl": "^3.3.1",
     "@vitest/coverage-v8": "^5.1.2",
     "drizzle-kit": "^0.31",
-    "jose": "^6.2.18",
+    "jose": "^6.3.0",
     "typescript": "^5.7.2",
     "vitest": "^5.1.2"
   }

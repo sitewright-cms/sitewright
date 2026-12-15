@@ -11,6 +11,7 @@ import { newStr, shopLabelKeys, type Patch, type SettingsForm } from './model';
 import { Field, Labelled } from './ui';
 import { api, type EffectForks, type Project } from '../../api';
 import { RedirectsEditor } from './RedirectsEditor';
+import { redirectLabel, redirectShortLabel } from './redirect-meaning';
 import { ShopSettingsModal } from './ShopSettingsModal';
 import { PaymentCredentialsModal } from './PaymentCredentialsModal';
 import { TransactionsInbox } from './TransactionsInbox';
@@ -422,7 +423,16 @@ export function WebsiteSection({
             items={form.redirects.filter((r) => r.from.trim())}
             empty="None. Add one when a page moves, so old links keep working."
             extra={redirectsExtra(form)}
-            render={(r) => <Row key={r.id} mono title={`${r.from} → ${r.to} · ${r.status}`} label={`${r.from} → ${r.to}`} value={String(r.status)} />}
+            render={(r) => (
+              <Row
+                key={r.id}
+                mono
+                keepValue
+                title={`${r.from} → ${r.to} · ${redirectLabel(r.status)}`}
+                label={`${r.from} → ${r.to}`}
+                value={redirectShortLabel(r.status)}
+              />
+            )}
           />
         </Tile>
 

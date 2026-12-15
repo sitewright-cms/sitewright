@@ -147,7 +147,22 @@ export function Tile({ title, icon, status, span, md = 6, tall = false, onOpen, 
 }
 
 /** A plain text row. `tip` shows its whole text in the editor tooltip, for a row whose text may be cut. */
-export function Row({ label, value, mono = false, title, tip }: { label: ReactNode; value?: ReactNode; mono?: boolean; title?: string; tip?: string }) {
+export function Row({
+  label,
+  value,
+  mono = false,
+  title,
+  tip,
+  keepValue = false,
+}: {
+  label: ReactNode;
+  value?: ReactNode;
+  mono?: boolean;
+  title?: string;
+  tip?: string;
+  /** The value is the point of the row: it stays whole, and the label is the part that truncates. */
+  keepValue?: boolean;
+}) {
   const row = (
     <span
       title={title}
@@ -156,8 +171,10 @@ export function Row({ label, value, mono = false, title, tip }: { label: ReactNo
       } ${tip ? 'w-full min-w-0' : ''}`}
       style={{ height: ROW_H }}
     >
-      <span className={value === undefined ? 'min-w-0 flex-1 truncate pr-1' : 'shrink-0'}>{label}</span>
-      {value !== undefined && <span className="min-w-0 flex-1 truncate pr-1 text-right tabular-nums text-slate-500 dark:text-slate-400">{value}</span>}
+      <span className={value === undefined || keepValue ? 'min-w-0 flex-1 truncate pr-1' : 'shrink-0'}>{label}</span>
+      {value !== undefined && (
+        <span className={`${keepValue ? 'shrink-0' : 'min-w-0 flex-1 truncate pr-1 text-right'} tabular-nums text-slate-500 dark:text-slate-400`}>{value}</span>
+      )}
     </span>
   );
   // The tooltip's host is inline by default; the row must keep its column's width, and truncate inside it.
@@ -309,7 +326,7 @@ export function BudgetRows<T>({
   n: number;
   render: (item: T, index: number) => ReactNode;
   empty: ReactNode;
-  /** What the hidden rows are, for the "+N more" row (e.g. "12 use 302"). */
+  /** What the hidden rows are, for the "+N more" row (e.g. "12 temporary (302)"). */
   extra?: string;
 }) {
   if (items.length === 0) return <EmptyRows n={n}>{empty}</EmptyRows>;

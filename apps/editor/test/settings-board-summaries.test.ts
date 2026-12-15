@@ -153,15 +153,19 @@ describe('Website Settings tiles', () => {
     expect(effectsStatus(f)).toEqual({ kind: 'set', label: '4 set' });
   });
 
-  it('redirects: counts real rules (blank rows are dropped on save) and names the unusual statuses', () => {
+  it('redirects: counts real rules (blank rows are dropped on save) and names the temporary ones with their codes', () => {
     expect(redirectsStatus(fresh())).toEqual({ kind: 'default', label: 'None' });
     const rows = [
       { id: '1', from: '/a', to: '/b', status: 301 },
       { id: '2', from: '/c', to: '/d', status: 302 },
-      { id: '3', from: '', to: '', status: 301 },
+      { id: '3', from: '', to: '', status: 302 },
     ];
     expect(redirectsStatus(withForm({ redirects: rows }))).toEqual({ kind: 'set', label: '2 rules' });
-    expect(redirectsExtra(withForm({ redirects: rows }))).toBe('1 use 302');
+    expect(redirectsExtra(withForm({ redirects: rows }))).toBe('1 temporary (302)');
+    // 308 is permanent too, so it is nothing unusual; 307 is temporary.
+    const more = [...rows, { id: '4', from: '/e', to: '/f', status: 308 }, { id: '5', from: '/g', to: '/h', status: 307 }, { id: '6', from: '/i', to: '/j', status: 302 }];
+    expect(redirectsExtra(withForm({ redirects: more }))).toBe('3 temporary (302/307)');
+    expect(redirectsExtra(withForm({ redirects: [rows[0]!, more[3]!] }))).toBe('');
   });
 
   it('security.txt: off is n/a; on without a contact (or with a contact page but no production URL) needs attention', () => {

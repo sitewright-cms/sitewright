@@ -87,6 +87,30 @@ export function smallCount(n: number): StatsSmallCount {
   return n > 0 && n < STATS_MIN_COUNT ? 'few' : n;
 }
 
+/**
+ * The headline figures for as many days just BEFORE a range (30 days → the 30 days before them), filtered the same
+ * way, to show which way the numbers moved. Only daily totals exist, so a day of the range that is not over yet
+ * (today) is matched by the same SHARE of its day before — at 06:00 UTC, a quarter of it — rather than by a whole
+ * day, which would read as a drop all day long.
+ */
+export interface StatsPrevious {
+  from: string;
+  to: string;
+  human: StatsCount;
+  botViews: number;
+  /**
+   * Goal completions. Under a filter: `'few'` below {@link STATS_MIN_COUNT} (never the exact small number), and null
+   * when no exact filtered total may be given — some of that period's goals were not broken down by device and
+   * country, or the forms a list of it leaves out add up to fewer than {@link STATS_MIN_COUNT}.
+   */
+  goals: StatsSmallCount | null;
+  /**
+   * True when a day of the range is not over yet, so its day before counted only in part: these totals are then
+   * partly an estimate, not what a query of `from`…`to` returns.
+   */
+  prorated: boolean;
+}
+
 /** The answer to a {@link StatsQuery}. Counts are for the whole range, both ends included. */
 export interface SiteStats {
   from: string;
@@ -97,6 +121,11 @@ export interface SiteStats {
   human: StatsCount;
   /** Bot traffic, after the COUNTRY filter (a bot has no device class, so the device filter does not apply). */
   botViews: number;
+  /**
+   * The same figures for as many days just before (see {@link StatsPrevious}); null when the site was not counting
+   * yet on the first of them (a period counted in part would read as growth). Absent from an older server.
+   */
+  previous?: StatsPrevious | null;
   /** One entry per day of the range, oldest first, zero-filled. Human figures filtered; bot views by country only. */
   daily: Array<{ day: string; views: number; visitors: number; botViews: number }>;
   /** Human traffic per device class (country filter applied, device filter not). */

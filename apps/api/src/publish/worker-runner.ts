@@ -148,6 +148,9 @@ export class WorkerBuildRunner implements BuildRunner {
       ...(job.siteVerification ? { siteVerification: job.siteVerification } : {}),
       ...(job.demo ? { demo: true } : {}),
       ...(job.audit ? { audit: true } : {}),
+      // The caller's clock: a build that runs a moment later in the worker still judges schedules as asked.
+      now: job.now ?? Date.now(),
+      ...(job.previewAsOf ? { previewAsOf: true } : {}),
     };
   }
 

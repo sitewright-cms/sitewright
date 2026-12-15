@@ -1,5 +1,6 @@
 import type { ScheduleRunItem, ScheduleRunTarget } from '../db/schema.js';
 import type { ScheduledItem } from '../repo/content.js';
+import type { DueElementMoment } from './element-moments.js';
 import { SCHEDULE_LIMITS, type ScheduleRun, type ScheduleRunsRepository } from './runs.js';
 
 /**
@@ -11,9 +12,14 @@ import { SCHEDULE_LIMITS, type ScheduleRun, type ScheduleRunsRepository } from '
  *   2. settles each item: its stored status takes the new state and the moment is removed;
  *   3. deploys the projects whose run is due, to every deploy target, one project after another.
  *
+ * Two more sources of due work feed step 1: ELEMENT times (`data-sw-show-from`/`-until`, see element-moments.ts),
+ * deleted once recorded, and the DAILY REBUILD (daily-rebuild.ts), skipped while the project has saved changes not
+ * deployed yet — a rebuild refreshes the site, it never publishes unfinished work.
+ *
  * A project that is being published or deployed already waits for the next pass. A target that fails is tried
- * again after 1, 5 and 15 minutes, and only that target; then the run has failed, and says so in the editor.
- * Nothing here decides what a deploy contains: the build does, by the time it runs.
+ * again after 1, 5 and 15 minutes, and only that target; then the run has failed, says so in the editor, and the
+ * project's people are mailed (failure-mail.ts). Nothing here decides what a deploy contains: the build does, by
+ * the time it runs.
  */
 
 export interface SchedulerDeps {
@@ -26,6 +32,18 @@ export interface SchedulerDeps {
    * publish or deploy of it is running; `gone` when the project was deleted (or is in the bin).
    */
   deploy: (projectId: string, skip: ReadonlySet<string>) => Promise<ScheduleRunTarget[] | 'busy' | 'gone'>;
+  /** Element times that have come (see element-moments.ts); each is removed once its deploy is recorded. */
+  elements?: { due: (now: Date) => Promise<DueElementMoment[]>; remove: (moments: readonly DueElementMoment[]) => Promise<void> };
+  /** Daily rebuilds owed by now (see daily-rebuild.ts). */
+  rebuilds?: { due: (now: Date) => Promise<Array<{ projectId: string; item: ScheduleRunItem }>> };
+  /**
+   * Why the project must NOT be rebuilt now — saved changes not deployed yet, a target never deployed — or null
+   * when it may be. Asked only for a rebuild that is the project's only due work: with a scheduled moment due the
+   * project is deployed anyway, as saved.
+   */
+  rebuildBlocker?: (projectId: string) => Promise<string | null>;
+  /** The project has element times recorded this pass (its build now differs from one made a moment ago). */
+  onElementsDue?: (projectId: string) => void;
   log: { warn: (obj: object, msg: string) => void; info: (obj: object, msg: string) => void };
   /** The clock: when a pass runs, and when a deploy ends (retries and waits are counted from there). */
   now?: () => Date;
@@ -49,6 +67,11 @@ export function settleNote(item: ScheduledItem, now: number): string {
   return due[0]?.action === 'unpublish' ? 'Taken down as scheduled' : 'Went live as scheduled';
 }
 
+/** An element time as the run records it: the content row it is written in, and whether it shows or hides. */
+export function elementItem(m: DueElementMoment): ScheduleRunItem {
+  return { kind: 'element', scope: m.sourceKind, entityId: m.sourceId, label: m.label, action: m.action, at: new Date(m.at).toISOString() };
+}
+
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 const itemKeyOf = (item: ScheduledItem): string => `${item.projectId}\u0000${item.kind}\u0000${item.scope}\u0000${item.entityId}`;
@@ -69,6 +92,12 @@ export class Scheduler {
   private deploying = false;
   /** The last settle failure logged per item, so one that fails for good is logged once, not every pass. */
   private readonly settleWarned = new Map<string, string>();
+  /**
+   * The daily rebuild last recorded per project (its `at`). A rebuild stays "due" all day — its time has passed and
+   * the settings have not changed — so without this every pass would read the project's run history to learn it
+   * is recorded already. Lost on a restart, which costs one such read per project.
+   */
+  private readonly rebuildRecorded = new Map<string, string>();
 
   private readonly now: () => Date;
 
@@ -102,22 +131,59 @@ export class Scheduler {
     }
   }
 
-  /** Steps 1 and 2: record a run for every project with an item due, then settle the items. */
+  /** Steps 1 and 2: record a run for every project with something due, then settle what has its own state. */
   private async collect(now: Date): Promise<void> {
     const at = now.getTime();
-    const due = (await this.deps.content.scheduled()).filter((i) => dueItems(i, at).length > 0);
-    const byProject = new Map<string, ScheduledItem[]>();
-    for (const item of due) byProject.set(item.projectId, [...(byProject.get(item.projectId) ?? []), item]);
-    for (const [projectId, items] of byProject) {
+    const work = new Map<string, { items: ScheduledItem[]; elements: DueElementMoment[]; rebuild?: ScheduleRunItem }>();
+    const of = (projectId: string) => work.get(projectId) ?? work.set(projectId, { items: [], elements: [] }).get(projectId)!;
+    for (const item of await this.deps.content.scheduled()) if (dueItems(item, at).length > 0) of(item.projectId).items.push(item);
+    // Each source on its own: one failing to read must not hold back the others' moments.
+    for (const m of await this.read('element times', () => this.deps.elements?.due(now))) of(m.projectId).elements.push(m);
+    for (const r of await this.read('daily rebuilds', () => this.deps.rebuilds?.due(now))) {
+      if (this.rebuildRecorded.get(r.projectId) !== r.item.at) of(r.projectId).rebuild = r.item;
+    }
+    for (const [projectId, w] of work) {
       // One project's failure (a database hiccup) must not cost the others their moment.
       try {
-        await this.deps.runs.open(projectId, items.flatMap((i) => dueItems(i, at)), now);
+        await this.record(projectId, [...w.items.flatMap((i) => dueItems(i, at)), ...w.elements.map(elementItem)], w.rebuild, now);
       } catch (err) {
         this.deps.log.warn({ projectId, errMsg: messageOf(err) }, 'a scheduled deploy could not be recorded');
         continue; // not settled either: settling without a recorded run could lose the deploy in a crash
       }
-      for (const item of items) await this.settleOne(item, at);
+      for (const item of w.items) await this.settleOne(item, at);
+      if (w.rebuild) this.rebuildRecorded.set(projectId, w.rebuild.at);
+      if (w.elements.length > 0) {
+        this.deps.onElementsDue?.(projectId);
+        await this.deps.elements?.remove(w.elements).catch((err: unknown) => this.deps.log.warn({ projectId, errMsg: messageOf(err) }, 'recorded element times could not be removed'));
+      }
     }
+  }
+
+  private async read<T>(what: string, load: () => Promise<T[]> | undefined): Promise<T[]> {
+    try {
+      return (await load()) ?? [];
+    } catch (err) {
+      this.deps.log.warn({ errMsg: messageOf(err) }, `scheduled ${what} could not be read`);
+      return [];
+    }
+  }
+
+  /**
+   * Records the project's due work. A daily rebuild that is all there is to do first asks whether the project may
+   * be rebuilt; when not, it is recorded as done, with the reason, and nothing is deployed.
+   */
+  private async record(projectId: string, items: ScheduleRunItem[], rebuild: ScheduleRunItem | undefined, now: Date): Promise<void> {
+    const { runs } = this.deps;
+    if (rebuild && items.length === 0) {
+      if (!(await runs.unrecorded(projectId, [rebuild])).length) return;
+      const blocker = (await this.deps.rebuildBlocker?.(projectId)) ?? null;
+      if (blocker !== null) {
+        await runs.skipped(projectId, [rebuild], blocker, now);
+        return;
+      }
+    }
+    const all = rebuild ? [...items, rebuild] : items;
+    if (all.length > 0) await runs.open(projectId, all, now);
   }
 
   private async settleOne(item: ScheduledItem, at: number): Promise<void> {

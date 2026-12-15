@@ -20,7 +20,7 @@ import {
 import { entryScope } from './content-scope.js';
 import { ForbiddenError, type ProjectContext } from '../repo/context.js';
 import { SCHEDULE_USER_ID } from '../schedule/identity.js';
-import { SCHEDULE_NEEDS_DEPLOY, introducesSchedule } from '../schedule/guard.js';
+import { SCHEDULE_NEEDS_DEPLOY, SCHEDULABLE_KINDS, introducesSchedule } from '../schedule/guard.js';
 
 type RevisionReq = FastifyRequest<{ Params: { projectId: string; kind: string; entityId: string; revisionId?: string } }>;
 
@@ -226,7 +226,7 @@ export function registerRevisionRoutes(app: FastifyInstance, deps: RevisionsDeps
       await deps.guardWrite?.(ctx, kind, rev.data);
       // A restore writes as surely as a save: an old version that brings back a go-live or take-down time
       // schedules a deploy, which a token may only do with `deploy` (see schedule/guard.ts).
-      if ((kind === 'page' || kind === 'entry') && apiKey && !apiKey.capabilities.includes('deploy')) {
+      if (SCHEDULABLE_KINDS.has(kind) && apiKey && !apiKey.capabilities.includes('deploy')) {
         const current = await contentRepo.get(ctx, kind, req.params.entityId, scope).catch(() => null);
         if (introducesSchedule(current, rev.data)) throw new ForbiddenError(SCHEDULE_NEEDS_DEPLOY);
       }

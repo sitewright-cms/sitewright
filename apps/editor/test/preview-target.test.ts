@@ -47,4 +47,11 @@ describe('buildPreviewUrl + parsePreviewTarget round-trip', () => {
     const url = buildPreviewUrl('https://app.test', '/', 'proj123');
     expect(parsePreviewTarget(new URL(url).search)).toEqual({ projectId: 'proj123', path: '' });
   });
+
+  it('carries the moment of a preview AS OF a date; an unreadable one is dropped (the preview opens on today)', () => {
+    const url = buildPreviewUrl('https://app.test', '/', 'proj123', 'shop', '2026-12-24T17:00:00.000Z');
+    expect(url).toBe('https://app.test/?preview=proj123/shop&asOf=2026-12-24T17%3A00%3A00.000Z');
+    expect(parsePreviewTarget(new URL(url).search)).toEqual({ projectId: 'proj123', path: 'shop', asOf: '2026-12-24T17:00:00.000Z' });
+    expect(parsePreviewTarget('?preview=proj123&asOf=christmas')).toEqual({ projectId: 'proj123', path: '' });
+  });
 });

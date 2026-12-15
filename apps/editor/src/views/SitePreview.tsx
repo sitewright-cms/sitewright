@@ -6,6 +6,7 @@ import { PreviewProgressPill } from './editor/PreviewProgressPill';
 import { api, eventsUrl, previewUrlFrom } from '../api';
 import { openLiveStream } from '../lib/live-stream';
 import { AgentDrawer } from './AgentDrawer';
+import { PreviewAsOf } from './PreviewAsOf';
 import type { PreviewTarget } from '../lib/preview-target';
 import { useIsMobile } from '../lib/use-is-mobile';
 
@@ -57,6 +58,14 @@ export function SitePreview({ target }: { target: PreviewTarget }) {
   const isMobile = useIsMobile();
   // Live turn status lifted from the drawer, so the AI button animates while it thinks/works.
   const [agentActivity, setAgentActivity] = useState<'idle' | 'thinking' | 'working'>('idle');
+  // The moment the preview shows the site AS OF (UTC ISO), or null for today. Kept in the tab's URL (`&asOf=`),
+  // so a reload or a copied address opens on the same moment.
+  const [asOf, setAsOf] = useState<string | null>(target.asOf ?? null);
+  const asOfRef = useRef<string | null>(asOf);
+  asOfRef.current = asOf;
+  // A preview for a newly chosen moment is being built (a whole-site build: it can take a moment).
+  const [switching, setSwitching] = useState(false);
+  const [asOfError, setAsOfError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -73,12 +82,13 @@ export function SitePreview({ target }: { target: PreviewTarget }) {
   useEffect(() => {
     let active = true;
     api
-      .previewBase(projectId)
+      .previewBase(projectId, target.asOf)
       .then((r) => {
         if (!active) return;
         baseRef.current = r.base;
         setBase(r.base);
         setPageFailures(r.pageFailures ?? []);
+        setAsOfError(r.failed ?? null);
         setSrc(previewUrlFrom(r.base, target.path));
       })
       .catch(() => {
@@ -87,7 +97,37 @@ export function SitePreview({ target }: { target: PreviewTarget }) {
     return () => {
       active = false;
     };
-  }, [projectId, target.path]);
+  }, [projectId, target.path, target.asOf]);
+
+  // Another moment chosen: build the preview as of it (or back to today) and show the SAME page there.
+  const changeAsOf = useCallback(
+    (next: string | null) => {
+      setAsOf(next);
+      setSwitching(true);
+      const url = new URL(window.location.href);
+      if (next) url.searchParams.set('asOf', next);
+      else url.searchParams.delete('asOf');
+      window.history.replaceState(window.history.state, '', url);
+      api
+        .previewBase(projectId, next ?? undefined)
+        .then((r) => {
+          if (asOfRef.current !== next) return; // a later choice won
+          baseRef.current = r.base;
+          setBase(r.base);
+          setPageFailures(r.pageFailures ?? []);
+          setFailuresDismissed(false);
+          setAsOfError(r.failed ?? null);
+          setSrc(previewUrlFrom(r.base, currentPath.current));
+        })
+        .catch((e: unknown) => {
+          if (asOfRef.current === next) setAsOfError(e instanceof Error ? e.message : String(e));
+        })
+        .finally(() => {
+          if (asOfRef.current === next) setSwitching(false);
+        });
+    },
+    [projectId],
+  );
 
   // Narrate the wait. `previewBase` above blocks for the WHOLE draft build, so it can never report
   // its own progress — this is a second, non-blocking read of the same build's phase. It runs only
@@ -174,9 +214,11 @@ export function SitePreview({ target }: { target: PreviewTarget }) {
   // one that broke a page — or the one that fixed it. One call per debounced burst; the endpoint
   // brings the draft up to date before answering, so this is never a stale answer.
   const refreshFailures = useCallback(() => {
+    const shown = asOfRef.current;
     api
-      .previewBase(projectId)
+      .previewBase(projectId, shown ?? undefined)
       .then((r) => {
+        if (asOfRef.current !== shown) return;
         setPageFailures(r.pageFailures ?? []);
         setFailuresDismissed(false);
       })
@@ -320,6 +362,18 @@ export function SitePreview({ target }: { target: PreviewTarget }) {
               ×
             </button>
           </div>
+        </div>
+      )}
+      {/* The TIME control: today, or the site as of another moment. Bottom left — the top left is where a site's
+          logo and name are, and the top strip belongs to the failure banner and the agent pill. Its error sits above it. */}
+      {everLoaded && (
+        <div className="absolute bottom-3 left-3 z-20 flex flex-col-reverse items-start gap-1.5">
+          <PreviewAsOf projectId={projectId} asOf={asOf} busy={switching} onChange={changeAsOf} />
+          {asOfError && (
+            <p role="alert" className="max-w-xs rounded-lg bg-white/95 px-2.5 py-1.5 text-[12px] text-rose-700 shadow ring-1 ring-rose-200 dark:bg-slate-900/95 dark:text-rose-300 dark:ring-rose-400/30">
+              The preview for that moment could not be built: {asOfError}
+            </p>
+          )}
         </div>
       )}
       {showPill && (

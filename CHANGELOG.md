@@ -22,6 +22,27 @@ The running version of an instance is reported at `GET /version` (baked into the
   `get_schedule` tool; through a token, setting a time needs the `deploy` capability. New routes (additions to the
   contract): `GET /projects/:projectId/schedule` and `POST /projects/:projectId/schedule/runs/:runId/retry`. See
   [docs/scheduled-publishing.md](docs/scheduled-publishing.md).
+- **Scheduling, part two: one element, the daily rebuild, previews as of a date, failure emails.**
+  - Any element — a banner, a modal, a section, a menu link — in a page, template, snippet or the site's shared parts
+    shows and hides by itself with `data-sw-show-from` / `data-sw-show-until` (a time on the site's clock, a whole
+    day, or a time with its zone). Outside its window it is removed from the built page, and the site is deployed at
+    each time like a page's go-live. A time that cannot be read leaves the element out, and the Scheduled list names
+    it. Every build now reads ONE clock, so `sw-date 'now'` and `sw-where … 'now'` agree across a build.
+  - Website settings → Site → **Daily rebuild** redeploys the site every day at a set time, so date-dependent content
+    stays current. It is skipped, and says why, while saved changes are not deployed yet.
+  - The site preview has a **Today** control: choose a scheduled time, a quick pick or any date, and the preview is
+    rebuilt as the site will be then, on the same page. Each upcoming time in Deploy ▾ → Scheduled has a **Preview**
+    link to it. Members only; share links always show today. A project gets 30 new moments per 10 minutes (each
+    rebuilds the whole site); past that, `preview-url?asOf=` answers 429.
+  - When a scheduled deploy fails for good, everyone on the project is emailed through the platform's mail server:
+    what it was for and which target failed — not the target's error, which only those who may deploy see in the
+    Scheduled list (switch: Website settings → Site → Email when a scheduled deploy fails).
+  - Through a token, a new element time or switching the daily rebuild on needs the `deploy` capability, like a
+    go-live — on a save, a text patch, an import and a restore.
+  - API additions (no new route): `GET /projects/:projectId/schedule` also returns `problems`, `dailyRebuild` and
+    `failureMails`, items of kind `element` / `rebuild` and each run's `notified`; `GET /projects/:projectId/preview-url`
+    takes `?asOf=`. Migration 0061 adds the `schedule_moments` table, the failure-mail columns on `schedule_runs` and
+    a partial index for the daily rebuild. See [docs/scheduled-publishing.md](docs/scheduled-publishing.md).
 - **AI-generated images.** An instance admin sets up Cloudflare Workers AI (a free daily allowance, then billed to the
   Cloudflare account) and/or OpenRouter (more models, billed to its credits) in System Settings → AI Assistant → AI
   images, picks the model drafts and finals use, the models a request may name instead, and how many of each a project

@@ -89,6 +89,12 @@ function widthDemoPct(value: string): number {
 }
 
 /** Every IANA zone the browser knows, the empty "not set" first; a stored zone it does not list stays choosable. */
+/** The daily rebuild's choices: every hour of the day, plus the current value when it is not on the hour. */
+export function dailyRebuildTimes(current: string): string[] {
+  const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
+  return current && !hours.includes(current) ? [...hours, current].sort() : hours;
+}
+
 function timeZoneOptions(current: string): SelectOption[] {
   const zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
   const all = current && !zones.includes(current) ? [current, ...zones] : zones;
@@ -289,6 +295,41 @@ export function WebsiteSection({
               options={timeZoneOptions(form.timeZone)}
             />
           </Labelled>
+          <Labelled
+            label="Daily rebuild"
+            tip="Builds and deploys the site once a day at this time, so what depends on the date stays current: an upcoming-events list, a banner whose end date a template fills in, the year in the footer. It is skipped while there are saved changes not deployed yet — it never publishes unfinished work."
+          >
+            <select
+              aria-label="Daily rebuild"
+              className={glassInput}
+              value={form.dailyRebuildAt}
+              onChange={(e) => patch({ dailyRebuildAt: e.target.value })}
+            >
+              <option value="">Off</option>
+              {dailyRebuildTimes(form.dailyRebuildAt).map((t) => (
+                <option key={t} value={t}>
+                  Every day at {t}
+                  {form.timeZone ? ` (${form.timeZone})` : ''}
+                </option>
+              ))}
+            </select>
+          </Labelled>
+          <label className="flex items-start justify-between gap-3">
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">Email when a scheduled deploy fails</span>
+              <span className="mt-1 block text-sm text-slate-500 dark:text-slate-400">
+                Everyone on the project is told when a scheduled time or the daily rebuild could not be deployed, after its retries.
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label="Email when a scheduled deploy fails"
+              className={`${toggleInput} mt-0.5 shrink-0`}
+              checked={form.scheduleFailureMails}
+              onChange={(e) => patch({ scheduleFailureMails: e.target.checked })}
+            />
+          </label>
           <Labelled label={<>Site data → {'{{ website.data }}'}</>} tip="Your own JSON, edited here and read in any template as {{ website.data.* }}.">
             <span className="flex items-center gap-3">
               <button type="button" onClick={() => setDataOpen(true)} className={ghostButton}>

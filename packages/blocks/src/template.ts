@@ -318,6 +318,14 @@ export interface TemplateContext {
    */
   preview?: boolean;
   /**
+   * The BUILD's clock (ms since the epoch): what `{{sw-date "now"}}`, `sw-where … 'now'` and the element
+   * show-from/until windows are judged against. One value for a whole build, so every page agrees — and a
+   * preview "as of" a later date is this clock moved. Absent → the real time.
+   */
+  now?: number;
+  /** The site's IANA time zone (Website settings): how a show-from/until written without a zone is read. Absent → UTC. */
+  timeZone?: string;
+  /**
    * PREVIEW-ONLY: when true, the dataset-aware `{{#each}}` helper stamps `data-sw-entry` /
    * `data-sw-dataset` onto each iteration's own root element(s) so the editor can open that entry's
    * editor on click. Never set on publish — the loop is then byte-identical to a plain `{{#each}}`.
@@ -779,10 +787,11 @@ function createInstance(): typeof Handlebars {
     // become today, so `{{sw-date page.nope}}` still renders nothing.
     const isOptions = (v: unknown): boolean => typeof v === 'object' && v !== null && !(v instanceof Date) && 'hash' in v;
     const wantsNow = value === 'now' || isOptions(value);
+    const clock = buildClock([value, format, options].find(isOptions));
     // Narrow before new Date(): new Date(null) coerces null→0→the 1970 epoch, so a null/boolean/other
     // field must fall through to Invalid Date → '' (a null date field renders blank, not "1970-01-01").
     const d = wantsNow
-      ? new Date()
+      ? new Date(clock)
       : value instanceof Date
         ? value
         : typeof value === 'string' || typeof value === 'number'
@@ -1066,7 +1075,7 @@ function createInstance(): typeof Handlebars {
   /** The literal `now` resolves to today's ISO DATE — so "still ahead" is day-granular and anything
    *  happening today still counts as ahead for the whole day (which is what a calendar means). The
    *  coarser-granularity rule above is what makes that hold against stored times. */
-  const resolveOperand = (v: unknown): unknown => (v === 'now' ? new Date().toISOString().slice(0, 10) : v);
+  const resolveOperand = (v: unknown, clock: number): unknown => (v === 'now' ? new Date(clock).toISOString().slice(0, 10) : v);
 
   // {{#each (sw-where dataset.events 'starts' 'gte' 'now')}} → the rows whose FIELD satisfies OP against
   // VALUE. Ops: eq ne lt gt lte gte has (substring / list membership). The op may be omitted for `eq`,
@@ -1089,7 +1098,7 @@ function createInstance(): typeof Handlebars {
     const [list, field, a, b] = rest;
     // Three operands = (field, op, value); two = (field, value) with an implied `eq`.
     const op = rest.length >= 4 ? String(a) : 'eq';
-    const want = resolveOperand(rest.length >= 4 ? b : a);
+    const want = resolveOperand(rest.length >= 4 ? b : a, buildClock(args[args.length - 1]));
     const test = Object.prototype.hasOwnProperty.call(WHERE_OPS, op) ? WHERE_OPS[op] : undefined;
     if (!test) return [];
     return asList(list).filter((row) => test(fieldOf(row, field), want));
@@ -2276,6 +2285,12 @@ function defaultOrderStatusMarkup(tr: (key: string) => string): string {
   );
 }
 
+/** The build's clock a helper runs under (`TemplateContext.now`, carried in the @data frame), else the real time. */
+function buildClock(options: unknown): number {
+  const data = (options as { data?: { swNow?: unknown } } | undefined)?.data;
+  return typeof data?.swNow === 'number' && Number.isFinite(data.swNow) ? data.swNow : Date.now();
+}
+
 export function renderTemplate(source: string, ctx: TemplateContext = {}, opts: RenderOptions = {}): string {
   validateTemplate(source);
   // Partials are rendered verbatim too — validate each so a malicious `{{> snippet}}`
@@ -2292,6 +2307,9 @@ export function renderTemplate(source: string, ctx: TemplateContext = {}, opts: 
   try {
     html = template(data, {
       partials: ctx.partials,
+      // The build's clock rides in a PRIVATE @data frame (not the root object, where it would become an author
+      // `{{now}}` binding): the "now" helpers read it from their options.
+      data: { swNow: ctx.now ?? Date.now() },
       // Prototype access OFF — this is where Handlebars' historical RCEs lived.
       allowProtoPropertiesByDefault: false,
       allowProtoMethodsByDefault: false,
@@ -2320,6 +2338,9 @@ export function renderTemplate(source: string, ctx: TemplateContext = {}, opts: 
     // project image) gets its responsive rungs rebuilt for the new file instead of shipping one xl file.
     media: ctx.media,
     preview: ctx.preview,
+    // Elements with a show-from/until window are judged against the build's clock, on the site's.
+    now: ctx.now,
+    timeZone: ctx.timeZone,
   });
   // Resolve `data-sw-form` references (helper-emitted and hand-authored alike) into the
   // mode-correct submission endpoint + redirect/honeypot/hCaptcha — AFTER the directive pass so

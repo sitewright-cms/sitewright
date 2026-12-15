@@ -233,3 +233,53 @@ describe('what a run records, and what a settled item says', () => {
     expect(settleNote({ ...base, publishAt: at(-1000).toISOString(), unpublishAt: T0.toISOString() }, T0.getTime())).toBe('Went live and came down as scheduled');
   });
 });
+
+describe('Scheduler — element times and the daily rebuild', () => {
+  const rebuild = { kind: 'rebuild' as const, scope: '', entityId: 'daily', label: 'Daily rebuild', action: 'rebuild' as const, at: T0.toISOString() };
+  const element = { projectId: '', at: T0.getTime(), action: 'show' as const, sourceKind: 'page', sourceScope: '', sourceId: 'home', label: 'banner on page “Home”' };
+
+  function make(extra: Partial<SchedulerDeps>) {
+    const sched = new Scheduler({ content: { scheduled: async () => items }, runs, settle, deploy, log: { warn, info: vi.fn() }, now: () => clock, ...extra });
+    return (now: Date) => ((clock = now), sched.tick(now));
+  }
+
+  it('an element time: recorded with the deploy, then removed from the index; a failing read does not hold back pages', async () => {
+    const remove = vi.fn(async () => {});
+    const onElementsDue = vi.fn();
+    const tick = make({ elements: { due: async () => [{ ...element, projectId }], remove }, onElementsDue });
+    await tick(T0);
+    expect((await latest())?.items.map((i) => `${i.kind}:${i.action}`)).toEqual(['page:publish', 'element:show']);
+    expect(remove).toHaveBeenCalledWith([{ ...element, projectId }]);
+    // The draft preview's build is forgotten: what it shows changed without the content changing.
+    expect(onElementsDue).toHaveBeenCalledWith(projectId);
+    const broken = make({ elements: { due: async () => Promise.reject(new Error('index gone')), remove } });
+    items = [{ projectId, kind: 'page', scope: '', entityId: 'later', status: 'draft', publishAt: at(1000).toISOString(), label: 'Later' }];
+    await broken(at(1000));
+    expect((await latest())?.items.map((i) => i.entityId)).toEqual(['later']);
+    expect(warn).toHaveBeenCalledWith({ errMsg: 'index gone' }, 'scheduled element times could not be read');
+  });
+
+  it('a rebuild that is all there is: asks first, and a blocked one is recorded as done with the reason, once', async () => {
+    items = [];
+    const blocker = vi.fn(async () => 'Not rebuilt: there are saved changes not deployed yet.');
+    const tick = make({ rebuilds: { due: async () => [{ projectId, item: rebuild }] }, rebuildBlocker: blocker });
+    await tick(T0);
+    await tick(at(30_000));
+    // Recorded once, and known to be: later passes neither ask again nor read the run history for it.
+    const unrecorded = vi.spyOn(runs, 'unrecorded');
+    await tick(at(60_000));
+    expect(unrecorded).not.toHaveBeenCalled();
+    expect(blocker).toHaveBeenCalledTimes(1);
+    expect(deploy).not.toHaveBeenCalled();
+    expect(await runs.forProject(projectId)).toMatchObject([{ state: 'done', lastError: 'Not rebuilt: there are saved changes not deployed yet.', items: [rebuild] }]);
+  });
+
+  it('a rebuild with a scheduled moment due: not asked — the project is deployed anyway, as saved', async () => {
+    const blocker = vi.fn(async () => 'blocked');
+    const tick = make({ rebuilds: { due: async () => [{ projectId, item: rebuild }] }, rebuildBlocker: blocker });
+    await tick(T0);
+    expect(blocker).not.toHaveBeenCalled();
+    expect((await latest())?.items.map((i) => i.kind)).toEqual(['page', 'rebuild']);
+    expect(deploy).toHaveBeenCalledTimes(1);
+  });
+});

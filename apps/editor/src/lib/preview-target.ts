@@ -8,17 +8,22 @@
 export interface PreviewTarget {
   projectId: string;
   path: string;
+  /** `&asOf=<UTC ISO>`: open the preview AS OF that moment (see `api.previewBase`). */
+  asOf?: string;
 }
 
-/** Parses `?preview=projectId[/route/segments]`; returns null when absent or malformed. */
+/** Parses `?preview=projectId[/route/segments][&asOf=ISO]`; returns null when absent or malformed. */
 export function parsePreviewTarget(search: string): PreviewTarget | null {
-  const value = new URLSearchParams(search).get('preview');
+  const params = new URLSearchParams(search);
+  const value = params.get('preview');
   if (!value) return null;
   const slash = value.indexOf('/');
   const projectId = slash === -1 ? value : value.slice(0, slash);
   if (!projectId) return null;
   const path = slash === -1 ? '' : value.slice(slash + 1);
-  return { projectId, path };
+  const asOf = params.get('asOf');
+  // An unreadable date is dropped: the preview opens on today rather than not at all.
+  return asOf && Number.isFinite(Date.parse(asOf)) ? { projectId, path, asOf: new Date(Date.parse(asOf)).toISOString() } : { projectId, path };
 }
 
 /** The minimum a page contributes to a route — its own segment and who it hangs under. */
@@ -60,10 +65,10 @@ export function fullRouteFor(own: { path: string; parent?: string | undefined },
  * Builds the `?preview=…` URL (preserving the current origin + path) to open the preview tab.
  * `route` (optional) opens the preview ON that page instead of the home page — the parser splits the
  * value at its FIRST slash, so the id is encoded whole and each route segment separately, leaving the
- * separators intact.
+ * separators intact. `asOf` (UTC ISO) opens the preview as of that moment.
  */
-export function buildPreviewUrl(origin: string, pathname: string, projectId: string, route = ''): string {
+export function buildPreviewUrl(origin: string, pathname: string, projectId: string, route = '', asOf?: string): string {
   const clean = route.replace(/^\/+|\/+$/g, '');
   const suffix = clean ? `/${clean.split('/').map(encodeURIComponent).join('/')}` : '';
-  return `${origin}${pathname}?preview=${encodeURIComponent(projectId)}${suffix}`;
+  return `${origin}${pathname}?preview=${encodeURIComponent(projectId)}${suffix}${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ''}`;
 }

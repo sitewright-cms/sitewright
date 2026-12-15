@@ -68,7 +68,8 @@ describe('SW_DIRECTIVES ↔ the resolveDirectives pass', () => {
   it('every directive attr is unique and well-formed (data-sw-*)', () => {
     const attrs = SW_DIRECTIVES.map((d) => d.attr);
     expect(new Set(attrs).size).toBe(attrs.length);
-    for (const a of attrs) expect(a, a).toMatch(/^data-sw-[a-z]+$/);
+    // Lower-case words joined by single hyphens (`data-sw-show-from`).
+    for (const a of attrs) expect(a.startsWith('data-sw-') && a.slice(8).split('-').every((w) => /^[a-z]+$/.test(w)), a).toBe(true);
   });
 
   it('the automatic directive (data-sw-entry) is really emitted by the dataset loop in preview', () => {
@@ -119,7 +120,10 @@ describe('BINDING_NAMESPACES ↔ the render context', () => {
     // {{sw-page-url}}'s precomputed id → route lookup; not a readable `{{pageUrls.*}}` namespace.
     | 'pageUrls'
     // Consumed by {{#sw-feed}} (each channel's feed id and public endpoint); not a readable `{{socialFeeds.*}}` namespace.
-    | 'socialFeeds';
+    | 'socialFeeds'
+    // The build's clock and the site's zone: read by the "now" helpers and the show-from/until pass, never bound.
+    | 'now'
+    | 'timeZone';
   type AuthorFacingContextKey = Exclude<keyof TemplateContext, InfraContextKey>;
   type AssertEqual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 

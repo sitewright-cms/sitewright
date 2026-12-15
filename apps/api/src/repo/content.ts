@@ -289,6 +289,11 @@ export interface ImportBundleOptions {
    * feed, come in with it. Every other `social_*` dataset (a bundle without its feed) stays out.
    */
   dataFeedChannels?: ReadonlySet<string>;
+  /**
+   * Called once the import has committed. An import announces only its settings (see the end of importBundle), so
+   * what must follow every imported page — the index of scheduled element times — is told here.
+   */
+  onCommitted?: (projectId: string) => void;
 }
 
 /**
@@ -1587,6 +1592,7 @@ export class ContentRepository {
     if (settingsWritten !== undefined) {
       this.events?.emit(ctx.projectId, { kind: 'settings', entityId: SETTINGS_ENTITY_ID, op: 'put', actor: ctx.actor, scope: '', version: contentVersion(settingsWritten) });
     }
+    opts.onCommitted?.(ctx.projectId);
     return { imported };
   }
 

@@ -27,6 +27,17 @@ beforeEach(stubMatchMedia);
 afterEach(() => vi.unstubAllGlobals());
 
 describe('DateTimeSelect — the platform date-time picker on the site clock', () => {
+  it('side by side on a wide WINDOW, unless stacked for a narrow box such as a popover', () => {
+    const { unmount } = render(<DateTimeSelect label="Goes live at" value="" zone={ZONE} now={NOW} presets={goLivePresets(ZONE, NOW)} onChange={() => {}} />);
+    fireEvent.click(field());
+    expect(screen.getByRole('group', { name: 'Choose goes live at' }).className).toContain('sm:grid-cols-');
+    unmount();
+    render(<DateTimeSelect label="Goes live at" value="" zone={ZONE} now={NOW} presets={goLivePresets(ZONE, NOW)} onChange={() => {}} stacked />);
+    fireEvent.click(field());
+    const group = screen.getByRole('group', { name: 'Choose goes live at' });
+    expect(group.outerHTML).not.toMatch(/\bsm:/);
+  });
+
   it('an empty field says so; one click on a preset sets it and closes', () => {
     render(<Harness />);
     expect(field()).toHaveTextContent('Pick a date and time');
@@ -54,6 +65,24 @@ describe('DateTimeSelect — the platform date-time picker on the site clock', (
     minute.value = '30';
     act(() => void minute.dispatchEvent(new Event('change', { bubbles: true })));
     expect(value()).toBe('2026-12-20T13:30:00.000Z');
+  });
+
+  it('applyOn="done": days and times picked are a draft; only Done or a quick pick hands a value on (once)', () => {
+    const onChange = vi.fn();
+    render(<DateTimeSelect label="Goes live at" value="" zone={ZONE} now={NOW} presets={goLivePresets(ZONE, NOW)} onChange={onChange} applyOn="done" />);
+    fireEvent.click(field());
+    act(() => day('2026-12-20').click());
+    act(() => day('2026-12-21').click());
+    const hour = document.querySelector<HTMLInputElement>('[data-vc-time-range="hour"] input')!;
+    hour.value = '14';
+    act(() => void hour.dispatchEvent(new Event('input', { bubbles: true })));
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-21T13:00:00.000Z'); // Mon 21 Dec, 14:00 in Berlin
+    fireEvent.click(field());
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow, 09:00' }));
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it('days before today cannot be picked (a schedule looks forward)', () => {

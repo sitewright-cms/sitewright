@@ -152,6 +152,27 @@ export const SW_DIRECTIVES: readonly SwDirective[] = [
     example: '<span data-sw-translate="nav_cta">Start a project</span>',
   },
   {
+    attr: 'data-sw-show-from',
+    id: 'd-show-from',
+    syntax: 'data-sw-show-from="2026-12-24T18:00"',
+    name: 'data-sw-show-from',
+    keywords: 'schedule scheduled show from start time date banner modal sale announcement launch',
+    description:
+      'SCHEDULES the element: it is left OUT of the built page before this time (removed from the HTML, not hidden), and the site is deployed by itself at the time so it appears. Works on any element — a banner, a modal, a section, a nav link — in a page, template, snippet or the site chrome. The time is read on the SITE’s clock (Website settings → Time zone): `2026-12-24T18:00`, or a whole day `2026-12-24` (from its start); with a zone (`2026-12-24T18:00+01:00`, `…Z`) it is that exact moment. Pair with data-sw-show-until. The editor preview shows the page as built now; Preview as of a date shows it later.',
+    example: '<div data-sw-component="banner" data-sw-show-from="2026-12-24" data-sw-show-until="2026-12-27">Christmas sale!</div>',
+    note: 'A time that cannot be read leaves the element out (never shown early). A value filled in by a template (`{{item.starts}}`) is judged when the page is built — for a dataset entry, its own Schedule (publishAt/unpublishAt) is exact; switch on the daily rebuild to keep such pages current. An empty value sets no limit.',
+  },
+  {
+    attr: 'data-sw-show-until',
+    id: 'd-show-until',
+    syntax: 'data-sw-show-until="2026-12-27"',
+    name: 'data-sw-show-until',
+    keywords: 'schedule scheduled show until end expire take down hide time date banner modal sale',
+    description:
+      'SCHEDULES the element’s end: from this time it is left OUT of the built page (removed from the HTML), and the site is deployed by itself at the time so it disappears. Same time format as data-sw-show-from; a whole day (`2026-12-26`) means THROUGH that day — it goes at the following midnight on the site’s clock. Must come after data-sw-show-from when both are set.',
+    example: '<section data-sw-show-until="2026-12-26">Order by the 26th for delivery before New Year</section>',
+  },
+  {
     attr: 'data-sw-entry',
     automatic: true,
     id: 'd-entry',

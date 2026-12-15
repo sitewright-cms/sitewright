@@ -60,6 +60,7 @@ import {
   type SizedRenderImage,
 } from './image-helper.js';
 import type { RenderMedia } from './folder.js';
+import { SHOW_FROM_ATTR, SHOW_UNTIL_ATTR, isElementShownAt, readElementWindow } from '@sitewright/core';
 
 /** Region keys that must never index a content map (prototype-pollution guard). */
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -76,7 +77,7 @@ const TRANSLATE_ATTR = 'data-sw-translate';
  * data-sw-* sink can't silently leave the Template reference stale. (`data-sw-entry` is NOT here — it
  * is stamped by the dataset {{#each}}, not processed by this pass.)
  */
-export const DIRECTIVE_ATTRS = [TEXT_ATTR, HTML_ATTR, HREF_ATTR, SRC_ATTR, BG_ATTR, TRANSLATE_ATTR] as const;
+export const DIRECTIVE_ATTRS = [TEXT_ATTR, HTML_ATTR, HREF_ATTR, SRC_ATTR, BG_ATTR, TRANSLATE_ATTR, SHOW_FROM_ATTR, SHOW_UNTIL_ATTR] as const;
 
 /** The `page.data.` key prefix routes a directive to a NESTED path in the page's own `page.data` object. */
 const DATA_PREFIX = 'page.data.';
@@ -126,6 +127,26 @@ export interface DirectiveContext {
    * click-to-edit. Absent/false (PUBLISH) → strip every directive attribute from the output.
    */
   preview?: boolean;
+  /** The build's clock (ms): an element with a show-from/until window outside it is removed. Absent → the real time. */
+  now?: number;
+  /** The site's IANA time zone, for a show-from/until written without one. Absent → UTC. */
+  timeZone?: string;
+}
+
+/**
+ * SCHEDULED ELEMENTS (`data-sw-show-from` / `data-sw-show-until`, see @sitewright/core element-schedule): an
+ * element outside its window is REMOVED — on publish and in the preview alike, so the preview shows the page as
+ * it is built at that time. Runs first, so nothing inside a removed element is resolved for nothing.
+ */
+function removeUnscheduled(children: Parameters<typeof findAll>[1], ctx: DirectiveContext): void {
+  const now = ctx.now ?? Date.now();
+  const zone = ctx.timeZone ?? 'UTC';
+  const scheduled = findAll((el) => hasAttr(el, SHOW_FROM_ATTR) || hasAttr(el, SHOW_UNTIL_ATTR), children);
+  for (const el of scheduled) {
+    /* eslint-disable-next-line security/detect-object-injection -- constant attribute names */
+    const window = readElementWindow(el.attribs[SHOW_FROM_ATTR], el.attribs[SHOW_UNTIL_ATTR], zone);
+    if (!isElementShownAt(window, now)) removeElement(el);
+  }
 }
 
 /** Walks `page.data` to the STRING leaf at a dotted path (own-property per segment, proto-guarded). */
@@ -398,6 +419,7 @@ export function resolveDirectives(html: string, ctx: DirectiveContext): string {
   const previewLazy = ctx.preview === true && html.includes('<img') && html.includes('loading="lazy"');
   if (!hasDirective && !previewLazy) return html;
   const doc = parseDocument(html, { decodeEntities: true });
+  if (hasDirective && (html.includes(SHOW_FROM_ATTR) || html.includes(SHOW_UNTIL_ATTR))) removeUnscheduled(doc.children, ctx);
   // …plus any element carrying the derived-alt marker, so a stray one is stripped even where no
   // directive sits beside it (it is always removed below, on both surfaces).
   const targets = findAll(

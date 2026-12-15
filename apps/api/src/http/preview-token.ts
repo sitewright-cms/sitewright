@@ -37,6 +37,35 @@ export function verifyPreview(projectId: string, sig: string, secret: string, no
   return eq(sig, signPreview(projectId, secret, nowMs)) || eq(sig, signPreview(projectId, secret, (b - 1) * PREVIEW_WINDOW_MS));
 }
 
+// ── PREVIEW AS OF A DATE ─────────────────────────────────────────────────────────────────────────────
+// The draft built with its clock moved to a later (or earlier) moment: scheduled pages, entries and elements as
+// they will be then. Its own signature — the default one, bound to that moment too — so the date rides in the
+// path like the rest of the credential and survives every in-frame navigation; and it expires like the default.
+// Member-minted only: a share link never carries one.
+
+const AS_OF_SIG_RE = /^t(\d{1,15})\.([A-Za-z0-9_-]{27})$/;
+
+/** `t<ms>.<mac>`: the as-of signature for `projectId` at `asOfMs`, valid for this window and the next. */
+export function signPreviewAsOf(projectId: string, asOfMs: number, secret: string, nowMs: number = Date.now()): string {
+  const mac = createHmac('sha256', secret).update(`sw-preview-asof:${projectId}:${asOfMs}:${bucketOf(nowMs)}`).digest('base64url').slice(0, 27);
+  return `t${asOfMs}.${mac}`;
+}
+
+/** Whether `sig` is SHAPED like an as-of signature (cheap; says nothing about its validity). */
+export function isAsOfSig(sig: string): boolean {
+  return AS_OF_SIG_RE.test(sig);
+}
+
+/** The moment a still-valid as-of signature for `projectId` names, or null. Constant-time on the MAC. */
+export function verifyPreviewAsOf(projectId: string, sig: string, secret: string, nowMs: number = Date.now()): number | null {
+  const m = AS_OF_SIG_RE.exec(sig);
+  if (!m) return null;
+  const asOf = Number(m[1]);
+  const b = bucketOf(nowMs);
+  const ok = eq(sig, signPreviewAsOf(projectId, asOf, secret, nowMs)) || eq(sig, signPreviewAsOf(projectId, asOf, secret, (b - 1) * PREVIEW_WINDOW_MS));
+  return ok ? asOf : null;
+}
+
 // ── Revocable SHARE tokens ───────────────────────────────────────────────────────────────────────────
 // A share token is `<shareId>~<hmac>`: the shareId is a stored, revocable handle; the hmac binds it to the
 // project + secret so the token is self-verifying (no secret stored, DB leak exposes no usable token).

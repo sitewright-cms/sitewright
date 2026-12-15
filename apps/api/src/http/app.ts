@@ -127,6 +127,7 @@ import {
   TEXTURE_NAMES,
   RICH_CONTENT_SAFELIST,
   ciRichClasses,
+  escapeHtml,
 } from '@sitewright/blocks';
 import { previewChromeScripts } from '../publish/chrome-runtimes.js';
 import { compileUtilityCss, brandToTailwindTheme } from '@sitewright/tailwind';
@@ -234,7 +235,8 @@ import { PublishStore, PDF_MEDIA_CSP, SVG_MEDIA_CSP } from '../publish/store.js'
 import { PREVIEW_SITE_RUNTIME_JS, PREVIEW_SCROLL_BRIDGE_JS } from './preview-site-runtime.js';
 import { draftPageForPath, draftPageNotice } from './preview-draft-page.js';
 import { isPreviewAssetPath } from './preview-asset-path.js';
-import { signPreview, verifyPreview, signShare, verifyShare, shareIdOf } from './preview-token.js';
+import { signPreview, verifyPreview, signShare, verifyShare, shareIdOf, signPreviewAsOf, verifyPreviewAsOf, isAsOfSig } from './preview-token.js';
+import { AsOfPreviews, AsOfTooManyMomentsError, removeDir } from './preview-asof.js';
 import { PreviewStore } from './preview-store.js';
 import { UploadTicketStore, type UploadTicketFont } from './upload-ticket-store.js';
 import { credentialRequiredBeforeBody, requestCarriesBody } from './credential-gate.js';
@@ -418,7 +420,10 @@ import {
 import { ScheduleRunsRepository } from '../schedule/runs.js';
 import { Scheduler, settleNote } from '../schedule/scheduler.js';
 import { SCHEDULE_USER_ID } from '../schedule/identity.js';
-import { SCHEDULE_NEEDS_DEPLOY, bundleSchedules, introducesSchedule } from '../schedule/guard.js';
+import { SCHEDULE_NEEDS_DEPLOY, SCHEDULABLE_KINDS, bundleSchedules, introducesSchedule } from '../schedule/guard.js';
+import { ElementMomentIndexer, ElementMomentsRepository } from '../schedule/element-moments.js';
+import { DailyRebuildSource } from '../schedule/daily-rebuild.js';
+import { ScheduleFailureMailer } from '../schedule/failure-mail.js';
 import { ensureShopOrderForms } from '../repo/shop-order-forms.js';
 import { deepMerge } from '../repo/merge.js';
 import { applyCriticalCssPatch, listCriticalCssBlocks, CSS_BLOCK_NAME } from '../repo/critical-css.js';
@@ -1932,6 +1937,10 @@ export interface AppOptions {
   scheduleTickMs?: number;
   /** @internal test seam — handed the scheduler, so a test can run a pass (`tick`) at the time it chooses. */
   onScheduler?: (scheduler: import('../schedule/scheduler.js').Scheduler) => void;
+  /** @internal test seam — how long after a content change its project's element times are read again (default 2 s). */
+  scheduleIndexDebounceMs?: number;
+  /** @internal test seam — the element-time index and the failure mailer, so a test can scan and send when it chooses. */
+  onScheduleParts?: (parts: { indexer: import('../schedule/element-moments.js').ElementMomentIndexer; failureMails: import('../schedule/failure-mail.js').ScheduleFailureMailer }) => void;
   /** @internal test seam — the transport rank providers are called through. */
   rankFetch?: import('../payments/executor.js').FetchLike;
   /**
@@ -3346,7 +3355,9 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
    * behind an agent token, as for a content write.
    */
   async function importOptionsFor(ctx: ProjectContext): Promise<ImportBundleOptions> {
-    return (await getPlatformRole(db, ctx.userId)) === null ? { keepStoredWebsite: ['statistics'] } : {};
+    // Every import is read for scheduled element times once it has committed (it announces only its settings).
+    const onCommitted = (projectId: string): void => elementIndexer.request(projectId);
+    return (await getPlatformRole(db, ctx.userId)) === null ? { keepStoredWebsite: ['statistics'], onCommitted } : { onCommitted };
   }
 
   async function requireInstanceAdmin(req: FastifyRequest): Promise<string> {
@@ -5438,7 +5449,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     '/projects/:projectId/content/:kind/:entityId/text-patch',
     { bodyLimit: CONTENT_BODY_LIMIT, config: rlAgent(60) },
     async (req, reply) => {
-      const { ctx } = await resolveProject(req, 'content:write');
+      const { ctx, apiKey } = await resolveProject(req, 'content:write');
       const kind = parseGenericKind(req.params.kind);
       const { field, edits } = TextPatchBody.parse(req.body);
       // eslint-disable-next-line security/detect-object-injection -- `kind` passed parseGenericKind; a fixed literal map
@@ -5475,6 +5486,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         }
         const next = writeTextField(current.item as Record<string, unknown>, field, result.text);
         validateSourceOnSave(kind, next);
+        // An edit that writes an element's show time schedules a deploy (schedule/guard.ts).
+        if (apiKey && !apiKey.capabilities.includes('deploy') && introducesSchedule(current.item, next)) throw new ForbiddenError(SCHEDULE_NEEDS_DEPLOY);
         const item = await contentRepo.put(ctx, kind, entityId, next, { merged: true, expectedVersion: pinned ?? current.version });
         // Saving a page provisions any Widget it composes — same as a full page write.
         if (kind === 'page') await ensureWidgetDatasets(contentRepo, ctx, (next as { source?: unknown }).source, app.log);
@@ -5651,7 +5664,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         await guardContentWrite(ctx, kind, body);
         // ★ A go-live or take-down time is a DEPLOY at that moment, so a token sets or moves one only with the
         // `deploy` capability. Clearing one stays open to it: that deploys nothing.
-        if ((kind === 'page' || kind === 'entry') && apiKey && !apiKey.capabilities.includes('deploy') && introducesSchedule(await loadPrior(), body)) {
+        if (SCHEDULABLE_KINDS.has(kind) && apiKey && !apiKey.capabilities.includes('deploy') && introducesSchedule(await loadPrior(), body)) {
           throw new ForbiddenError(SCHEDULE_NEEDS_DEPLOY);
         }
         const expectedVersion = pinnedVersion ?? (guardMerge ? priorVersion : undefined);
@@ -6570,7 +6583,9 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       // The pages the live site ships — drafts excluded, as publish does. Everything below that
       // resolves ANOTHER page (dataset page refs, nav, children, parent, pages.*, sw-page-url) reads
       // this subset, so the editor never shows a link the published site renders empty.
-      const savedPages = publishedPages(allSavedPages);
+      // One clock for this render (pages, element show-from/until windows, the "now" helpers) — like a build's.
+      const previewClock = Date.now();
+      const savedPages = publishedPages(allSavedPages, previewClock);
       // A `page` field stores an id; a template needs the page's attributes ({{link.path}} /
       // {{link.title}}). Resolved HERE and in the publish build — both surfaces, one resolver, one page
       // set — or the loop renders correctly in the editor and blank on the published site. A reference
@@ -6774,6 +6789,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           ...(previewSocialFeeds ? { socialFeeds: previewSocialFeeds } : {}),
           ...(previewCaptcha ? { captcha: previewCaptcha } : {}),
           ...(previewBooking ? { booking: previewBooking } : {}),
+          now: previewClock,
+          timeZone: website?.timeZone,
         });
         // Slots render through the SAME isolated worker; a broken slot is skipped here
         // (publish still hard-validates it) so it can never break the page preview. No
@@ -6808,6 +6825,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           markEntries: true,
           media: renderMedia,
           imageAvif,
+          now: previewClock,
+          timeZone: website?.timeZone,
           forms: previewForms,
           // A slot (footer, sidebar, global modal) may embed a map too — same parity as forms.
           ...(previewImageMaps ? { imageMaps: previewImageMaps } : {}),
@@ -10205,14 +10224,69 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     return results;
   }
 
+  /**
+   * Why the daily rebuild must skip the project now, or null. A rebuild refreshes what the site shows; it must not
+   * publish saved work someone has not deployed yet — the same question the editor's Deploy button asks, per target.
+   */
+  async function rebuildBlocker(projectId: string): Promise<string | null> {
+    const ctx: ProjectContext = { userId: SCHEDULE_USER_ID, projectId, role: 'owner' };
+    const targets = (await contentRepo.list(ctx, 'deploy_target')) as DeployTarget[];
+    if (targets.length === 0) return 'Not rebuilt: the site has no deploy target.';
+    const never = targets.find((t) => !t.lastDeployedAt);
+    if (never) return `Not rebuilt: “${never.name}” has never been deployed. Deploy it once, and the daily rebuild carries on.`;
+    const latest = await contentRepo.latestContentUpdate(ctx);
+    const behind = latest === null ? undefined : targets.find((t) => Date.parse(t.lastDeployedAt!) < latest.getTime());
+    return behind ? 'Not rebuilt: there are saved changes not deployed yet. Deploy them, and the daily rebuild carries on.' : null;
+  }
+
+  /** Forgets a project's draft preview build (set where the draft preview lives, below; a no-op without one). */
+  let forgetPreviewBuild: (projectId: string) => void = () => {};
+  const elementMomentsRepo = new ElementMomentsRepository(db);
+  const elementIndexer = new ElementMomentIndexer(
+    elementMomentsRepo,
+    { warn: (o, m) => app.log.warn(o, m) },
+    opts.scheduleIndexDebounceMs === undefined ? {} : { debounceMs: opts.scheduleIndexDebounceMs },
+  );
+  // The element-time index follows the saved content: a page, template, snippet or the site settings (its shared
+  // parts, and its time zone) saved or deleted → that project is read again a moment later.
+  const ELEMENT_KINDS = new Set(['page', 'template', 'snippet', 'settings']);
+  events.subscribeAll((projectId, change) => {
+    if (ELEMENT_KINDS.has(change.kind)) elementIndexer.request(projectId);
+  });
+  app.addHook('onClose', async () => elementIndexer.close());
+  const dailyRebuilds = new DailyRebuildSource(db);
+
   const scheduler = new Scheduler({
     content: contentRepo,
     runs: scheduleRunsRepo,
     settle: settleScheduled,
     deploy: deployScheduled,
+    elements: elementMomentsRepo,
+    rebuilds: dailyRebuilds,
+    rebuildBlocker,
+    // An element's time changes what the build shows without changing the content: the draft preview's build is
+    // keyed on the content, so it is forgotten here and rebuilt on the next look.
+    onElementsDue: (projectId) => forgetPreviewBuild(projectId),
     log: { warn: (o, m) => app.log.warn(o, m), info: (o, m) => app.log.info(o, m) },
   });
   opts.onScheduler?.(scheduler);
+
+  const scheduleFailureMails = new ScheduleFailureMailer({
+    runs: scheduleRunsRepo,
+    project: async (projectId) => {
+      const project = await projects.get(projectId).catch(() => null);
+      if (!project || project.deletedAt) return null;
+      const ctx: ProjectContext = { userId: SCHEDULE_USER_ID, projectId, role: 'owner' };
+      const settings = (await contentRepo.get(ctx, 'settings', 'settings').catch(() => null)) as { website?: { timeZone?: string; scheduleFailureMails?: boolean } } | null;
+      return { name: project.name, zone: settings?.website?.timeZone || 'UTC', mailsOn: settings?.website?.scheduleFailureMails !== false };
+    },
+    recipients: async (projectId) => (await listProjectMembers(db, { userId: SCHEDULE_USER_ID, projectId, role: 'owner' })).map((m) => m.email),
+    send: (mail) => mailer.send(mail),
+    platformName: async () => (await instanceSettingsRepo.getStored()).platformName ?? DEFAULT_PLATFORM_NAME,
+    ...(opts.publicUrl ? { editorUrl: opts.publicUrl } : {}),
+    log: { warn: (o, m) => app.log.warn(o, m), info: (o, m) => app.log.info(o, m) },
+  });
+  opts.onScheduleParts?.({ indexer: elementIndexer, failureMails: scheduleFailureMails });
 
   // ---- Publishing (build a static site + serve it) ----
   if (publishStore) {
@@ -10672,6 +10746,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // After a failed build, skip rebuilding the SAME version for this long, so a project stuck in a
     // broken state (e.g. a bad Handlebars source) can't trigger a fresh build on every request.
     const PREVIEW_BUILD_COOLDOWN_MS = 3_000;
+    /** How far from now a preview AS OF may look, either way. */
+    const AS_OF_RANGE_MS = 10 * 366 * 24 * 60 * 60 * 1000;
 
     // Waits for one of the instance's site-build slots first (see `siteBuildGate`).
     function buildPreviewSite(
@@ -10682,16 +10758,16 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       return siteBuildGate.run('preview', project.id, () => withSiteBuildMemory(() => buildPreviewSiteNow(ctx, project, version)));
     }
 
-    async function buildPreviewSiteNow(
+    /**
+     * One draft build of the project into `outDir`: the everyday preview, or — with `asOf` — the preview AS OF a
+     * moment (its clock moved; entries filtered by their schedule as published), which nobody waits on with a
+     * spinner and which leaves the shop catalogue and the page-failure report to the everyday one.
+     */
+    async function runPreviewBuild(
       ctx: ProjectContext,
       project: Awaited<ReturnType<ProjectRepository['get']>>,
-      requested: string,
-    ): Promise<void> {
-      // ★ Stamp the version this build READS, not the one its caller saw: it may have waited minutes for
-      // its slot while an agent kept editing, and stamping the older one made the caller's loop run the
-      // same whole-site build a second time. Read before the inputs, so a change landing during the build
-      // still moves the version past this stamp and is rebuilt.
-      const version = await contentRepo.previewContentVersion(ctx).catch(() => requested);
+      target: { outDir: string; asOf?: number },
+    ): Promise<ReleaseManifest> {
       const inputs = await assembleBuildInputs(ctx, project);
       // Preview is best-effort about the JSON snapshot: a bad/unreachable source must never break the
       // live preview (publish, by contrast, 409s so the author fixes it before shipping). Read through
@@ -10701,8 +10777,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       const jsonFeed = await jsonFeedData(project.id);
       const jsonData = jsonFeed ? jsonFeed.data : (await jsonDataCache.resolve(project.id, inputs.bundle.project.website?.jsonDataUrl))?.data;
       const previewSocialFeeds = await socialBuildFeeds(project.id, true);
-      const manifest = await buildRunner.run({
-        outDir: preview.dirFor(project.slug),
+      return buildRunner.run({
+        outDir: target.outDir,
         bundle: inputs.bundle,
         publishedAt: new Date().toISOString(),
         media: inputs.media,
@@ -10714,7 +10790,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         previewRuntime: PREVIEW_SITE_RUNTIME_JS,
         // Somebody is watching a spinner for this one. (Dropped by the isolated worker runner, which
         // serializes its job — that path simply reports the generic "building" state below.)
-        onProgress: (p) => void previewProgress.set(project.id, p),
+        onProgress: target.asOf === undefined ? (p) => void previewProgress.set(project.id, p) : undefined,
+        ...(target.asOf === undefined ? {} : { now: target.asOf, previewAsOf: true }),
         ...(opts.publicUrl ? { publicBaseUrl: opts.publicUrl } : {}),
         ...(inputs.captcha ? { captcha: inputs.captcha } : {}),
         ...(previewSocialFeeds.length > 0 ? { socialFeeds: previewSocialFeeds } : {}),
@@ -10735,6 +10812,19 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         runEncode: buildEncodeAdmission(),
         encodeConcurrency: MAX_BUILD_ENCODES,
       });
+    }
+
+    async function buildPreviewSiteNow(
+      ctx: ProjectContext,
+      project: Awaited<ReturnType<ProjectRepository['get']>>,
+      requested: string,
+    ): Promise<void> {
+      // ★ Stamp the version this build READS, not the one its caller saw: it may have waited minutes for
+      // its slot while an agent kept editing, and stamping the older one made the caller's loop run the
+      // same whole-site build a second time. Read before the inputs, so a change landing during the build
+      // still moves the version past this stamp and is rebuilt.
+      const version = await contentRepo.previewContentVersion(ctx).catch(() => requested);
+      const manifest = await runPreviewBuild(ctx, project, { outDir: preview.dirFor(project.slug) });
       await persistShopCatalog(project.id, 'draft', manifest);
       warnCappedUtilities(project.id, manifest);
       previewBuiltVersion.set(project.id, version);
@@ -10801,6 +10891,26 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         }
       }
     }
+
+    // PREVIEW AS OF A DATE (preview-asof.ts): its own store beside the draft, one slot per project, built on a
+    // site-build slot like the draft. Whatever a previous process left there is gone: nothing remembers it.
+    forgetPreviewBuild = (projectId) => void previewBuiltVersion.delete(projectId);
+    const asOfRoot = join(opts.previewRoot!, '_asof');
+    const asOfStore = new PublishStore(asOfRoot);
+    const asOfReady = removeDir(asOfRoot).catch((err: unknown) => app.log.warn({ errMsg: err instanceof Error ? err.message : String(err) }, 'preview as of a date: old builds could not be removed'));
+    const asOfPreviews = new AsOfPreviews({
+      ready: asOfReady,
+      remove: (slug) => removeDir(asOfStore.dirFor(slug)),
+      build: async (p, asOf) => {
+        const project = await projects.get(p.id);
+        const ctx: ProjectContext = { userId: 'system', projectId: p.id, role: 'owner' };
+        const manifest = await siteBuildGate.run('preview', p.id, () => withSiteBuildMemory(() => runPreviewBuild(ctx, project, { outDir: asOfStore.dirFor(p.slug), asOf })));
+        return { pageFailures: manifest.pageFailures ?? [] };
+      },
+      version: (projectId) => contentRepo.previewContentVersion({ userId: 'system', projectId, role: 'owner' }),
+      log: { warn: (o, m) => app.log.warn(o, m) },
+    });
+    app.addHook('onClose', async () => asOfPreviews.close());
 
     // Resolve a changed content entity (a page id off the SSE stream) to its preview ROUTE, so the
     // shell can auto-navigate the iframe to the page an agent just created/edited. Non-page entities
@@ -10871,10 +10981,35 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // The member-only endpoint that hands the editor (and a "copy link" affordance) the SIGNED,
     // share-able preview base — `/preview/<projectId>/<sig>/`. Resolving it requires content:read, so
     // only a member can MINT the link; the link itself then works without a login (the sig is the auth).
-    app.get<{ Params: { projectId: string } }>(
+    app.get<{ Params: { projectId: string }; Querystring: { asOf?: string } }>(
       '/projects/:projectId/preview-url',
       async (req, reply) => {
         const { ctx, project } = await resolveProject(req, 'content:read');
+        // ?asOf=<ISO time>: the preview AS OF that moment — its own signed base, built (or rebuilt) first.
+        if (req.query.asOf !== undefined) {
+          const asOf = Date.parse(req.query.asOf);
+          if (!Number.isFinite(asOf) || Math.abs(asOf - Date.now()) > AS_OF_RANGE_MS) {
+            return reply.code(400).send({ error: 'asOf must be a date and time (ISO 8601) within ten years of now' });
+          }
+          // Whole seconds: the same moment asked twice shares one build.
+          const moment = Math.floor(asOf / 1000) * 1000;
+          let pageFailures: ReadonlyArray<{ page: string; message: string }> = [];
+          let failed: string | undefined;
+          try {
+            pageFailures = (await asOfPreviews.ensure(project, moment)).pageFailures;
+          } catch (err) {
+            if (err instanceof AsOfTooManyMomentsError) {
+              return reply.code(429).header('retry-after', String(err.retryAfterSec)).send({ error: err.message });
+            }
+            failed = err instanceof Error ? err.message : String(err);
+          }
+          return reply.send({
+            base: `/preview-site/${project.id}/${signPreviewAsOf(project.id, moment, currentCookieSecret)}/`,
+            asOf: new Date(moment).toISOString(),
+            pageFailures,
+            ...(failed ? { failed } : {}),
+          });
+        }
         // Bring the draft up to date before answering, so `pageFailures` describes the CURRENT
         // content rather than whichever build happened to run last. The shell asks for this on every
         // reload, which is exactly when an author wants to know a page stopped rendering.
@@ -11688,11 +11823,16 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
             }
           }
         }
+        // The preview AS OF a moment (member-minted, expiring like the default; never a share).
+        let asOf: number | null = null;
         if (!projectId) {
           // Default (time-bucketed) signature: resolve the handle to a project, id first then slug.
           const byHandle =
             (await projects.get(handle).catch(() => null)) ?? (await projects.getBySlug(handle).catch(() => null));
-          if (byHandle && verifyPreview(byHandle.id, sig, currentCookieSecret)) projectId = byHandle.id;
+          if (byHandle && isAsOfSig(sig)) {
+            asOf = verifyPreviewAsOf(byHandle.id, sig, currentCookieSecret);
+            if (asOf !== null) projectId = byHandle.id;
+          } else if (byHandle && verifyPreview(byHandle.id, sig, currentCookieSecret)) projectId = byHandle.id;
         }
         if (!projectId) return expiredNotice();
         const project = await projects.get(projectId).catch(() => null);
@@ -11700,6 +11840,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         // URL — otherwise a held link would keep serving the (now-deleted) draft site.
         if (!project || project.deletedAt) return expiredNotice();
         const path = req.params['*'] ?? '';
+        const siteStore = asOf === null ? preview : asOfStore;
         // ★ Canonicalize the handle to the CURRENT slug. A share link minted before a rename (or one
         // carrying the legacy project-id form) still verifies — the token resolved its own owner — so
         // rather than serving it under a stale handle, send the visitor to the address the project
@@ -11754,6 +11895,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
 
         // ── Static asset: cross-origin headers so the opaque-origin frame can load it (still signed) ──
         if (isPreviewAssetPath(path)) {
+          // An as-of link's assets come only from the build for ITS moment (see the page branch below).
+          if (asOf !== null && !asOfPreviews.holds(project.id, asOf)) return reply.code(404).header('cache-control', 'no-store').send();
           const crossOrigin = () =>
             reply
               .header('cache-control', 'no-store')
@@ -11774,7 +11917,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           const executableScripts = fetchDest === 'script' && fetchSite === 'cross-site';
           let binary = null;
           try {
-            binary = await preview.readBinary(project.slug, path, { executableScripts });
+            binary = await siteStore.readBinary(project.slug, path, { executableScripts });
           } catch {
             /* invalid slug → fall through to the 404 below */
           }
@@ -11802,15 +11945,34 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
             }
             return reply.type(binary.contentType).send(binary.body);
           }
-          const asset = await preview.readAsset(project.slug, path);
+          const asset = await siteStore.readAsset(project.slug, path);
           if (asset !== null) return crossOrigin().type(asset.contentType).send(asset.body);
           return reply.code(404).send();
         }
 
         // ── HTML page: rebuilt on demand (system ctx — the sig already authorized this), sandboxed ──
         const systemCtx = { userId: 'system', projectId: project.id, role: 'owner' as const };
-        await ensurePreviewBuild(systemCtx, project);
-        const html = await preview.readHtml(project.slug, path);
+        if (asOf === null) await ensurePreviewBuild(systemCtx, project);
+        else {
+          // Only the build FOR this link's moment is ever served under it — never another moment's, which a
+          // failed or overtaken build would otherwise leave in the slot looking current.
+          const problem = await asOfPreviews.ensure(project, asOf).then(
+            () => null,
+            (err: unknown) => (err instanceof Error ? err.message : String(err)),
+          );
+          if (problem !== null || !asOfPreviews.holds(project.id, asOf)) {
+            return documentHeaders(reply.code(503).header('cache-control', 'no-store').header('retry-after', '5'))
+              .type('text/html; charset=utf-8')
+              .send(
+                htmlPage(
+                  'Preview not ready',
+                  `<div class="card"><h1>This preview is not ready</h1><p class="muted">The site as of this moment is being built, or could not be built${problem ? `: ${escapeHtml(problem)}` : ''}.</p><p class="muted">Reload in a moment.</p></div>`,
+                  await instanceSettingsRepo.getChrome().catch(() => DEFAULT_CONSENT_CHROME),
+                ),
+              );
+          }
+        }
+        const html = await siteStore.readHtml(project.slug, path);
         if (html === null) {
           // Nothing built for this path. If a DRAFT page owns it, say so rather than serving the blank
           // 404 a missing file gets — that blank reads as a broken preview, not as "you marked this
@@ -11866,6 +12028,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     resolveProject,
     contentRepo,
     runs: scheduleRunsRepo,
+    elements: elementMomentsRepo,
     isWriter: (ctx) => WRITE_ROLES.has(ctx.role),
     kick: () => void scheduler.tick().catch((err: unknown) => app.log.warn(err, 'scheduled publishing pass failed')),
     rl,
@@ -13931,8 +14094,22 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       },
       (err: unknown) => app.log.warn(err, 'interrupted scheduled deploys could not be recovered'),
     );
+    // Element times still to come are read again from every project's saved content: a change made while this
+    // process was not running (a restore, a migration) is in the index before the first pass.
+    // It runs beside the passes, not before them: on a large instance it reads every page, and the pages' own
+    // go-lives must not wait for that. A time coming due meanwhile is indexed (it is still ahead of the scan's
+    // clock) and taken on the next pass; one that came due while the server was down was indexed before it stopped.
+    void elementIndexer.scanAll().then(
+      (n) => {
+        if (n > 0) app.log.info({ projects: n }, 'scheduled element times read');
+      },
+      (err: unknown) => app.log.warn(err, 'scheduled element times could not be read'),
+    );
     const pass = (): void => {
-      void recovered.then(() => scheduler.tick()).catch((err: unknown) => app.log.warn(err, 'scheduled publishing pass failed'));
+      void recovered
+        .then(() => scheduler.tick())
+        .then(() => scheduleFailureMails.pass())
+        .catch((err: unknown) => app.log.warn(err, 'scheduled publishing pass failed'));
     };
     const firstPass = setTimeout(pass, Math.min(10_000, Math.floor(scheduleTickMs / 2)));
     const scheduleTimer = setInterval(pass, scheduleTickMs);

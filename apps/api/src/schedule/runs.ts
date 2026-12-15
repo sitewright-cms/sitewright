@@ -32,6 +32,8 @@ export const SCHEDULE_LIMITS = {
   historyMs: 90 * 24 * 60 * 60 * 1000,
   /** Runs the editor's list shows. */
   listed: 20,
+  /** How long a failure mail being sent holds its run (longer than the mail transport's own time-outs). */
+  notifyLeaseMs: 5 * 60 * 1000,
 } as const;
 
 export interface ScheduleRun {
@@ -45,6 +47,9 @@ export interface ScheduleRun {
   lastError: string | null;
   createdAt: Date;
   finishedAt: Date | null;
+  notifyState: 'pending' | 'sent' | 'unsent' | null;
+  notifyAttempts: number;
+  notifyNextAt: Date | null;
 }
 
 const itemKey = (i: ScheduleRunItem): string => `${i.kind}\u0000${i.scope}\u0000${i.entityId}\u0000${i.action}\u0000${i.at}`;
@@ -67,10 +72,7 @@ export class ScheduleRunsRepository {
    * failure is due now: the new moment should not wait for that.
    */
   async open(projectId: string, due: readonly ScheduleRunItem[], now: Date): Promise<string | null> {
-    const recorded = new Set(
-      (await this.db.select({ items: scheduleRuns.items }).from(scheduleRuns).where(eq(scheduleRuns.projectId, projectId))).flatMap((r) => r.items.map(itemKey)),
-    );
-    const items = due.filter((i) => !recorded.has(itemKey(i)));
+    const items = await this.unrecorded(projectId, due);
     if (items.length === 0) return null;
     const [waiting] = await this.db
       .select()
@@ -88,6 +90,25 @@ export class ScheduleRunsRepository {
       .set({ items: [...waiting.items, ...items], targets: [], attempts: 0, nextAt: waiting.nextAt < now ? waiting.nextAt : now })
       .where(and(eq(scheduleRuns.id, waiting.id), eq(scheduleRuns.state, 'pending')));
     return waiting.id;
+  }
+
+  /** Those of `due` no run of the project has recorded yet. */
+  async unrecorded(projectId: string, due: readonly ScheduleRunItem[]): Promise<ScheduleRunItem[]> {
+    const recorded = new Set(
+      (await this.db.select({ items: scheduleRuns.items }).from(scheduleRuns).where(eq(scheduleRuns.projectId, projectId))).flatMap((r) => r.items.map(itemKey)),
+    );
+    return due.filter((i) => !recorded.has(itemKey(i)));
+  }
+
+  /** `items` came due and were NOT deployed, for `reason` (a daily rebuild with saved changes waiting): recorded as done, once. */
+  async skipped(projectId: string, items: readonly ScheduleRunItem[], reason: string, now: Date): Promise<string | null> {
+    const fresh = await this.unrecorded(projectId, items);
+    if (fresh.length === 0) return null;
+    const id = randomUUID();
+    await this.db
+      .insert(scheduleRuns)
+      .values({ id, projectId, state: 'done', items: [...fresh], targets: [], attempts: 0, nextAt: now, createdAt: now, finishedAt: now, lastError: reason });
+    return id;
   }
 
   /**
@@ -150,7 +171,8 @@ export class ScheduleRunsRepository {
       .set(
         retryAt
           ? { state: 'pending', targets: [...targets], lastError: error, nextAt: retryAt }
-          : { state: 'failed', targets: [...targets], lastError: error, finishedAt: now, nextAt: now },
+          : // Failed for good: the project's people are told (failure-mail.ts).
+            { state: 'failed', targets: [...targets], lastError: error, finishedAt: now, nextAt: now, notifyState: 'pending', notifyAttempts: 0, notifyNextAt: now },
       )
       .where(eq(scheduleRuns.id, run.id));
   }
@@ -164,9 +186,39 @@ export class ScheduleRunsRepository {
   async retry(projectId: string, id: string, now: Date): Promise<boolean> {
     const res = await this.db
       .update(scheduleRuns)
-      .set({ state: 'pending', attempts: 0, nextAt: now, finishedAt: null })
+      // Someone is looking at it: a mail not sent yet is not needed, and failing again mails again.
+      .set({ state: 'pending', attempts: 0, nextAt: now, finishedAt: null, notifyState: null, notifyAttempts: 0, notifyNextAt: null })
       .where(and(eq(scheduleRuns.id, id), eq(scheduleRuns.projectId, projectId), eq(scheduleRuns.state, 'failed')));
     return (res.rowsAffected ?? 0) > 0;
+  }
+
+  /** Failure mails due, each leased (like a run) so two passes never send the same one. */
+  async claimNotify(now: Date, limit: number = SCHEDULE_LIMITS.perPass): Promise<ScheduleRun[]> {
+    const due = await this.db
+      .select()
+      .from(scheduleRuns)
+      .where(and(eq(scheduleRuns.notifyState, 'pending'), lte(scheduleRuns.notifyNextAt, now)))
+      .orderBy(asc(scheduleRuns.notifyNextAt))
+      .limit(limit);
+    const leased = new Date(now.getTime() + SCHEDULE_LIMITS.notifyLeaseMs);
+    const claimed: ScheduleRun[] = [];
+    for (const r of due) {
+      const res = await this.db
+        .update(scheduleRuns)
+        .set({ notifyNextAt: leased, notifyAttempts: r.notifyAttempts + 1 })
+        .where(and(eq(scheduleRuns.id, r.id), eq(scheduleRuns.notifyState, 'pending'), eq(scheduleRuns.notifyNextAt, r.notifyNextAt!)));
+      if ((res.rowsAffected ?? 0) === 0) continue;
+      claimed.push({ ...r, notifyNextAt: leased, notifyAttempts: r.notifyAttempts + 1 });
+    }
+    return claimed;
+  }
+
+  /** The failure mail went (`sent`), will not (`unsent`), or is tried again at `retryAt`. */
+  async notified(run: ScheduleRun, outcome: 'sent' | 'unsent' | Date): Promise<void> {
+    await this.db
+      .update(scheduleRuns)
+      .set(outcome instanceof Date ? { notifyNextAt: outcome } : { notifyState: outcome, notifyNextAt: null })
+      .where(and(eq(scheduleRuns.id, run.id), eq(scheduleRuns.notifyState, 'pending')));
   }
 
   /** Finished runs older than the history keeps. */

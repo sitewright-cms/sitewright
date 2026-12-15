@@ -61,6 +61,7 @@ describe('project reap', () => {
     'rank_checks',
     'rank_keywords',
     'rank_projects',
+    'schedule_moments',
     'schedule_runs',
     'shop_catalog',
     'shop_filtered',

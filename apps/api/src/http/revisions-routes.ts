@@ -18,7 +18,9 @@ import {
   type RevisionsRepository,
 } from '../repo/revisions.js';
 import { entryScope } from './content-scope.js';
-import type { ProjectContext } from '../repo/context.js';
+import { ForbiddenError, type ProjectContext } from '../repo/context.js';
+import { SCHEDULE_USER_ID } from '../schedule/identity.js';
+import { SCHEDULE_NEEDS_DEPLOY, introducesSchedule } from '../schedule/guard.js';
 
 type RevisionReq = FastifyRequest<{ Params: { projectId: string; kind: string; entityId: string; revisionId?: string } }>;
 
@@ -26,7 +28,7 @@ export interface RevisionsDeps {
   resolveProject: (
     req: RevisionReq,
     access: ApiKeyCapability | 'session-only',
-  ) => Promise<{ ctx: ProjectContext; project: { id: string; slug: string } }>;
+  ) => Promise<{ ctx: ProjectContext; project: { id: string; slug: string }; apiKey?: { capabilities: readonly string[] } | null }>;
   contentRepo: ContentRepository;
   revisionsRepo: RevisionsRepository;
   /** True when the role may write (owner/member) — defense-in-depth on restore. */
@@ -107,6 +109,8 @@ function authorOf(r: { userId: string; actor: 'user' | 'agent' }, emailById: Map
     userId: r.userId,
     email: r.actor === 'agent' ? null : (emailById.get(r.userId) ?? null),
     isYou: r.actor === 'user' && r.userId === ctxUserId,
+    // A go-live or take-down the scheduler carried out: no member made it.
+    ...(r.userId === SCHEDULE_USER_ID ? { scheduled: true } : {}),
   };
 }
 
@@ -208,7 +212,7 @@ export function registerRevisionRoutes(app: FastifyInstance, deps: RevisionsDeps
     async (req, reply) => {
       const kind = revisionedKind(req.params.kind);
       if (!kind) return reply.code(404).send({ error: 'no revision history for this kind' });
-      const { ctx } = await resolveProject(req, 'content:write');
+      const { ctx, apiKey } = await resolveProject(req, 'content:write');
       if (!isWriter(ctx)) return reply.code(403).send({ error: 'insufficient role for this operation' });
       // An entry id repeats across datasets, so restore carries the owning `?dataset=` (required, or 400)
       // and the revision must belong to THAT dataset — otherwise a feed-sourced revision id could restore
@@ -220,6 +224,12 @@ export function registerRevisionRoutes(app: FastifyInstance, deps: RevisionsDeps
         return reply.code(404).send({ error: 'revision not found' });
       }
       await deps.guardWrite?.(ctx, kind, rev.data);
+      // A restore writes as surely as a save: an old version that brings back a go-live or take-down time
+      // schedules a deploy, which a token may only do with `deploy` (see schedule/guard.ts).
+      if ((kind === 'page' || kind === 'entry') && apiKey && !apiKey.capabilities.includes('deploy')) {
+        const current = await contentRepo.get(ctx, kind, req.params.entityId, scope).catch(() => null);
+        if (introducesSchedule(current, rev.data)) throw new ForbiddenError(SCHEDULE_NEEDS_DEPLOY);
+      }
       const note = `Restored from ${new Date(rev.revisionAt).toISOString()}`;
       const item = await contentRepo.put(ctx, kind, req.params.entityId, rev.data, { op: 'restore', note });
       return reply.send({ item });

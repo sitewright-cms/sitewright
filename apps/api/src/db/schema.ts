@@ -780,6 +780,12 @@ export const content = sqliteTable(
     uniqueIndex('uniq_content').on(t.projectId, t.kind, t.scope, t.entityId),
     index('content_project_kind_idx').on(t.projectId, t.kind),
     index('content_deleted_idx').on(t.projectId, t.kind, t.deletedAt),
+    // SCHEDULED PUBLISHING: only the rows that carry a moment still to settle (see `ContentRepository.scheduled`).
+    // Settling removes the moment, so this index holds pending work only and stays small however big the table
+    // grows. ★ A query uses it only when its WHERE repeats this condition word for word: SCHEDULED_CONDITION.
+    index('content_scheduled_idx')
+      .on(t.projectId)
+      .where(sql`json_extract(${t.data}, '$.publishAt') IS NOT NULL OR json_extract(${t.data}, '$.unpublishAt') IS NOT NULL`),
   ],
 );
 
@@ -1853,6 +1859,59 @@ export const bookingMails = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (t) => [index('booking_mails_due').on(t.state, t.nextAt), index('booking_mails_project').on(t.projectId)],
+);
+
+/** One page or entry a scheduled deploy carries out (what came due, as it was when it did). */
+export interface ScheduleRunItem {
+  kind: 'page' | 'entry';
+  /** The dataset of an entry; `''` for a page. */
+  scope: string;
+  entityId: string;
+  /** The page title or entry id at the time, so the list stays readable after the item is renamed or deleted. */
+  label: string;
+  action: 'publish' | 'unpublish';
+  /** The scheduled moment (UTC ISO). */
+  at: string;
+}
+
+/** What one deploy target answered on the run's latest attempt. */
+export interface ScheduleRunTarget {
+  id: string;
+  name: string;
+  protocol: string;
+  ok: boolean;
+  error?: string;
+  at: string;
+}
+
+/**
+ * SCHEDULED DEPLOYS. A page or entry whose scheduled moment has passed is settled and its project deployed by the
+ * scheduler (`apps/api/src/schedule/`). This row is the DURABLE "this project must be deployed" marker: it is
+ * written BEFORE the items are settled, so a crash between the two still deploys after the restart.
+ *
+ * `pending` waits for `nextAt`; `running` is an attempt in progress, whose `nextAt` is a lease (a crashed attempt
+ * becomes claimable again when it runs out); `done` and `failed` are history, shown in the editor's Scheduled
+ * list and pruned by age. Moments that come due while a run is `running` start a new `pending` run, because the
+ * running build may already have been made without them.
+ */
+export const scheduleRuns = sqliteTable(
+  'schedule_runs',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id),
+    state: text('state', { enum: ['pending', 'running', 'done', 'failed'] }).notNull(),
+    items: text('items', { mode: 'json' }).$type<ScheduleRunItem[]>().notNull(),
+    /** Per target, its latest answer. A retry deploys only the targets that have not succeeded. */
+    targets: text('targets', { mode: 'json' }).$type<ScheduleRunTarget[]>().notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    nextAt: integer('next_at', { mode: 'timestamp_ms' }).notNull(),
+    lastError: text('last_error'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
+  },
+  (t) => [index('schedule_runs_due').on(t.state, t.nextAt), index('schedule_runs_project').on(t.projectId, t.createdAt)],
 );
 
 /** Platform-staff role (the single agency): full admin, or a developer scoped to assigned projects. */

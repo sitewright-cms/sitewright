@@ -312,6 +312,26 @@ function withStoredWebsite<T extends { website?: WebsiteSettings }>(next: T, sto
 type Executor = Database;
 
 /** Optional narrowing shared by every list path. */
+/** A page or entry that carries a scheduled moment not yet settled (see {@link ContentRepository.scheduled}). */
+export interface ScheduledItem {
+  projectId: string;
+  kind: 'page' | 'entry';
+  /** The dataset of an entry; `''` for a page. */
+  scope: string;
+  entityId: string;
+  status?: 'draft' | 'published';
+  publishAt?: string;
+  unpublishAt?: string;
+  /** The page title, or the entry id: what a list of scheduled moments names. */
+  label: string;
+}
+
+/**
+ * The condition `content_scheduled_idx` is defined by (db/schema.ts), repeated word for word: SQLite uses a partial
+ * index only for a query whose WHERE contains its condition, and without it every pass would read the whole table.
+ */
+const SCHEDULED_CONDITION = sql`(json_extract(${content.data}, '$.publishAt') IS NOT NULL OR json_extract(${content.data}, '$.unpublishAt') IS NOT NULL)`;
+
 export interface ListFilter {
   /** Uniqueness SCOPE — the owning dataset slug for `entry`, `''` for project-global kinds. */
   scope?: string;
@@ -427,6 +447,53 @@ export class ContentRepository {
     if (!row) return null;
     const expiresAt = (row.data as { expiresAt?: unknown } | null)?.expiresAt;
     return { projectId: row.projectId, ...(typeof expiresAt === 'number' ? { expiresAt } : {}) };
+  }
+
+  /**
+   * Every page and entry carrying a scheduled moment that has not been settled yet: of one project, or of every
+   * live project (the scheduler's pass). Reads only the fields it names, through `content_scheduled_idx`, so the
+   * cost follows the number of scheduled items, not the size of the table. A soft-deleted project's items are left
+   * out: it is not deployed while it is in the bin, and its moments settle if it is restored.
+   */
+  async scheduled(projectId?: string): Promise<ScheduledItem[]> {
+    const rows = await this.scheduledQuery(projectId);
+    return rows.map((r) => ({
+      projectId: r.projectId,
+      kind: r.kind as 'page' | 'entry',
+      scope: r.scope,
+      entityId: r.entityId,
+      ...(r.status === 'draft' || r.status === 'published' ? { status: r.status } : {}),
+      ...(typeof r.publishAt === 'string' ? { publishAt: r.publishAt } : {}),
+      ...(typeof r.unpublishAt === 'string' ? { unpublishAt: r.unpublishAt } : {}),
+      label: r.kind === 'page' && typeof r.title === 'string' && r.title !== '' ? r.title : r.entityId,
+    }));
+  }
+
+  /** The query {@link scheduled} runs, unexecuted: a test asks SQLite for its plan, to prove the index is used. */
+  scheduledQuery(projectId?: string) {
+    const text = (path: string) => sql<string | null>`json_extract(${content.data}, ${path})`;
+    return this.db
+      .select({
+        projectId: content.projectId,
+        kind: content.kind,
+        scope: content.scope,
+        entityId: content.entityId,
+        status: text('$.status'),
+        publishAt: text('$.publishAt'),
+        unpublishAt: text('$.unpublishAt'),
+        title: text('$.title'),
+      })
+      .from(content)
+      .innerJoin(projects, eq(projects.id, content.projectId))
+      .where(
+        and(
+          SCHEDULED_CONDITION,
+          inArray(content.kind, ['page', 'entry']),
+          isNull(content.deletedAt),
+          isNull(projects.deletedAt),
+          ...(projectId === undefined ? [] : [eq(content.projectId, projectId)]),
+        ),
+      );
   }
 
   async list(ctx: ProjectContext, kind: ContentKind, filter: ListFilter = {}): Promise<unknown[]> {

@@ -428,6 +428,73 @@ async function streamDeploy(
  * Registers the saved-deploy-target routes (create/list/delete + deploy-by-id).
  * Credentials are encrypted at rest and never returned to clients.
  */
+/** How deploying one remote target went (see {@link deployRemoteTarget}). */
+export type RemoteDeployOutcome =
+  | { ok: true; deployed: unknown; release: ReleaseManifest }
+  /** 409: the build failed for a reason the author can fix (a route clash, a bad data URL). 502: the upload failed. */
+  | { ok: false; status: 409 | 502; error: string; failure?: ReturnType<typeof describeDeployError> };
+
+/**
+ * Builds the site fresh and uploads it to one REMOTE target (FTP/FTPS/SFTP, rsync or git), then does the
+ * bookkeeping a deploy leaves behind: the deployed price lists and the target's `lastDeployedAt`. The temp build is
+ * removed before this returns. The caller holds the project's deploy lock and has refused a `local` target.
+ *
+ * Shared by the deploy route and the scheduler, so a scheduled deploy leaves the project exactly as a deploy
+ * from the editor or an agent does. A host refused by the deploy allow-list throws (a domain error, not an outcome).
+ */
+export async function deployRemoteTarget(
+  deps: Pick<DeployTargetDeps, 'buildForDeploy' | 'onDeployed' | 'contentRepo' | 'encryptionKey' | 'assertDeployHostAllowed'>,
+  ctx: ProjectContext,
+  projectId: string,
+  target: DeployTarget,
+  log: { error: (obj: object, msg: string) => void },
+): Promise<RemoteDeployOutcome> {
+  const { contentRepo, encryptionKey } = deps;
+  deps.assertDeployHostAllowed(deployHostOf(target));
+  // Build the site FRESH (build-at-deploy-time — no prior publish needed); a build failure
+  // (bad route graph / json_data URL) is author-correctable → 409.
+  let built: { dir: string; release: ReleaseManifest };
+  try {
+    built = await deps.buildForDeploy(ctx, projectId, { minify: !!target.minifyHtml, protocol: target.protocol, demo: !!target.demo });
+  } catch (err) {
+    if (err instanceof PublishError || err instanceof JsonDataError) return { ok: false, status: 409, error: err.message };
+    throw err;
+  }
+  const { dir } = built;
+  try {
+    const result =
+      target.protocol === 'git'
+        ? isSshRepoUrl(target.repoUrl!)
+          ? await deployGitSsh(dir, targetToGitSshConfig(target, encryptionKey))
+          : await deployGit(dir, targetToGitConfig(target, encryptionKey))
+        : target.useRsync
+          ? await deployRsync(dir, targetToConfig(target, encryptionKey))
+          : await deploySite(dir, targetToConfig(target, encryptionKey));
+    // Same bookkeeping as the streaming route — an agent deploying through this path must leave
+    // the project in the same state a UI deploy does.
+    // Bookkeeping after the files are up: a failure here must not report the upload as failed.
+    // A demo copy takes no orders, so it never sets what checkout charges.
+    if (!target.demo) {
+      await deps.onDeployed(projectId, built.release).catch((err: unknown) => {
+        log.error({ errMsg: err instanceof Error ? err.message : String(err) }, 'saving the deployed price lists failed');
+      });
+    }
+    await recordDeployed(contentRepo, ctx, target).catch((err: unknown) => {
+      log.error({ errMsg: err instanceof Error ? err.message : String(err) }, 'recording the deploy failed');
+    });
+    // The manifest goes back as a publish's does: for a shop it names the price lists checkout
+    // now charges and every buy button that won't work.
+    return { ok: true, deployed: result, release: built.release };
+  } catch (err) {
+    // Same reasoning as the streaming route: report the cause, not a placeholder for it.
+    const failure = describeDeployError(err, deployEndpointOf(target));
+    log.error({ ...deployEndpointOf(target), kind: failure.kind, errMsg: err instanceof Error ? err.message : String(err) }, 'saved-target deploy failed');
+    return { ok: false, status: 502, error: failure.message, failure };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export function registerDeployTargetRoutes(app: FastifyInstance, deps: DeployTargetDeps): void {
   const { resolveProject, contentRepo, encryptionKey, activeDeploys, assertDeployHostAllowed, isWriter, removeLocalSite, ensureLocalSite, isPublishing, rl } = deps;
 
@@ -878,61 +945,14 @@ export function registerDeployTargetRoutes(app: FastifyInstance, deps: DeployTar
         if (target.protocol === 'local') {
           return reply.code(400).send({ error: 'a Local Hosting target is published via the Publish action, not deployed here' });
         }
-        assertDeployHostAllowed(deployHostOf(target));
-        // Build the site FRESH (build-at-deploy-time — no prior publish needed); a build failure
-        // (bad route graph / json_data URL) is author-correctable → 409.
-        let built: { dir: string; release: ReleaseManifest };
-        try {
-          built = await deps.buildForDeploy(ctx, project.id, { minify: !!target.minifyHtml, protocol: target.protocol, demo: !!target.demo });
-        } catch (err) {
-          if (err instanceof PublishError || err instanceof JsonDataError) {
-            return reply.code(409).send({ error: err.message });
-          }
-          throw err;
-        }
-        const { dir } = built;
-        // ★ The answer is SENT only after the temp build is removed. Sending first left the lock held
-        // for as long as that removal took, so a deploy started the moment this one answered — an
-        // agent deploying to its next target — was refused as "already in progress".
-        let outcome: { code: number; body: unknown };
-        try {
-          const result =
-            target.protocol === 'git'
-              ? isSshRepoUrl(target.repoUrl!)
-                ? await deployGitSsh(dir, targetToGitSshConfig(target, encryptionKey))
-                : await deployGit(dir, targetToGitConfig(target, encryptionKey))
-              : target.useRsync
-                ? await deployRsync(dir, targetToConfig(target, encryptionKey))
-                : await deploySite(dir, targetToConfig(target, encryptionKey));
-          // Same bookkeeping as the streaming route — an agent deploying through this path must leave
-          // the project in the same state a UI deploy does.
-          // Bookkeeping after the files are up: a failure here must not report the upload as failed.
-          // A demo copy takes no orders, so it never sets what checkout charges.
-          if (!target.demo) {
-            await deps.onDeployed(project.id, built.release).catch((err: unknown) => {
-              app.log.error({ errMsg: err instanceof Error ? err.message : String(err) }, 'saving the deployed price lists failed');
-            });
-          }
-          await recordDeployed(contentRepo, ctx, target).catch((err: unknown) => {
-            app.log.error({ errMsg: err instanceof Error ? err.message : String(err) }, 'recording the deploy failed');
-          });
-          // The manifest goes back as a publish's does: for a shop it names the price lists checkout
-          // now charges and every buy button that won't work.
-          outcome = { code: 200, body: { deployed: result, release: built.release } };
-        } catch (err) {
-          // Same reasoning as the streaming route: report the cause, not a placeholder for it.
-          const failure = describeDeployError(err, deployEndpointOf(target));
-          app.log.error(
-            { ...deployEndpointOf(target), kind: failure.kind, errMsg: err instanceof Error ? err.message : String(err) },
-            'saved-target deploy failed',
-          );
-          outcome = { code: 502, body: { error: failure.message, failure } };
-        } finally {
-          await rm(dir, { recursive: true, force: true });
-        }
+        // ★ The answer is SENT only after the temp build is removed (deployRemoteTarget removes it before it
+        // returns). Sending first left the lock held for as long as that removal took, so a deploy started the
+        // moment this one answered — an agent deploying to its next target — was refused as "already in progress".
+        const outcome = await deployRemoteTarget(deps, ctx, project.id, target, app.log);
         // Released before the answer goes out (the outer `finally` would run only after it).
         activeDeploys.delete(project.id);
-        return reply.code(outcome.code).send(outcome.body);
+        if (outcome.ok) return reply.send({ deployed: outcome.deployed, release: outcome.release });
+        return reply.code(outcome.status).send(outcome.failure ? { error: outcome.error, failure: outcome.failure } : { error: outcome.error });
       } finally {
         activeDeploys.delete(project.id);
       }

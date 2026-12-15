@@ -21,6 +21,7 @@ import { AssetField } from './files/AssetField';
 import { localeFlag, localeLabel } from './i18n/locale-catalog';
 import { glassInput, toggleInput, gradientSurface } from '../theme';
 import { Tooltip } from './ui/Tooltip';
+import { ScheduleFields, scheduleProblem, scheduleToSave } from './publish/ScheduleFields';
 
 /** A labeled settings group inside the Page Settings modal: an uppercase heading + an optional (?)
  *  help tooltip (replacing the inline description paragraphs), then the fields. */
@@ -46,6 +47,10 @@ export interface PageSettingsValues {
   title: string;
   path: string;
   status: 'draft' | 'published';
+  /** Scheduled go-live (UTC ISO; '' = none). Only kept while the page is a draft. */
+  publishAt: string;
+  /** Scheduled take-down (UTC ISO; '' = none). */
+  unpublishAt: string;
   navSlots: NavSlot[];
   navTitle: string;
   /** Show this page's CHILD pages in a dropdown under its nav item. */
@@ -84,6 +89,8 @@ export function pageSettingsFromPage(page: Page): PageSettingsValues {
     title: page.title,
     path: page.path,
     status: page.status ?? 'published',
+    publishAt: page.publishAt ?? '',
+    unpublishAt: page.unpublishAt ?? '',
     navSlots: page.nav?.slots ?? [],
     navTitle: page.nav?.title ?? '',
     navDropdown: page.nav?.dropdown ?? false,
@@ -128,6 +135,9 @@ export function applyPageSettings(page: Page, v: PageSettingsValues): Page {
       parent: v.parent || undefined,
       locale: v.locale || undefined,
       status: v.status,
+      publishAt: undefined,
+      unpublishAt: undefined,
+      ...scheduleToSave(v, v.status),
       link: { ...(target ? { target } : {}), ...(v.linkNewTab ? { newTab: true } : {}) },
       source: undefined,
       template: undefined,
@@ -159,6 +169,9 @@ export function applyPageSettings(page: Page, v: PageSettingsValues): Page {
     title: v.title,
     path: v.path,
     status: v.status,
+    publishAt: undefined,
+    unpublishAt: undefined,
+    ...scheduleToSave(v, v.status),
     nav,
     order,
     parent: v.parent || undefined,
@@ -220,6 +233,8 @@ interface PageSettingsModalProps {
   onScopeChange?: (scope: 'all' | 'current') => void;
   /** create-mode: a submit error from the caller (slug taken / reserved / failed) — shown inline. */
   error?: string | null;
+  /** The site's time zone (Website settings) — scheduled times are typed on its clock. Null: the browser's. */
+  timeZone?: string | null;
 }
 
 /**
@@ -229,7 +244,7 @@ interface PageSettingsModalProps {
  * a collapsible Advanced (template / raw-HTML / a translated page's code source).
  * Status lives in the header (a segmented switch like the editor's Code/Content one).
  */
-export function PageSettingsModal({ page, projectId, initial, pages, templates, locales = [], saving = false, onClose, onSubmit, mode = 'edit', currentLocale, scope = 'all', onScopeChange, error }: PageSettingsModalProps) {
+export function PageSettingsModal({ page, projectId, initial, pages, templates, locales = [], saving = false, onClose, onSubmit, mode = 'edit', currentLocale, scope = 'all', onScopeChange, error, timeZone = null }: PageSettingsModalProps) {
   const defaultLocale = locales[0] ?? 'en';
   const multilingual = locales.length > 1;
   const isCreate = mode === 'create';
@@ -367,6 +382,7 @@ export function PageSettingsModal({ page, projectId, initial, pages, templates, 
         })
       }
       saving={saving}
+      saveDisabled={scheduleProblem(v, v.status) !== null}
       saveLabel={isCreate ? 'Create page' : 'Save settings'}
       headerExtra={statusSwitch}
     >
@@ -528,6 +544,20 @@ export function PageSettingsModal({ page, projectId, initial, pages, templates, 
 
         {/* Create-mode submit errors (slug taken / reserved / failed) surface high, right under Basics. */}
         {error && <p className="text-sm font-medium text-red-600 dark:text-red-400" role="alert">{error}</p>}
+
+        {/* ── SCHEDULE ──────────────────────────────────────────────────────── */}
+        <Section
+          title="Schedule"
+          tip={`Let the ${isLink ? 'menu item' : 'page'} go live, or come down, by itself at a set time. A banner or a modal inside a page goes with it.`}
+        >
+          <ScheduleFields
+            value={{ publishAt: v.publishAt, unpublishAt: v.unpublishAt }}
+            status={v.status}
+            timeZone={timeZone}
+            noun="page"
+            onChange={(next) => patch(next)}
+          />
+        </Section>
 
         {/* ── SEO & SOCIAL (concrete pages only) ─────────────────────────────── */}
         {!isLink && (

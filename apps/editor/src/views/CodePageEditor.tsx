@@ -75,6 +75,8 @@ interface CodePageEditorProps {
   /** The project's configured locales (default first) — feeds the stacked Page Settings modal (its
    *  create-mode "Available in" scope) and the inline-translate write-locale. */
   locales?: readonly string[];
+  /** The site's time zone — the stacked Page Settings modal's scheduled times are typed on its clock. */
+  timeZone?: string | null;
   onClose: () => void;
   /** Open ANOTHER page's editor (the parent swaps which page is being edited → this modal remounts
    *  for the target page). Used when the user clicks an internal link in the preview. */
@@ -134,7 +136,7 @@ const PREVIEW_DEBOUNCE_MS = 800;
  */
 const PREVIEW_AFFECTING_KINDS = new Set(['settings', 'template', 'snippet', 'translation', 'dataset', 'entry']);
 
-export function CodePageEditor({ project, page, pages = [], locales = [], onClose, onNavigate, initialMode = 'source' }: CodePageEditorProps) {
+export function CodePageEditor({ project, page, pages = [], locales = [], timeZone = null, onClose, onNavigate, initialMode = 'source' }: CodePageEditorProps) {
   const { confirm, dialog } = useDialogs();
   // MOBILE IS CONTENT-EDITOR-ONLY. A phone cannot usefully drive CodeMirror or read an audit report,
   // so it is offered neither: no mode switcher, and the mode is pinned here rather than merely hidden.
@@ -1545,6 +1547,7 @@ export function CodePageEditor({ project, page, pages = [], locales = [], onClos
           pages={pages}
           templates={templates}
           locales={locales}
+          timeZone={timeZone}
           onClose={() => setSettingsOpen(false)}
           onSubmit={(values) => {
             applySettings(values);

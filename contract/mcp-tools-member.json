@@ -236,6 +236,12 @@
     "required": []
   },
   {
+    "name": "get_schedule",
+    "required": [
+      "project"
+    ]
+  },
+  {
     "name": "get_scope",
     "required": []
   },

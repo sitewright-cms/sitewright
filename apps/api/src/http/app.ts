@@ -153,6 +153,8 @@ import {
   extractClassNames,
   isGlobalTemplate,
   publishedPages,
+  settleSchedule,
+  type Schedulable,
   resolveTemplateSource,
   resolveCodeRef,
   resolveLocaleEntries,
@@ -245,7 +247,7 @@ import { deployRsync } from '../publish/rsync-deploy.js';
 import { assertRemoteFormEndpointsReachable } from '../publish/form-guard.js';
 import { writePhpSmtpConfig } from '../publish/php-smtp.js';
 import { isNewer } from '../version/checker.js';
-import { registerDeployTargetRoutes, recordDeployed } from './deploy-targets.js';
+import { registerDeployTargetRoutes, recordDeployed, deployRemoteTarget } from './deploy-targets.js';
 import { registerLocaleRoutes } from './locales.js';
 import { registerWebsiteDataRoutes } from './website-data.js';
 import { buildEffectForks } from './effect-forks.js';
@@ -399,6 +401,7 @@ import { renderPlatformSecurityTxt } from './security-txt.js';
 import { PLATFORM_ROBOTS_TXT } from './platform-robots.js';
 import { registerMcpRoutes } from './mcp-routes.js';
 import { registerRevisionRoutes } from './revisions-routes.js';
+import { registerScheduleRoutes } from './schedule-routes.js';
 import { entryScope } from './content-scope.js';
 import { ProjectEventBus } from '../events/bus.js';
 import {
@@ -409,8 +412,13 @@ import {
   contentVersion,
   VersionConflictError,
   type ImportBundleOptions,
+  type ScheduledItem,
   type Settings,
 } from '../repo/content.js';
+import { ScheduleRunsRepository } from '../schedule/runs.js';
+import { Scheduler, settleNote } from '../schedule/scheduler.js';
+import { SCHEDULE_USER_ID } from '../schedule/identity.js';
+import { SCHEDULE_NEEDS_DEPLOY, bundleSchedules, introducesSchedule } from '../schedule/guard.js';
 import { ensureShopOrderForms } from '../repo/shop-order-forms.js';
 import { deepMerge } from '../repo/merge.js';
 import { applyCriticalCssPatch, listCriticalCssBlocks, CSS_BLOCK_NAME } from '../repo/critical-css.js';
@@ -497,6 +505,7 @@ import {
   type ApiKeyCapability,
   type ContentKind,
   type MemberTokenCapability,
+  type ScheduleRunTarget,
   users,
 } from '../db/schema.js';
 
@@ -1916,6 +1925,13 @@ export interface AppOptions {
    * 0 disables the timer. A pass is one indexed query when nothing is due.
    */
   bookingReminderMs?: number;
+  /**
+   * How often (ms) the scheduler looks for scheduled go-live and take-down moments that have passed, and deploys
+   * their projects. Default 30 seconds; 0 disables the timer. A pass is one indexed query when nothing is due.
+   */
+  scheduleTickMs?: number;
+  /** @internal test seam — handed the scheduler, so a test can run a pass (`tick`) at the time it chooses. */
+  onScheduler?: (scheduler: import('../schedule/scheduler.js').Scheduler) => void;
   /** @internal test seam — the transport rank providers are called through. */
   rankFetch?: import('../payments/executor.js').FetchLike;
   /**
@@ -5511,7 +5527,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     '/projects/:projectId/content/:kind/:entityId',
     { bodyLimit: CONTENT_BODY_LIMIT, config: rlAgent(60) },
     async (req, reply) => {
-      const { ctx } = await resolveProject(req, 'content:write');
+      const { ctx, apiKey } = await resolveProject(req, 'content:write');
       const kind = parseGenericKind(req.params.kind);
       // `?receipt=1` returns a SHORT confirmation instead of echoing the stored entity back. A settings
       // write echoed ~9 KB of criticalCss + chrome slots + identity on EVERY call, including a one-field
@@ -5633,6 +5649,11 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         // so a full save, a `?merge=1` patch and an agent's write are held to the same rule — and behind an
         // agent token `ctx.userId` is still the human, so a client's agent cannot do what its client cannot.
         await guardContentWrite(ctx, kind, body);
+        // ★ A go-live or take-down time is a DEPLOY at that moment, so a token sets or moves one only with the
+        // `deploy` capability. Clearing one stays open to it: that deploys nothing.
+        if ((kind === 'page' || kind === 'entry') && apiKey && !apiKey.capabilities.includes('deploy') && introducesSchedule(await loadPrior(), body)) {
+          throw new ForbiddenError(SCHEDULE_NEEDS_DEPLOY);
+        }
         const expectedVersion = pinnedVersion ?? (guardMerge ? priorVersion : undefined);
         try {
           item = await contentRepo.put(ctx, kind, req.params.entityId, body, {
@@ -6371,7 +6392,9 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     '/projects/:projectId/import',
     { bodyLimit: IMPORT_BODY_LIMIT, config: rl(20) },
     async (req, reply) => {
-      const { ctx, project } = await resolveProject(req, 'content:write');
+      const { ctx, project, apiKey } = await resolveProject(req, 'content:write');
+      // As for a single write: a bundle that schedules a go-live or take-down needs `deploy` behind a token.
+      if (apiKey && !apiKey.capabilities.includes('deploy') && bundleSchedules(req.body)) throw new ForbiddenError(SCHEDULE_NEEDS_DEPLOY);
       return reply.send(await contentRepo.importBundle(ctx, project, req.body, await importOptionsFor(ctx)));
     },
   );
@@ -10083,6 +10106,114 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     }
   }
 
+  /**
+   * Builds the project into the locally served directory and records it: the release row, the live price lists,
+   * and the Local Hosting target's `lastDeployedAt`. The publish route and the scheduler share it, so a scheduled
+   * deploy leaves the project as a publish from the editor does. The caller holds the publish lock.
+   */
+  async function publishLocalSite(ctx: ProjectContext, project: Awaited<ReturnType<ProjectRepository['get']>>, store: PublishStore) {
+    // Build the local artifact. Minify follows the `local` deploy target's serve option (if one is
+    // configured); the site is only SERVED at /sites/<slug>/ when a local target exists (the gate
+    // there enforces it) — so building without one just produces a downloadable/servable-later build.
+    const hosting = await hostingState(ctx, project);
+    const release = await buildToDir(ctx, project, store.dirFor(project.slug), {
+      refreshFeeds: true,
+      minify: !!hosting.local?.minifyHtml,
+    });
+    // The DURABLE record of this publish. Kept in the database rather than read back out of the
+    // build, so reaping the build (see the retention rule below) cannot destroy the answer to
+    // "is the published site out of date?".
+    await releasesRepo.record(project.id, release);
+    // ★ The LIVE price list, and the only build allowed to reconcile the stock ledger. The
+    // snapshot never travels in release.json (it holds every price and the author's declared
+    // stock levels, and release.json is published output), so it rides back on the manifest and
+    // is persisted here, in the process that has the database.
+    await persistShopCatalog(project.id, 'live', release);
+
+    // ★ For a LOCAL Hosting target this route IS the deploy — there is no separate upload step,
+    // so nothing else was ever going to stamp it. Only the remote deploy path recorded
+    // `lastDeployedAt`, which left a local target null FOREVER; the editor reads null as "never
+    // deployed anywhere → there is certainly something to send", so every locally-hosted project
+    // showed "changes to deploy" permanently, seconds after a successful publish. Observed on the
+    // live instance, where all four client sites are locally hosted.
+    const localTarget = await findLocalTarget(ctx);
+    if (localTarget) {
+      await recordDeployed(contentRepo, ctx, localTarget);
+      // As after a remote deploy: a search engine removal that waited for a build without its tag.
+      void siteRegistrar.deployed(project.id);
+    }
+    return { release, hosting };
+  }
+
+  // ---- Scheduled publishing (see schedule/scheduler.ts) ----
+  const scheduleRunsRepo = new ScheduleRunsRepository(db);
+
+  /** Settles one item whose moment has passed: its status takes the new state, the passed moments go. A save that
+   *  lands in between wins (the write is pinned to the version read); the item is settled on the next pass. */
+  async function settleScheduled(item: ScheduledItem, now: number): Promise<void> {
+    const ctx: ProjectContext = { userId: SCHEDULE_USER_ID, projectId: item.projectId, role: 'owner' };
+    const read = await contentRepo.getWithVersion(ctx, item.kind, item.entityId, item.scope);
+    const settled = settleSchedule(read.item as Schedulable, item.kind === 'page', now);
+    if (!settled) return;
+    await contentRepo.put(ctx, item.kind, item.entityId, settled, { expectedVersion: read.version, note: settleNote(item, now) });
+  }
+
+  /** One target of a scheduled deploy, under the same lock a deploy from the editor takes. */
+  async function deployScheduledTarget(ctx: ProjectContext, project: Awaited<ReturnType<ProjectRepository['get']>>, target: DeployTarget): Promise<ScheduleRunTarget> {
+    const base = { id: target.id, name: target.name, protocol: target.protocol };
+    const answer = (error?: string): ScheduleRunTarget => ({ ...base, ok: error === undefined, ...(error === undefined ? {} : { error }), at: new Date().toISOString() });
+    const local = target.protocol === 'local';
+    const lock = local ? activePublishes : activeDeploys;
+    if (local && !publishStore) return answer('this server does not host sites');
+    if (!local && !opts.encryptionKey) return answer('this server cannot read deploy credentials');
+    if (lock.has(project.id)) return answer('a publish or deploy started from the editor was running');
+    lock.add(project.id);
+    try {
+      if (local) {
+        await publishLocalSite(ctx, project, publishStore!);
+        return answer();
+      }
+      const outcome = await deployRemoteTarget(
+        { buildForDeploy, onDeployed: onRemoteDeployed, contentRepo, encryptionKey: opts.encryptionKey!, assertDeployHostAllowed },
+        ctx,
+        project.id,
+        target,
+        app.log,
+      );
+      return answer(outcome.ok ? undefined : outcome.error);
+    } catch (err) {
+      return answer(err instanceof Error ? err.message : String(err));
+    } finally {
+      lock.delete(project.id);
+    }
+  }
+
+  /** Deploys a project to every target (Local Hosting first, as `deploy_project` does), skipping those in `skip`. */
+  async function deployScheduled(projectId: string, skip: ReadonlySet<string>): Promise<ScheduleRunTarget[] | 'busy' | 'gone'> {
+    const project = await projects.get(projectId).catch((err: unknown) => {
+      if (err instanceof NotFoundError) return null;
+      throw err;
+    });
+    if (!project || project.deletedAt) return 'gone';
+    if (activePublishes.has(projectId) || activeDeploys.has(projectId)) return 'busy';
+    const ctx: ProjectContext = { userId: SCHEDULE_USER_ID, projectId, role: 'owner' };
+    const targets = ((await contentRepo.list(ctx, 'deploy_target')) as DeployTarget[])
+      .filter((t) => !skip.has(t.id))
+      .sort((a, b) => Number(b.protocol === 'local') - Number(a.protocol === 'local'));
+    const results: ScheduleRunTarget[] = [];
+    for (const target of targets) results.push(await deployScheduledTarget(ctx, project, target));
+    return results;
+  }
+
+  const scheduler = new Scheduler({
+    content: contentRepo,
+    runs: scheduleRunsRepo,
+    settle: settleScheduled,
+    deploy: deployScheduled,
+    log: { warn: (o, m) => app.log.warn(o, m), info: (o, m) => app.log.info(o, m) },
+  });
+  opts.onScheduler?.(scheduler);
+
   // ---- Publishing (build a static site + serve it) ----
   if (publishStore) {
     const store = publishStore;
@@ -10100,36 +10231,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         }
         activePublishes.add(project.id);
         try {
-          // Build the local artifact. Minify follows the `local` deploy target's serve option (if one is
-          // configured); the site is only SERVED at /sites/<slug>/ when a local target exists (the gate
-          // there enforces it) — so building without one just produces a downloadable/servable-later build.
-          const hosting = await hostingState(ctx, project);
-          const release = await buildToDir(ctx, project, store.dirFor(project.slug), {
-            refreshFeeds: true,
-            minify: !!hosting.local?.minifyHtml,
-          });
-          // The DURABLE record of this publish. Kept in the database rather than read back out of the
-          // build, so reaping the build (see the retention rule below) cannot destroy the answer to
-          // "is the published site out of date?".
-          await releasesRepo.record(project.id, release);
-          // ★ The LIVE price list, and the only build allowed to reconcile the stock ledger. The
-          // snapshot never travels in release.json (it holds every price and the author's declared
-          // stock levels, and release.json is published output), so it rides back on the manifest and
-          // is persisted here, in the process that has the database.
-          await persistShopCatalog(project.id, 'live', release);
-
-          // ★ For a LOCAL Hosting target this route IS the deploy — there is no separate upload step,
-          // so nothing else was ever going to stamp it. Only the remote deploy path recorded
-          // `lastDeployedAt`, which left a local target null FOREVER; the editor reads null as "never
-          // deployed anywhere → there is certainly something to send", so every locally-hosted project
-          // showed "changes to deploy" permanently, seconds after a successful publish. Observed on the
-          // live instance, where all four client sites are locally hosted.
-          const localTarget = await findLocalTarget(ctx);
-          if (localTarget) {
-            await recordDeployed(contentRepo, ctx, localTarget);
-            // As after a remote deploy: a search engine removal that waited for a build without its tag.
-            void siteRegistrar.deployed(project.id);
-          }
+          const { release, hosting } = await publishLocalSite(ctx, project, store);
 
           // ★ RETENTION IS THE SWEEP'S JOB, NOT THIS ROUTE'S. A build for a project with no Local
           // Hosting target serves nothing, but deleting it HERE would punish the ordinary sequence
@@ -11760,6 +11862,15 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
   // (no encryption key needed). See docs/i18n-content-model.md.
   registerLocaleRoutes(app, { resolveProject, contentRepo, rl });
   registerWebsiteDataRoutes(app, { resolveProject, contentRepo, rl });
+  registerScheduleRoutes(app, {
+    resolveProject,
+    contentRepo,
+    runs: scheduleRunsRepo,
+    isWriter: (ctx) => WRITE_ROLES.has(ctx.role),
+    kick: () => void scheduler.tick().catch((err: unknown) => app.log.warn(err, 'scheduled publishing pass failed')),
+    rl,
+  });
+
   registerRevisionRoutes(app, {
     resolveProject,
     contentRepo,
@@ -11769,6 +11880,13 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     db,
     rl,
   });
+
+  /** A remote deploy just made its build the live site: checkout charges that build's price lists. And a switched-off
+   *  search engine whose removal waited for a build without its tag is finished, in the background. */
+  const onRemoteDeployed = (projectId: string, release: ReleaseManifest): Promise<void> => {
+    void siteRegistrar.deployed(projectId);
+    return persistShopCatalog(projectId, 'live', release);
+  };
 
   // Saved deploy targets (encrypted credentials) — independent of publish serving.
   if (opts.encryptionKey) {
@@ -11783,10 +11901,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       buildForDeploy,
       // A remote deploy just made its build the live site: checkout charges that build's price lists. And a
       // switched-off search engine whose removal waited for a build without its tag is finished, in the background.
-      onDeployed: (projectId, release) => {
-        void siteRegistrar.deployed(projectId);
-        return persistShopCatalog(projectId, 'live', release);
-      },
+      onDeployed: onRemoteDeployed,
       // Drop the locally-served build when its Local Hosting target is deleted (see that route).
       // No publish root configured → nothing was ever served locally, so there is nothing to remove.
       removeLocalSite: async (slug) => {
@@ -13619,6 +13734,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         if (n) app.log.info({ swept: n }, 'swept undeliverable booking mails');
       })
       .catch((err) => app.log.warn(err, 'booking mail sweep failed'));
+    // Scheduled deploys finished more than 90 days ago.
+    void scheduleRunsRepo.sweep(Date.now()).catch((err) => app.log.warn(err, 'scheduled deploy history sweep failed'));
     if (mediaStorage) void reapDeletedMedia(db, mediaStorage).catch((err) => app.log.warn(err, 'media recycle-bin reap failed'));
     // Statistics of projects that no longer exist (a reap whose own cleanup failed, a beacon that landed after it).
     void statsEngine
@@ -13800,6 +13917,31 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     const reminderTimer = setInterval(remind, bookingReminderMs);
     reminderTimer.unref();
     app.addHook('onClose', async () => clearInterval(reminderTimer));
+  }
+
+  // SCHEDULED PUBLISHING (schedule/scheduler.ts): pages and entries go live and come down at their moments, and the
+  // project is deployed to every target when they do. A short tick of its own: a launch a minute late is late.
+  const scheduleTickMs = opts.scheduleTickMs ?? 30 * 1000;
+  if (scheduleTickMs > 0) {
+    // A run left RUNNING was cut off by the restart that started this process: due again now, not in 30 minutes.
+    // Before the first pass, which waits for it.
+    const recovered = scheduleRunsRepo.recoverInterrupted(new Date()).then(
+      (n) => {
+        if (n > 0) app.log.info({ runs: n }, 'scheduled deploys interrupted by a restart are due again');
+      },
+      (err: unknown) => app.log.warn(err, 'interrupted scheduled deploys could not be recovered'),
+    );
+    const pass = (): void => {
+      void recovered.then(() => scheduler.tick()).catch((err: unknown) => app.log.warn(err, 'scheduled publishing pass failed'));
+    };
+    const firstPass = setTimeout(pass, Math.min(10_000, Math.floor(scheduleTickMs / 2)));
+    const scheduleTimer = setInterval(pass, scheduleTickMs);
+    firstPass.unref();
+    scheduleTimer.unref();
+    app.addHook('onClose', async () => {
+      clearTimeout(firstPass);
+      clearInterval(scheduleTimer);
+    });
   }
 
   if (sweepMs > 0) {

@@ -34,6 +34,8 @@ import { useSiteLocales } from '../../lib/site-locales';
 import { useShopMarkets } from '../../lib/shop-markets';
 import { changedFields, EntryLanguageTabs, FieldLanguageBadge, TranslationNotice, UntranslatedNotice } from './EntryLanguages';
 import { localeLabel } from '../i18n/locale-catalog';
+import { ScheduleFields, scheduleProblem, scheduleToSave, type ScheduleValues } from '../publish/ScheduleFields';
+import { useSiteTimeZone } from '../../lib/site-time-zone';
 
 // Monotonic key source for list items (stable React keys that travel with an item across reorder,
 // without polluting the saved data shape). See ListField.
@@ -603,6 +605,11 @@ function PricesField({ value, onRaw, id, ariaLabel, projectId }: { value: unknow
   );
 }
 
+/** An entry's scheduled moments, as the form holds them. */
+function scheduleOf(e: { publishAt?: string | undefined; unpublishAt?: string | undefined }): ScheduleValues {
+  return { publishAt: e.publishAt ?? '', unpublishAt: e.unpublishAt ?? '' };
+}
+
 interface EntryEditorModalProps {
   projectId: string;
   dataset: Dataset;
@@ -639,6 +646,11 @@ export function EntryEditorModal({ projectId, dataset, entry, keyEditable = fals
   const [historyOpen, setHistoryOpen] = useState(false);
   const [values, setValues] = useState<Record<string, unknown>>(entry.values);
   const [status, setStatus] = useState<'draft' | 'published'>(entry.status);
+  // Scheduled go-live / take-down (UTC ISO; '' = none), typed on the site's clock.
+  const [schedule, setSchedule] = useState<ScheduleValues>(() => scheduleOf(entry));
+  const timeZone = useSiteTimeZone(projectId);
+  // Open when the entry is scheduled; after that the operator decides (clearing a time must not fold it shut).
+  const [scheduleOpen, setScheduleOpen] = useState(() => !!(entry.publishAt || entry.unpublishAt));
   // The entry in the site's other languages (only what differs), and the language tab in view.
   const [translations, setTranslations] = useState<Translations>(entry.translations ?? {});
   const [lang, setLang] = useState<string | null>(null);
@@ -650,9 +662,10 @@ export function EntryEditorModal({ projectId, dataset, entry, keyEditable = fals
   const [saving, setSaving] = useState(false);
   // The last SAVED snapshot — the dirty baseline. Starts from `entry`; updates on each save so the
   // modal can stay open and recompute "dirty" from the freshly-persisted state.
-  const [base, setBase] = useState<{ id: string; status: 'draft' | 'published'; values: Record<string, unknown>; translations: Translations }>({
+  const [base, setBase] = useState<{ id: string; status: 'draft' | 'published'; schedule: ScheduleValues; values: Record<string, unknown>; translations: Translations }>({
     id: entry.id,
     status: entry.status,
+    schedule: scheduleOf(entry),
     values: entry.values,
     translations: entry.translations ?? {},
   });
@@ -710,6 +723,7 @@ export function EntryEditorModal({ projectId, dataset, entry, keyEditable = fals
   const ownNow = useMemo(() => ownTranslations(values, translations), [values, translations]);
   const dirty =
     status !== base.status ||
+    JSON.stringify(scheduleToSave(schedule, status)) !== JSON.stringify(scheduleToSave(base.schedule, base.status)) ||
     JSON.stringify(values) !== JSON.stringify(base.values) ||
     !jsonEqual(ownNow, ownTranslations(base.values, base.translations)) ||
     idChanged;
@@ -737,8 +751,9 @@ export function EntryEditorModal({ projectId, dataset, entry, keyEditable = fals
       const fresh = reloaded.item;
       setValues(fresh.values);
       setStatus(fresh.status);
+      setSchedule(scheduleOf(fresh));
       setTranslations(fresh.translations ?? {});
-      setBase({ id: fresh.id, status: fresh.status, values: fresh.values, translations: fresh.translations ?? {} }); // baseline = reloaded → clean
+      setBase({ id: fresh.id, status: fresh.status, schedule: scheduleOf(fresh), values: fresh.values, translations: fresh.translations ?? {} }); // baseline = reloaded → clean
       setBaseVersion(reloaded.version);
       setExistsServer(true);
     } catch {
@@ -758,7 +773,7 @@ export function EntryEditorModal({ projectId, dataset, entry, keyEditable = fals
   });
   // Save is live when there is something to persist (a change, or an as-yet-uncreated new entry) AND
   // the key + every json field are valid.
-  const canSave = (dirty || !existsServer) && !keyTaken && !keyInvalid && !hasInvalidJson;
+  const canSave = (dirty || !existsServer) && !keyTaken && !keyInvalid && !hasInvalidJson && scheduleProblem(schedule, status) === null;
 
   function setField(field: Field, raw: unknown) {
     setValues((prev) => ({ ...prev, [field.name]: coerceFieldValue(field.type, raw) }));
@@ -795,14 +810,14 @@ export function EntryEditorModal({ projectId, dataset, entry, keyEditable = fals
       // the shared store; every save re-arms it precisely.
       // Only what differs per language is sent (the server keeps only that too): a field left alone
       // keeps following the main language. No languages at all → no `translations` key.
-      const payload: Entry = { ...entry, id: computedId, status, values, translations: ownNow };
+      const payload: Entry = { ...entry, id: computedId, status, publishAt: undefined, unpublishAt: undefined, ...scheduleToSave(schedule, status), values, translations: ownNow };
       if (Object.keys(ownNow).length === 0) delete payload.translations;
       const saved = await api.putEntry(projectId, payload, baseVersion);
       setBaseVersion(saved?.version); // absent version just means "unguarded next time", never a failed save
       // An EXISTING entry whose key changed is recreated under the new id; drop the old row.
       // (PUT-then-DELETE: a failure leaves the new copy rather than losing the entry.)
       if (existsServer && idChanged) await api.deleteEntry(projectId, base.id, dataset.slug);
-      setBase({ id: computedId, status, values, translations: ownNow });
+      setBase({ id: computedId, status, schedule, values, translations: ownNow });
       setExistsServer(true);
       setKeyInput('');
       setEditKey(false);
@@ -955,6 +970,13 @@ export function EntryEditorModal({ projectId, dataset, entry, keyEditable = fals
                   </div>
                 );
               })}
+              {/* When the entry goes live or comes down by itself — the status switch above is "now". */}
+              <details className={fieldShell} open={scheduleOpen} onToggle={(e) => setScheduleOpen(e.currentTarget.open)}>
+                <summary className="cursor-pointer text-xs font-medium text-slate-500 dark:text-slate-400">Schedule</summary>
+                <div className="mt-2">
+                  <ScheduleFields value={schedule} status={status} timeZone={timeZone} noun="entry" onChange={setSchedule} />
+                </div>
+              </details>
           </div>
           {locales.others.map((locale) =>
             translations[locale] === undefined ? (
@@ -1021,8 +1043,9 @@ export function EntryEditorModal({ projectId, dataset, entry, keyEditable = fals
           const e = res.item;
           setValues(e.values);
           setStatus(e.status);
+          setSchedule(scheduleOf(e));
           setTranslations(e.translations ?? {});
-          setBase({ id: e.id, status: e.status, values: e.values, translations: e.translations ?? {} });
+          setBase({ id: e.id, status: e.status, schedule: scheduleOf(e), values: e.values, translations: e.translations ?? {} });
         }}
       />
     )}

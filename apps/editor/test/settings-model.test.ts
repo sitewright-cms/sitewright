@@ -29,6 +29,7 @@ const full: SettingsBundle = {
   },
   website: {
     siteUrl: 'https://acme.com',
+    timeZone: 'Europe/Berlin',
     jsonDataUrl: 'https://api.acme.com/data.json',
     data: { hero: { headline: 'Hi' }, tags: ['a', 'b'] },
     criticalCss: '.hero{}',

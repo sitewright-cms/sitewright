@@ -133,7 +133,9 @@ describe('rewriteDatasetRefsInSource — keyed item.<slug> lookups', () => {
     const src = `${'{{#a}}'.repeat(20_000)}${'{{/b}}'.repeat(20_000)}{{item.team.x}}`;
     const t0 = performance.now();
     rewriteDatasetRefsInSource(src, 'team', 'staff');
-    expect(performance.now() - t0).toBeLessThan(200);
+    // ~16 ms on an idle machine (measured 2026-12-15; 5k→40k pairs: 10→35 ms, linear). A quadratic scan of these
+    // 40k tokens takes seconds, so 1 s still catches it — 200 ms failed once on a machine busy with other builds.
+    expect(performance.now() - t0).toBeLessThan(1000);
   });
 
   it('honours escaped quotes in string literals — a \\" does not end the string', () => {

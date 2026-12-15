@@ -15,6 +15,8 @@ import { useProjectEvents } from '../lib/use-project-events';
 import { useSingleFlight } from '../lib/single-flight';
 import { CodePageEditor } from './CodePageEditor';
 import { PageSettingsModal, applyPageSettings, pageSettingsFromPage, type PageSettingsValues } from './PageSettingsModal';
+import { formatShortInZone } from '../lib/zoned-time';
+import { scheduleZone } from './publish/ScheduledPublishing';
 import { useDialogs } from './ui/Dialogs';
 import { Modal } from './ui/Modal';
 import { Tooltip } from './ui/Tooltip';
@@ -292,6 +294,8 @@ export function ProjectView({
   const [settingsSaving, setSettingsSaving] = useState(false);
   // The project's configured locales (Website Settings) — drives the i18n actions.
   const [locales, setLocales] = useState<string[]>(['en']);
+  // The site's time zone (Website settings): scheduled times in page settings are typed on its clock.
+  const [timeZone, setTimeZone] = useState<string | null>(null);
   const defaultLocale = locales[0] ?? 'en';
   const multilingual = locales.length > 1;
   // The language the pages list is showing; the switcher changes it and the list filters
@@ -396,6 +400,7 @@ export function ProjectView({
   async function refreshLocales() {
     try {
       const res = await api.getSettings(project.id);
+      setTimeZone(res.item?.website?.timeZone ?? null);
       const s = res.item?.settings;
       if (!s?.locales?.length) return;
       // Keep the project's default locale first → `locales[0]` is the default everywhere
@@ -1339,8 +1344,19 @@ export function ProjectView({
                     {isLink && (
                       <span className="rounded-full bg-violet-100/80 px-2 py-0.5 text-[11px] font-medium text-violet-700 group-hover:bg-white/25 group-hover:text-white dark:bg-violet-500/15 dark:text-violet-300">menu item</span>
                     )}
-                    {p.status === 'draft' && (
+                    {p.status === 'draft' && !p.publishAt && (
                       <span className="rounded-full bg-slate-200/80 dark:bg-white/10 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 group-hover:bg-white/25 group-hover:text-white">draft</span>
+                    )}
+                    {/* Scheduled moments, on the site's clock: a draft that will go live, a page that will come down. */}
+                    {p.status === 'draft' && p.publishAt && (
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-100/80 px-2 py-0.5 text-[11px] font-medium text-emerald-800 group-hover:bg-white/25 group-hover:text-white dark:bg-emerald-500/15 dark:text-emerald-300">
+                        live {formatShortInZone(p.publishAt, scheduleZone(timeZone).zone)}
+                      </span>
+                    )}
+                    {p.unpublishAt && (
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-100/80 px-2 py-0.5 text-[11px] font-medium text-amber-800 group-hover:bg-white/25 group-hover:text-white dark:bg-amber-500/15 dark:text-amber-300">
+                        down {formatShortInZone(p.unpublishAt, scheduleZone(timeZone).zone)}
+                      </span>
                     )}
                     {p.template && (
                       <span className="rounded-full bg-indigo-100/80 dark:bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 group-hover:bg-white/25 group-hover:text-white">template</span>
@@ -1556,6 +1572,7 @@ export function ProjectView({
               pages={pages}
               templates={templates}
               locales={locales}
+              timeZone={timeZone}
               currentLocale={currentLocale}
               scope={newPageScope}
               onScopeChange={setNewPageScope}
@@ -1598,6 +1615,7 @@ export function ProjectView({
           page={editing}
           pages={pages}
           locales={locales}
+          timeZone={timeZone}
           onClose={() => void closeEditor()}
           // Clicking an internal link in the preview switches the editor to that page: swapping
           // `editing` changes the child's `key`, so the modal remounts (visibly closes + reopens) for
@@ -1619,6 +1637,7 @@ export function ProjectView({
           pages={pages}
           templates={templates}
           locales={locales}
+          timeZone={timeZone}
           saving={settingsSaving}
           onClose={() => setSettingsFor(null)}
           onSubmit={(values) => void saveSettings(values)}

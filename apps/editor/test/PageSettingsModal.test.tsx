@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import type { Page } from '@sitewright/schema';
 import { PageSettingsModal, applyPageSettings, pageSettingsFromPage } from '../src/views/PageSettingsModal';
+import { stubMatchMedia } from './stub-match-media';
 
 const base: Page = {
   id: 'about',
@@ -459,5 +460,51 @@ describe('PageSettingsModal — UX: status in header, collapsible Advanced, hint
     expect(screen.getByRole('heading', { name: 'Basics' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'SEO & Social' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Navigation' })).toBeInTheDocument();
+  });
+});
+
+describe('PageSettingsModal — scheduling', () => {
+  const home: Page = { id: 'home', path: '', title: 'Home' };
+  beforeEach(() => {
+    stubMatchMedia();
+    vi.useFakeTimers({ now: Date.parse('2026-12-15T12:00:00Z'), toFake: ['Date'] }); // Tue 15 Dec, 13:00 in Berlin
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('a draft given a go-live and a take-down on the SITE clock submits them in UTC', () => {
+    const page: Page = { id: 'launch', path: 'launch', title: 'Launch', status: 'draft' };
+    const onSubmit = vi.fn();
+    render(<PageSettingsModal page={page} projectId="p" initial={pageSettingsFromPage(page)} pages={[home, page]} templates={[]} timeZone="Europe/Berlin" onClose={() => {}} onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Goes live at' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Monday, 09:00' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Comes down at' }));
+    fireEvent.click(screen.getByRole('button', { name: '30 days after go-live' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    const values = onSubmit.mock.calls[0]![0];
+    expect(values).toMatchObject({ status: 'draft', publishAt: '2026-12-21T08:00:00.000Z', unpublishAt: '2027-01-20T08:00:00.000Z' });
+    expect(applyPageSettings(page, values)).toMatchObject({ status: 'draft', publishAt: '2026-12-21T08:00:00.000Z', unpublishAt: '2027-01-20T08:00:00.000Z' });
+  });
+
+  it('Save waits while the take-down comes before the go-live', () => {
+    const page: Page = { id: 'launch', path: 'launch', title: 'Launch', status: 'draft', publishAt: '2027-01-05T08:00:00.000Z', unpublishAt: '2027-01-05T07:00:00.000Z' };
+    render(<PageSettingsModal page={page} projectId="p" initial={pageSettingsFromPage(page)} pages={[home, page]} templates={[]} timeZone="UTC" onClose={() => {}} onSubmit={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/must come after/);
+    // Switching it to Published drops the go-live a save would no longer write — and with it the conflict.
+    fireEvent.click(screen.getByRole('button', { name: 'published' }));
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled();
+  });
+
+  it('switching a scheduled draft to Published drops the go-live it no longer needs; clearing removes a moment', () => {
+    const page: Page = { id: 'launch', path: 'launch', title: 'Launch', status: 'draft', publishAt: '2027-01-05T08:00:00.000Z', unpublishAt: '2027-02-01T08:00:00.000Z' };
+    const published = applyPageSettings(page, { ...pageSettingsFromPage(page), status: 'published' });
+    expect(published).not.toHaveProperty('publishAt', expect.anything());
+    expect(published.unpublishAt).toBe('2027-02-01T08:00:00.000Z');
+    const cleared = applyPageSettings(page, { ...pageSettingsFromPage(page), unpublishAt: '' });
+    expect(cleared.unpublishAt).toBeUndefined();
+    expect(cleared.publishAt).toBe('2027-01-05T08:00:00.000Z');
   });
 });

@@ -253,7 +253,9 @@ describe('AI images in System Settings', () => {
     render(<ImageGenerationSettings ref={ref} />);
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Use OpenRouter' }));
     // Ticked once the lists arrive: the recommended ones worth naming that OpenRouter lists — never the premium one.
-    expect(await screen.findByRole('checkbox', { name: 'Allow FLUX 3 Image' })).toBeChecked();
+    // The boxes render with the lists and are ticked by an effect a render later: wait for the tick, not the box
+    // (findByRole returns at the box's first appearance, which under load can be before the tick).
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Allow FLUX 3 Image' })).toBeChecked());
     expect(screen.getByRole('checkbox', { name: 'Allow Qwen Image 3' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Allow Nano Banana 3' })).not.toBeChecked();
     expect(screen.getByText('$0.048 a draft · $0.07 a final · you paid $0.10 a final on average (2 finals, last 90 days)')).toBeInTheDocument();

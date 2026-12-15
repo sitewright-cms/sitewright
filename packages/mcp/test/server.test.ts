@@ -2329,6 +2329,12 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     expect(calls(client).publishStatus).toHaveBeenCalled();
   });
 
+  it('get_schedule forwards to getSchedule (content:read)', async () => {
+    const client = fakeClient({ getSchedule: vi.fn(async () => ({ timeZone: 'Europe/Berlin', upcoming: [], runs: [] })) });
+    await (await connect(client, readScope)).callTool({ name: 'get_schedule', arguments: {} });
+    expect(calls(client).getSchedule).toHaveBeenCalled();
+  });
+
   it('list_stock_providers forwards to stockProviders', async () => {
     const client = fakeClient();
     await (await connect(client, readScope)).callTool({ name: 'list_stock_providers', arguments: {} });

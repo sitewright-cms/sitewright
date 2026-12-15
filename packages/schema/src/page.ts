@@ -3,6 +3,7 @@ import { TemplateRefSchema } from './template.js';
 import { LocaleSchema } from './project.js';
 import { AssetRefSchema, IdSchema, NavTargetSchema, OrderSchema, PageSlugSchema } from './primitives.js';
 import { JsonObjectStoreSchema } from './json-store.js';
+import { ScheduleFields, checkScheduleOrder } from './schedule.js';
 
 /**
  * The rejection message for a write that still carries `collection` (see the field below). Kept as a
@@ -48,6 +49,13 @@ const PageFields = z
      * stays visible in the preview, because an entry has no route of its own to advertise.
      */
     status: z.enum(['draft', 'published']).optional(),
+    /**
+     * Scheduled moments: at `publishAt` the page goes live by itself, at `unpublishAt` it comes down (becomes a
+     * draft). The server deploys the project at each moment, and then settles the page: `status` takes the new
+     * state and the moment is removed. A build decides by the time it runs, so `publishedPages` counts a moment
+     * that has passed even before it is settled. See `packages/core/src/schedule.ts`.
+     */
+    ...ScheduleFields,
     // SEO/meta fields, flattened directly onto the page (there is no nested `page.seo` object).
     // Rendered into the <head> (meta description, og:image, canonical, robots noindex) and bound in
     // templates as {{ page.description }} / {{ page.image }}. There is no separate SEO title — the page
@@ -228,6 +236,7 @@ const PageFields = z
   });
 
 const PageObject = PageFields.superRefine((page, ctx) => {
+    checkScheduleOrder(page, ctx);
     if (page.kind === 'link') {
       if (!page.link) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['link'], message: 'a link (placeholder) page requires a link definition' });

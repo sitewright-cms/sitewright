@@ -11,6 +11,17 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Added
 
+- **Scheduled publishing.** A page or a dataset entry can go live by itself at a set time, and come down by itself
+  at another — and with it a banner, modal or section it holds. Times are set in Page settings → Schedule and on an
+  entry with the date-time picker and one-click quick picks ("Tomorrow, 09:00", "1 week after go-live"), on the
+  site's clock (the new Website settings → Site → Time zone, else the browser's), and stored in UTC. At
+  each time the item is saved as published or draft (History shows it as made by "Schedule") and the project is
+  deployed to all its deploy targets, as it is saved then. A target that fails is retried alone after 1, 5 and
+  15 minutes; Deploy ▾ → Scheduled lists what is coming, how each scheduled deploy went, and retries a failed one. The
+  page list shows when a page goes live or comes down. Agents set `publishAt` / `unpublishAt` and read the new
+  `get_schedule` tool; through a token, setting a time needs the `deploy` capability. New routes (additions to the
+  contract): `GET /projects/:projectId/schedule` and `POST /projects/:projectId/schedule/runs/:runId/retry`. See
+  [docs/scheduled-publishing.md](docs/scheduled-publishing.md).
 - **AI-generated images.** An instance admin sets up Cloudflare Workers AI (a free daily allowance, then billed to the
   Cloudflare account) and/or OpenRouter (more models, billed to its credits) in System Settings → AI Assistant → AI
   images, picks the model drafts and finals use, the models a request may name instead, and how many of each a project

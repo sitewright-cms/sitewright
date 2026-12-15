@@ -1640,6 +1640,15 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
   );
 
   server.registerTool(
+    'get_schedule',
+    {
+      description:
+        'What is scheduled to go live or come down by itself, and how the recent scheduled deploys went. SCHEDULING (only when the person asks for it): a page or a dataset entry goes live by itself at `publishAt` and comes down (becomes a draft) at `unpublishAt` — each a date and time WITH its zone, e.g. "2026-12-20T09:00:00+01:00" (stored in UTC). Keep `status: "draft"` until a go-live. At each moment the project is deployed to ALL its deploy targets, as it is saved then — so setting or moving a time needs the deploy capability; clearing one (null on patch_page / a merge) does not. A banner or a modal lives in a page or an entry: schedule that. Read: `upcoming` lists every moment still to come, earliest first (`at` is UTC; `timeZone` is the site\'s own — tell the person times in it); `runs` are the deploys those moments started — `state` (pending | running | done | failed), each target\'s answer, and `lastError`. A failed run is retried from the editor.',
+    },
+    gate('content:read', () => client.getSchedule()),
+  );
+
+  server.registerTool(
     'list_preview_shares',
     {
       description:
@@ -2060,7 +2069,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'put_page',
     {
       description:
-        'Create or REPLACE a page. The page id is taken from page.id. This is a TOTAL replace — every field you omit is deleted, so only use it when you are writing the whole page. TWO fields survive an omission: `parent` (a page always hangs off a home, so a replace never yanks a sub-page up to the root and moves its URL) and `data.swImport` (importer-owned provenance the fidelity tools need). To change a FEW fields (a nav label, the title, one data key) use patch_page instead. Returns a RECEIPT — { kind, id, bytes, created, changed } — not the page; call get_page if you need the stored page back. If the page CHANGED since you last read it (an operator editing in the browser), this is refused with a 409 rather than overwriting their work — re-read it with get_page, re-apply your change, and write again.',
+        'Create or REPLACE a page. The page id is taken from page.id. This is a TOTAL replace — every field you omit is deleted, so only use it when you are writing the whole page. Omitting `publishAt` / `unpublishAt` unschedules the page — check get_schedule first, or use patch_page. TWO fields survive an omission: `parent` (a page always hangs off a home, so a replace never yanks a sub-page up to the root and moves its URL) and `data.swImport` (importer-owned provenance the fidelity tools need). To change a FEW fields (a nav label, the title, one data key) use patch_page instead. Returns a RECEIPT — { kind, id, bytes, created, changed } — not the page; call get_page if you need the stored page back. If the page CHANGED since you last read it (an operator editing in the browser), this is refused with a 409 rather than overwriting their work — re-read it with get_page, re-apply your change, and write again.',
       inputSchema: { page: objectArg(PageSchema) },
     },
     gate('content:write', ({ page }) => client.putContent('page', page.id, page, { receipt: true })),

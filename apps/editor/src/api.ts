@@ -821,7 +821,7 @@ export interface RevisionMeta {
   note: string | null;
   /** ISO timestamp. */
   revisionAt: string;
-  author: { userId: string; email: string | null; isYou: boolean };
+  author: { userId: string; email: string | null; isYou: boolean; /** A time set on the item came: the scheduler made this version, no member. */ scheduled?: boolean };
 }
 /** A row in the project-wide History feed — a RevisionMeta plus which entity it belongs to. */
 export interface ProjectRevisionRow extends RevisionMeta {
@@ -1501,6 +1501,38 @@ export interface ShopTransaction {
   customerEmail: string | null;
   createdAt: string;
   paidAt: string | null;
+}
+
+/** A page or dataset entry's scheduled moment still to come. `at` is UTC. */
+export interface ScheduleUpcoming {
+  kind: 'page' | 'entry';
+  /** The dataset of an entry ('' for a page). */
+  scope: string;
+  entityId: string;
+  label: string;
+  action: 'publish' | 'unpublish';
+  at: string;
+}
+
+/** One deploy that scheduled moments started, and how each deploy target answered. */
+export interface ScheduleRunView {
+  id: string;
+  state: 'pending' | 'running' | 'done' | 'failed';
+  items: Array<{ kind: 'page' | 'entry'; scope: string; entityId: string; label: string; action: 'publish' | 'unpublish'; at: string }>;
+  targets: Array<{ id: string; name: string; protocol: string; ok: boolean; error?: string; at: string }>;
+  attempts: number;
+  /** When a waiting run is tried next (pending), in UTC; null once it has ended. */
+  nextAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface ScheduleView {
+  /** The site's own time zone (Website settings), or null — then times read in the browser's. */
+  timeZone: string | null;
+  upcoming: ScheduleUpcoming[];
+  runs: ScheduleRunView[];
 }
 
 export const api = {
@@ -2289,6 +2321,11 @@ export const api = {
       deployTargets?: number;
       previewToken?: string;
     }>('GET', `/projects/${projectId}/publish`),
+  /** Scheduled go-live / take-down moments still to come, and the deploys past moments started. */
+  getSchedule: (projectId: string) => request<ScheduleView>('GET', `/projects/${projectId}/schedule`),
+  /** Try a FAILED scheduled deploy again (its failed targets only). Needs the deploy permission. */
+  retryScheduleRun: (projectId: string, runId: string) =>
+    request<{ ok: true }>('POST', `/projects/${projectId}/schedule/runs/${encodeURIComponent(runId)}/retry`),
   /** URL of the zip artifact (used as an <a href download> — sends the session cookie). */
   archiveUrl: (projectId: string) => `${BASE}/projects/${projectId}/publish/archive`,
   deploy: (projectId: string, config: DeployConfig) =>

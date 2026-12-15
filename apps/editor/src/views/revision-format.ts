@@ -31,8 +31,9 @@ export const OP_FILTERS: ReadonlyArray<{ value: '' | RevisionMeta['op']; label: 
   { value: 'delete', label: OP_PILL.delete.label },
 ];
 
-/** "You" / the member's email / "Agent" for a revision's author. */
-export function authorLabel(r: { actor: 'user' | 'agent'; author: { isYou: boolean; email: string | null } }): string {
+/** "You" / the member's email / "Agent" / "Schedule" (a time set on the item came) for a revision's author. */
+export function authorLabel(r: { actor: 'user' | 'agent'; author: { isYou: boolean; email: string | null; scheduled?: boolean } }): string {
+  if (r.author.scheduled) return 'Schedule';
   if (r.actor === 'agent') return 'Agent';
   if (r.author.isYou) return 'You';
   return r.author.email ?? 'A member';

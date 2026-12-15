@@ -12,6 +12,7 @@ import { Field, Labelled } from './ui';
 import { api, type EffectForks, type Project } from '../../api';
 import { RedirectsEditor } from './RedirectsEditor';
 import { redirectLabel, redirectShortLabel } from './redirect-meaning';
+import { SearchableSelect, type SelectOption } from '../ui/SearchableSelect';
 import { ShopSettingsModal } from './ShopSettingsModal';
 import { PaymentCredentialsModal } from './PaymentCredentialsModal';
 import { TransactionsInbox } from './TransactionsInbox';
@@ -85,6 +86,13 @@ function widthDemoPct(value: string): number {
   if (value === 'none') return 100;
   const px = value === '' ? 1200 : parseInt(value, 10) || 1200;
   return Math.max(20, Math.min(100, Math.round((px / 1600) * 100)));
+}
+
+/** Every IANA zone the browser knows, the empty "not set" first; a stored zone it does not list stays choosable. */
+function timeZoneOptions(current: string): SelectOption[] {
+  const zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
+  const all = current && !zones.includes(current) ? [current, ...zones] : zones;
+  return [{ value: '', label: 'Not set — each editor’s browser time' }, ...all.map((z) => ({ value: z, label: z.replace(/_/g, ' ') }))];
 }
 
 const HELP = {
@@ -269,6 +277,18 @@ export function WebsiteSection({
             error={siteUrlError}
             tip="An absolute URL, e.g. https://acme.com — a trailing slash is optional; no path, query or #fragment. Without it, publish skips sitemap.xml and robots.txt gets no Sitemap line."
           />
+          <Labelled
+            label="Time zone"
+            tip="The clock scheduled publishing reads: a page set to go live at 09:00 goes live at 09:00 here. Without one, each editor's times are in their own browser's time zone."
+          >
+            <SearchableSelect
+              ariaLabel="Time zone"
+              value={form.timeZone}
+              onChange={(v) => patch({ timeZone: v })}
+              searchPlaceholder="Search, e.g. Berlin or New York…"
+              options={timeZoneOptions(form.timeZone)}
+            />
+          </Labelled>
           <Labelled label={<>Site data → {'{{ website.data }}'}</>} tip="Your own JSON, edited here and read in any template as {{ website.data.* }}.">
             <span className="flex items-center gap-3">
               <button type="button" onClick={() => setDataOpen(true)} className={ghostButton}>

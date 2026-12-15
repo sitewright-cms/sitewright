@@ -1,8 +1,9 @@
 # Scheduled publishing
 
 A page or a dataset entry can go live by itself at a set time (`publishAt`), and come down by itself at another
-(`unpublishAt`). A banner, a modal or a section is part of a page, or shows an entry, so it is scheduled with that
-page or entry.
+(`unpublishAt`). Any single element — a banner, a modal, a section, a menu link — can be shown or hidden by its own
+times (`data-sw-show-from` / `data-sw-show-until`). A daily rebuild keeps date-dependent content current, the preview
+shows the site as of any date, and everyone on the project is emailed when a scheduled deploy fails for good.
 
 ## Setting a time
 
@@ -54,13 +55,77 @@ Scheduled deploys are kept for 90 days.
 
 ## Permissions
 
-Setting or moving a time is a deploy that happens later, so through a token (an agent, an API key) it needs the
-`deploy` capability — on a content write, an import, and a revision restore alike. Clearing a time does not.
+Setting or moving a time — a go-live, a take-down, an element's show time, the daily rebuild — is a deploy that happens
+later, so through a token (an agent, an API key) it needs the `deploy` capability — on a content write, a text patch,
+an import, and a revision restore alike. Clearing a time does not.
 Members signed in to the editor who can edit a page can schedule it. Retrying a failed scheduled deploy needs the
 deploy permission.
+
+## Showing or hiding one element
+
+Give any element in a page, a template, a snippet or the site's shared parts (header menu, footer, sidebars, end of
+page) a `data-sw-show-from` and/or `data-sw-show-until` time:
+
+```html
+<div data-sw-component="banner" data-sw-show-from="2026-12-24" data-sw-show-until="2026-12-27">Christmas sale!</div>
+```
+
+- Times are read on the site's clock (Website settings → Site → Time zone, else UTC): `2026-12-24T18:00`, or a whole
+  day — `2026-12-24` from its start, and as a show-until **through** that day (it goes at the following midnight). A
+  time with its own zone (`2026-12-24T18:00+01:00`, `…Z`) is that exact moment. An empty value sets no limit.
+- Outside its window the element is **not in the built page at all** (removed from the HTML, not hidden with CSS),
+  and the attributes never reach the published site.
+- The scheduler deploys the site at each time, like a page's go-live — as the site is saved then. Deploy ▾ →
+  Scheduled lists each time ("Shows banner on page “Home”") with a **Preview** of the site at that moment.
+- A time that cannot be read leaves the element **out** (an announcement is never shown early), and the Scheduled
+  list names it.
+- A time filled in by a template (`data-sw-show-until="{{item.ends}}"`) is judged whenever the page is built; it does
+  not deploy by itself. For an entry, its own go-live / take-down is exact; for anything else switch on the daily
+  rebuild.
+- An element on a draft page (or a page not live at that time) starts no deploy: the page's own go-live does.
+
+## The daily rebuild
+
+Website settings → Site → **Daily rebuild** builds and deploys the site to all its targets once a day at the chosen
+time on the site's clock, so what depends on the date stays current — an "upcoming events" list
+(`sw-where … 'now'`), a template-filled show-until, the year in the footer.
+
+It is **skipped** — and the Scheduled list says why — while there are saved changes not deployed yet to any target,
+or a target has never been deployed: a rebuild refreshes the site, it never publishes unfinished work. Switching it
+on does not rebuild for a time of day already past; a day missed while the server was down is caught up once.
+
+## Previewing the site as of a date
+
+The site preview (Preview ▸ in a new tab) has a **Today** control at the top left. Choose a moment — one of the
+project's next scheduled times, a quick pick, or any date and time — and the preview is rebuilt as the site will be
+then: pages and entries that will have gone live or come down, elements inside their window, and every `'now'` in a
+template read at that moment. It stays on the page you were looking at, follows your edits like the everyday preview,
+and the moment is kept in the tab's address. **×** returns to today. Each upcoming time in the Scheduled list has a
+**Preview** link straight to it.
+
+The preview as of a date is for signed-in members only (its link expires like the everyday preview); share links
+always show today. Nothing is saved or deployed. A project keeps one such preview at a time — choosing another moment
+replaces it, and a held link for the old moment says it is not ready rather than showing the wrong one — and it is
+removed after half an hour nobody looks at it. Each new moment rebuilds the whole site, so a project gets 30 new
+moments per 10 minutes; past that the preview asks you to wait a few minutes.
+
+## Emails when a scheduled deploy fails
+
+When a scheduled deploy (a scheduled time, or the daily rebuild) has failed for good — after its retries — everyone
+on the project gets an email through the platform's mail server: what it was for, on the site's clock, which target
+failed, and where to try again. The mail does not say why a target failed: its error names hosts and paths, which
+the Scheduled list shows only to those who may deploy. It is sent once per failure; **Retry** in the editor drops a mail not sent
+yet, and failing again mails again. A mail server that refuses is tried again later (up to a day). Without a
+platform mail server nothing is sent. Website settings → Site → **Email when a scheduled deploy fails** switches it
+off for the project.
+
+## Agents
+
+`get_schedule` lists every upcoming time (`kind`: `page`, `entry`, `element`, `rebuild`), elements whose time cannot
+be read (`problems`), the daily rebuild (`dailyRebuild`) and recent scheduled deploys. Through a token, writing a
+new or moved element time, or switching the daily rebuild on, needs the `deploy` capability — on a save, a text
+patch, an import and a revision restore alike — exactly like a go-live.
 
 ## Not covered yet
 
 - Scheduling a change to a page that is already live (the edit goes out with the next deploy, scheduled or not).
-- Showing or hiding one element of a page on its own, and previewing the site as of a date.
-- Emails when a scheduled deploy fails.

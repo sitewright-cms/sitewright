@@ -778,3 +778,21 @@ describe('installable round-trip', () => {
     expect(exact.website).toEqual({ search: { foldDiacritics: false } });
   });
 });
+
+describe('scheduling settings round-trip (daily rebuild, failure mails)', () => {
+  it('the daily rebuild: off by default, a time of day when set, and gone when switched off', () => {
+    expect(toForm(full).dailyRebuildAt).toBe('');
+    const on = toBundle({ ...toForm(empty()), dailyRebuildAt: '03:00' }, empty());
+    expect(on.website).toEqual({ dailyRebuild: { at: '03:00' } });
+    expect(toForm(on).dailyRebuildAt).toBe('03:00');
+    expect(toBundle({ ...toForm(on), dailyRebuildAt: '' }, on).website).toBeUndefined();
+  });
+
+  it('failure mails: on by default and never written while on; an explicit false reads back', () => {
+    expect(toForm(full).scheduleFailureMails).toBe(true);
+    expect(toBundle(toForm(full), full).website).not.toHaveProperty('scheduleFailureMails');
+    const off = toBundle({ ...toForm(empty()), scheduleFailureMails: false }, empty());
+    expect(off.website).toEqual({ scheduleFailureMails: false });
+    expect(toForm(off).scheduleFailureMails).toBe(false);
+  });
+});

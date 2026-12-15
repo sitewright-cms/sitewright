@@ -1503,22 +1503,34 @@ export interface ShopTransaction {
   paidAt: string | null;
 }
 
-/** A page or dataset entry's scheduled moment still to come. `at` is UTC. */
+/**
+ * A scheduled moment still to come. `at` is UTC. A page or dataset entry goes live / comes down; an element
+ * (`data-sw-show-from` / `-until`) shows / hides — its `scope` is the kind of content it is written in and its
+ * `label` says which element and where; `rebuild` is the next daily rebuild.
+ */
 export interface ScheduleUpcoming {
-  kind: 'page' | 'entry';
-  /** The dataset of an entry ('' for a page). */
+  kind: 'page' | 'entry' | 'element' | 'rebuild';
+  /** The dataset of an entry; the content kind holding an element; '' otherwise. */
   scope: string;
   entityId: string;
   label: string;
-  action: 'publish' | 'unpublish';
+  action: 'publish' | 'unpublish' | 'show' | 'hide' | 'rebuild';
   at: string;
+}
+
+/** An element whose show-from/until time cannot be read: the build leaves it out until it is fixed. */
+export interface ScheduleProblem {
+  sourceKind: string;
+  sourceId: string;
+  label: string;
+  message: string;
 }
 
 /** One deploy that scheduled moments started, and how each deploy target answered. */
 export interface ScheduleRunView {
   id: string;
   state: 'pending' | 'running' | 'done' | 'failed';
-  items: Array<{ kind: 'page' | 'entry'; scope: string; entityId: string; label: string; action: 'publish' | 'unpublish'; at: string }>;
+  items: ScheduleUpcoming[];
   targets: Array<{ id: string; name: string; protocol: string; ok: boolean; error?: string; at: string }>;
   attempts: number;
   /** When a waiting run is tried next (pending), in UTC; null once it has ended. */
@@ -1526,12 +1538,20 @@ export interface ScheduleRunView {
   lastError: string | null;
   createdAt: string;
   finishedAt: string | null;
+  /** A failed run's email to the project's people: waiting to go, sent, or not sent (no mail server, switched off). */
+  notified?: 'pending' | 'sent' | 'unsent' | null;
 }
 
 export interface ScheduleView {
   /** The site's own time zone (Website settings), or null — then times read in the browser's. */
   timeZone: string | null;
   upcoming: ScheduleUpcoming[];
+  /** Elements whose time cannot be read (older servers: absent). */
+  problems?: ScheduleProblem[];
+  /** The daily rebuild's time of day on the site's clock, or null when it is off. */
+  dailyRebuild?: { at: string } | null;
+  /** Whether the project's people are mailed when a scheduled deploy fails for good. */
+  failureMails?: boolean;
   runs: ScheduleRunView[];
 }
 
@@ -2032,16 +2052,17 @@ export const api = {
   previewLocate: (projectId: string, entity: string) =>
     request<{ path: string | null }>('GET', `/projects/${projectId}/preview-locate?entity=${encodeURIComponent(entity)}`),
   /**
-   * The SIGNED, share-able preview base (`/preview/<id>/<sig>/`) — members-only to mint.
+   * The SIGNED, share-able preview base (`/preview/<id>/<sig>/`) — members-only to mint. With `asOf` (UTC ISO):
+   * the preview AS OF that moment (scheduled pages, entries and elements as they will be then), its own base.
    *
    * Also reports any page the draft build could not render. Those pages still SERVE (an error
    * document naming the problem, in place of the page), so the preview is never stale — this is how
    * the shell can say so while the author is looking at a page that is perfectly fine.
    */
-  previewBase: (projectId: string) =>
-    request<{ base: string; pageFailures?: Array<{ page: string; path: string; message: string }> }>(
+  previewBase: (projectId: string, asOf?: string) =>
+    request<{ base: string; asOf?: string; failed?: string; pageFailures?: Array<{ page: string; path: string; message: string }> }>(
       'GET',
-      `/projects/${projectId}/preview-url`,
+      `/projects/${projectId}/preview-url${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ''}`,
     ),
   /** What the in-flight draft build is doing, for the preview shell's loading pill. Non-blocking —
    *  `previewBase` itself waits for the whole build, so this is the only way to narrate that wait. */

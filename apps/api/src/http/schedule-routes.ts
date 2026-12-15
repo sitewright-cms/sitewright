@@ -1,13 +1,16 @@
 // SCHEDULED PUBLISHING — what is scheduled, and how the scheduled deploys went (see schedule/scheduler.ts).
 //
-//   GET  /projects/:projectId/schedule                     moments still to come + recent scheduled deploys
+//   GET  /projects/:projectId/schedule                     moments still to come (pages, entries, elements, the
+//                                                          daily rebuild), unreadable element times, recent deploys
 //   POST /projects/:projectId/schedule/runs/:runId/retry   try a failed scheduled deploy again
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { upcomingMoments } from '@sitewright/core';
-import type { ApiKeyCapability } from '../db/schema.js';
+import type { ApiKeyCapability, ScheduleRunItem } from '../db/schema.js';
 import { SETTINGS_ENTITY_ID, type ContentRepository } from '../repo/content.js';
 import { NotFoundError, type ProjectContext } from '../repo/context.js';
 import type { ScheduleRun, ScheduleRunsRepository } from '../schedule/runs.js';
+import { scanElementMoments, type ElementProblem, type ElementMomentsRepository } from '../schedule/element-moments.js';
+import { DAILY_REBUILD_LABEL, nextDailyAt } from '../schedule/daily-rebuild.js';
 
 type ProjectReq = FastifyRequest<{ Params: { projectId: string } }>;
 
@@ -18,22 +21,22 @@ export interface ScheduleRoutesDeps {
   ) => Promise<{ ctx: ProjectContext; project: { id: string; slug: string }; apiKey?: { capabilities: readonly string[] } | null }>;
   contentRepo: ContentRepository;
   runs: ScheduleRunsRepository;
+  /** The project's rows that may hold scheduled elements (read fresh here, so the list follows a save at once). */
+  elements: Pick<ElementMomentsRepository, 'rowsOf'>;
   isWriter: (ctx: ProjectContext) => boolean;
   /** Runs a scheduler pass now, so a retried deploy does not wait for the next tick. */
   kick: () => void;
   rl: (max: number) => { rateLimit: { max: number; timeWindow: string } };
 }
 
-/** One moment still to come, as the editor and agents read it. */
-export interface UpcomingView {
-  kind: 'page' | 'entry';
-  /** The dataset of an entry; `''` for a page. */
-  scope: string;
-  entityId: string;
-  label: string;
-  action: 'publish' | 'unpublish';
-  at: string;
-}
+/**
+ * One moment still to come, as the editor and agents read it: a page or entry going live or coming down, an element
+ * showing or hiding (`scope` = the kind of content it is written in), or the next daily rebuild.
+ */
+export type UpcomingView = ScheduleRunItem;
+
+/** An element whose show-from/until cannot be read: the build leaves it out until it is fixed. */
+export type ProblemView = Omit<ElementProblem, 'sourceScope'>;
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 
@@ -55,6 +58,8 @@ function runView(r: ScheduleRun, mayDeploy: boolean) {
     finishedAt: iso(r.finishedAt),
     // When a waiting run is next tried (a lease, while one is running).
     nextAt: r.state === 'pending' || r.state === 'running' ? iso(r.nextAt) : null,
+    // The failure mail (failure-mail.ts): pending, sent, unsent — null when there is nothing to tell.
+    notified: r.notifyState,
   };
 }
 
@@ -68,13 +73,26 @@ export function registerScheduleRoutes(app: FastifyInstance, deps: ScheduleRoute
     const settings = (await contentRepo.get(ctx, 'settings', SETTINGS_ENTITY_ID).catch((err: unknown) => {
       if (err instanceof NotFoundError) return null;
       throw err;
-    })) as { website?: { timeZone?: string } } | null;
-    const upcoming: UpcomingView[] = (await contentRepo.scheduled(project.id))
-      .flatMap((i) => upcomingMoments(i, now).map((m) => ({ kind: i.kind, scope: i.scope, entityId: i.entityId, label: i.label, action: m.action, at: m.at })))
-      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    })) as { website?: { timeZone?: string; dailyRebuild?: { at?: string }; scheduleFailureMails?: boolean } } | null;
+    const website = settings?.website;
+    const zone = website?.timeZone || 'UTC';
+    const elements = scanElementMoments(await deps.elements.rowsOf(project.id), zone, now);
+    const rebuildAt = typeof website?.dailyRebuild?.at === 'string' ? website.dailyRebuild.at : null;
+    const nextRebuild = rebuildAt ? nextDailyAt(rebuildAt, zone, now) : null;
+    const upcoming: UpcomingView[] = [
+      ...(await contentRepo.scheduled(project.id)).flatMap((i) =>
+        upcomingMoments(i, now).map((m) => ({ kind: i.kind, scope: i.scope, entityId: i.entityId, label: i.label, action: m.action, at: m.at })),
+      ),
+      ...elements.moments.map((m) => ({ kind: 'element' as const, scope: m.sourceKind, entityId: m.sourceId, label: m.label, action: m.action, at: new Date(m.at).toISOString() })),
+      ...(nextRebuild === null ? [] : [{ kind: 'rebuild' as const, scope: '', entityId: 'daily', label: DAILY_REBUILD_LABEL, action: 'rebuild' as const, at: new Date(nextRebuild).toISOString() }]),
+    ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     return reply.send({
-      timeZone: settings?.website?.timeZone ?? null,
+      timeZone: website?.timeZone ?? null,
       upcoming,
+      // Elements whose time cannot be read — left out of the site until fixed.
+      problems: elements.problems.map((p): ProblemView => ({ sourceKind: p.sourceKind, sourceId: p.sourceId, label: p.label, message: p.message })),
+      dailyRebuild: rebuildAt ? { at: rebuildAt } : null,
+      failureMails: website?.scheduleFailureMails !== false,
       runs: (await runs.forProject(project.id)).map((r) => runView(r, mayDeploy)),
     });
   });

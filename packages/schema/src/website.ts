@@ -1483,6 +1483,22 @@ const WebsiteSettingsObject = z.object({
    */
   timeZone: TimeZoneSchema.optional(),
   /**
+   * DAILY REBUILD: the site is built and deployed to all its deploy targets once a day at `at` (HH:MM on the site's
+   * clock), so what depends on the date — an "upcoming events" list (`sw-where … 'now'`), a show-until filled in
+   * by a template, "© {{sw-date 'now' 'YYYY'}}" — stays current. It is SKIPPED (and says so in the Scheduled list)
+   * while there are saved changes not deployed yet: a rebuild refreshes the site, it never publishes someone's
+   * unfinished work. Absent: no daily rebuild.
+   */
+  dailyRebuild: z
+    .object({ at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a time of day as HH:MM, e.g. 03:00') })
+    .strict()
+    .optional(),
+  /**
+   * Whether the project's people get an email when a scheduled deploy (a scheduled time or the daily rebuild)
+   * fails for good. Absent/true: they do, when the platform has a mail server; `false` switches it off.
+   */
+  scheduleFailureMails: z.boolean().optional(),
+  /**
    * DATA FILES emitted as `.json` next to the pages at publish.
    *
    * The counterpart to the on-page `{{sw-json-data}}` island. An island is inlined into the HTML of

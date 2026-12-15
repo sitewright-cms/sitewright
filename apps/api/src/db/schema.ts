@@ -786,6 +786,11 @@ export const content = sqliteTable(
     index('content_scheduled_idx')
       .on(t.projectId)
       .where(sql`json_extract(${t.data}, '$.publishAt') IS NOT NULL OR json_extract(${t.data}, '$.unpublishAt') IS NOT NULL`),
+    // DAILY REBUILD: the settings rows of the projects that switched it on (see `ContentRepository.dailyRebuilds`).
+    // ★ Same rule: the query repeats this condition word for word (DAILY_REBUILD_CONDITION).
+    index('content_daily_rebuild_idx')
+      .on(t.projectId)
+      .where(sql`${t.kind} = 'settings' AND json_extract(${t.data}, '$.website.dailyRebuild') IS NOT NULL`),
   ],
 );
 
@@ -1863,13 +1868,18 @@ export const bookingMails = sqliteTable(
 
 /** One page or entry a scheduled deploy carries out (what came due, as it was when it did). */
 export interface ScheduleRunItem {
-  kind: 'page' | 'entry';
-  /** The dataset of an entry; `''` for a page. */
+  /**
+   * `page` / `entry`: its own go-live or take-down (settled into its status). `element`: an element's
+   * show-from/until in that content row (see `scheduleMoments`). `rebuild`: the project's daily rebuild.
+   */
+  kind: 'page' | 'entry' | 'element' | 'rebuild';
+  /** The dataset of an entry; for an element, the KIND of the content row holding it; `''` otherwise. */
   scope: string;
+  /** The page / entry / content row id; `'daily'` for the daily rebuild. */
   entityId: string;
   /** The page title or entry id at the time, so the list stays readable after the item is renamed or deleted. */
   label: string;
-  action: 'publish' | 'unpublish';
+  action: 'publish' | 'unpublish' | 'show' | 'hide' | 'rebuild';
   /** The scheduled moment (UTC ISO). */
   at: string;
 }
@@ -1910,8 +1920,48 @@ export const scheduleRuns = sqliteTable(
     lastError: text('last_error'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
+    /**
+     * The FAILURE MAIL to the project's people, once the run has failed for good: `pending` (to send at
+     * `notifyNextAt`), `sent`, or `unsent` (no mail server, nobody to tell, switched off, or it never went
+     * through). Null while nothing is to be told. Same outbox shape as the run itself.
+     */
+    notifyState: text('notify_state', { enum: ['pending', 'sent', 'unsent'] }),
+    notifyAttempts: integer('notify_attempts').notNull().default(0),
+    notifyNextAt: integer('notify_next_at', { mode: 'timestamp_ms' }),
   },
-  (t) => [index('schedule_runs_due').on(t.state, t.nextAt), index('schedule_runs_project').on(t.projectId, t.createdAt)],
+  (t) => [
+    index('schedule_runs_due').on(t.state, t.nextAt),
+    index('schedule_runs_project').on(t.projectId, t.createdAt),
+    index('schedule_runs_notify').on(t.notifyState, t.notifyNextAt),
+  ],
+);
+
+/**
+ * ELEMENT TIMES still to come: each `data-sw-show-from` / `data-sw-show-until` written in a project's saved
+ * content, read on the site's clock (see `apps/api/src/schedule/element-moments.ts`). An INDEX of the content,
+ * rebuilt for a project whenever its content changes (and for every project at start-up), so the scheduler can
+ * deploy at these times without reading every page every 30 seconds. A time that has come stays until the
+ * scheduler has recorded its deploy, then is deleted.
+ */
+export const scheduleMoments = sqliteTable(
+  'schedule_moments',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id),
+    at: integer('at', { mode: 'timestamp_ms' }).notNull(),
+    action: text('action', { enum: ['show', 'hide'] }).notNull(),
+    /** The content row the element is written in: its kind, scope and entity id. */
+    sourceKind: text('source_kind').notNull(),
+    sourceScope: text('source_scope').notNull().default(''),
+    sourceId: text('source_id').notNull(),
+    /** What the Scheduled list calls it: "banner on page “Home”". */
+    label: text('label').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.sourceKind, t.sourceScope, t.sourceId, t.action, t.at] }),
+    index('schedule_moments_at').on(t.at),
+  ],
 );
 
 /** Platform-staff role (the single agency): full admin, or a developer scoped to assigned projects. */

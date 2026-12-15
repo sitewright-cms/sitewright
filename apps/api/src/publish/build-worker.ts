@@ -38,6 +38,10 @@ export interface WorkerJob {
   demo?: boolean;
   /** A copy for the page-speed audit only (see BuildSiteOptions.audit). */
   audit?: boolean;
+  /** The build's clock (see BuildSiteOptions.now): the worker must judge schedules at the caller's time, not its own. */
+  now?: number;
+  /** A preview as of `now` (see BuildSiteOptions.previewAsOf). */
+  previewAsOf?: boolean;
 }
 
 /** The worker's result: the release manifest + every built file as base64. */
@@ -77,6 +81,8 @@ export async function runWorker(job: WorkerJob): Promise<WorkerResult> {
       ...(job.siteVerification ? { siteVerification: job.siteVerification } : {}),
       ...(job.demo ? { demo: true } : {}),
       ...(job.audit ? { audit: true } : {}),
+      ...(job.now !== undefined ? { now: job.now } : {}),
+      ...(job.previewAsOf ? { previewAsOf: true } : {}),
       readMedia: async (assetId, file) => {
         const b64 = readBase64(filesByAsset.get(assetId) ?? {}, file);
         if (b64 === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });

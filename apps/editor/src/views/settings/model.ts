@@ -177,6 +177,10 @@ export interface SettingsForm {
   siteUrl: string;
   /** IANA time zone scheduled times are set and read in ('' = each editor's browser). */
   timeZone: string;
+  /** website.dailyRebuild.at — "HH:MM" on the site's clock, '' = no daily rebuild. */
+  dailyRebuildAt: string;
+  /** website.scheduleFailureMails — mail the project's people when a scheduled deploy fails; default true. */
+  scheduleFailureMails: boolean;
   jsonDataUrl: string;
   /** Editable JSON object → {{ website.data.* }}. */
   data: JsonValue;
@@ -395,6 +399,8 @@ export function toForm(bundle: SettingsBundle): SettingsForm {
     named: Object.entries(id.typography?.named ?? {}).map(([name, slot]) => ({ id: rowId(), name, slot: { ...slot } })),
     siteUrl: w?.siteUrl ?? '',
     timeZone: w?.timeZone ?? '',
+    dailyRebuildAt: w?.dailyRebuild?.at ?? '',
+    scheduleFailureMails: w?.scheduleFailureMails !== false, // ON by default; only an explicit `false` turns it off
     jsonDataUrl: w?.jsonDataUrl ?? '',
     data: (w?.data as JsonValue | undefined) ?? {},
     criticalCss: w?.criticalCss ?? '',
@@ -684,6 +690,7 @@ export function toBundle(form: SettingsForm, base?: SettingsBundle): SettingsBun
   const w = stripEmpty({
     siteUrl: trimmed(form.siteUrl),
     timeZone: trimmed(form.timeZone),
+    dailyRebuild: form.dailyRebuildAt ? { at: form.dailyRebuildAt } : undefined,
     jsonDataUrl: trimmed(form.jsonDataUrl),
     data: pageDataObject(form.data),
     criticalCss: trimmed(form.criticalCss),
@@ -832,6 +839,7 @@ export function toBundle(form: SettingsForm, base?: SettingsBundle): SettingsBun
     themes ||
     !form.searchFoldDiacritics ||
     !form.installable ||
+    !form.scheduleFailureMails ||
     hasTranslations ||
     form.containerWidth.trim() ||
     form.imageDelivery ||
@@ -850,6 +858,8 @@ export function toBundle(form: SettingsForm, base?: SettingsBundle): SettingsBun
       ...(form.searchFoldDiacritics ? {} : { search: { foldDiacritics: false } }),
       // The same: only an explicit `false` is written (the default lets browsers offer the install).
       ...(form.installable ? {} : { installable: false as const }),
+      // The same: only an explicit `false` is written (the default mails the project's people).
+      ...(form.scheduleFailureMails ? {} : { scheduleFailureMails: false }),
       ...(effects ? { effects } : {}),
       ...(themes ?? {}),
       ...(hasTranslations ? { translations } : {}),

@@ -451,6 +451,18 @@ export interface BuildSiteOptions {
    */
   previewRuntime?: string;
   /**
+   * The build's CLOCK (ms since the epoch), read once for the whole build: which pages and entries are live
+   * (their publishAt/unpublishAt), which elements are inside their show-from/until window, and what
+   * `{{sw-date "now"}}` / `sw-where … 'now'` mean. Absent → the time the build starts. A preview "as of" a
+   * later date is a build with this clock moved (see `previewAsOf`).
+   */
+  now?: number;
+  /**
+   * A preview of the site AS IT WILL BE BUILT at `now`: dataset entries are filtered by their schedule like a
+   * published build (the everyday preview shows draft entries too). Only meaningful with `previewRuntime`.
+   */
+  previewAsOf?: boolean;
+  /**
    * Progress reporter for a build a human is WAITING ON — the always-on draft preview, where a cold
    * project renders every page, re-encodes every image and compiles the stylesheet before the first
    * byte reaches the iframe. Without it the wait is a blank shell with nothing to say which of those
@@ -732,6 +744,8 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
   // A demo copy is the same build over rewritten inputs: no receiver ever reaches the renderer.
   const opts = input.demo ? demoBuildOptions(input) : input;
   const { outDir, bundle, publishedAt } = opts;
+  // ONE clock for the whole build, so every page agrees on what is live (see BuildSiteOptions.now).
+  const clock = opts.now ?? Date.now();
   const media = opts.media ?? [];
   const maxOutputBytes = opts.maxOutputBytes ?? configuredMaxOutputBytes();
   // Progress is a courtesy to whoever is watching a spinner, never a build dependency: a throwing
@@ -776,7 +790,7 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
   // boundary below, visible in the preview.
   const pubBundle: ProjectBundle = {
     ...bundle,
-    pages: publishedPages(bundle.pages),
+    pages: publishedPages(bundle.pages, clock),
   };
   let routes;
   try {
@@ -798,7 +812,7 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
     // are absent from both builds — see `pubBundle` above), an entry has no route of its own: it is only
     // ever visible THROUGH a page, so showing work-in-progress entries cannot make the preview advertise
     // a URL that will not exist. Keyed on `previewMode` — the same switch that injects the parent-bridge.
-    const datasets = previewMode ? datasetEntries(bundle) : publishedDatasetEntries(bundle);
+    const datasets = previewMode && !opts.previewAsOf ? datasetEntries(bundle) : publishedDatasetEntries(bundle, clock);
     // Resolvable `{{> name}}` partials. `opts.snippets` carries the global snippets (a DB read —
     // admin-editable, so it MUST come from the caller, not a constant) ∪ the project's snippets. The
     // MANAGED Widget bodies are added HERE from the constant — before the Tailwind class scan AND the
@@ -1456,6 +1470,9 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
           // {{sw-booking}} / {{sw-booking-status}}: the offerings, the spam gates and the status page.
           booking: bookingForRender,
           siteRoot,
+          // The build's clock and the site's zone: element show-from/until windows and the "now" helpers.
+          now: clock,
+          timeZone: website?.timeZone,
         };
         let bodyHtml: string | undefined;
         if (pageSource) {

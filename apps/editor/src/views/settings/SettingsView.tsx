@@ -33,7 +33,7 @@ const SECTIONS: Array<{ key: Section; label: string }> = [
 // forgetting this Set makes the field unsavable (its section never goes dirty) AND arms the OTHER
 // section's Discard over it — silent, and invisible until someone reloads.
 export const WEBSITE_FORM_KEYS = new Set<keyof SettingsForm>([
-  'siteUrl', 'timeZone', 'jsonDataUrl', 'data', 'criticalCss', 'head', 'scripts',
+  'siteUrl', 'timeZone', 'dailyRebuildAt', 'scheduleFailureMails', 'jsonDataUrl', 'data', 'criticalCss', 'head', 'scripts',
   'mainNav', 'sidebarLeft', 'sidebarRight', 'footer', 'bottom', 'redirects',
   'navEffect', 'buttonEffect', 'buttonAccent', 'buttonShape', 'preloaderEffect',
   'backToTop', 'stickyHeader', 'scrollSpy',

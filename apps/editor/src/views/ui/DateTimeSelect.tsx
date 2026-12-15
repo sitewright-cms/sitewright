@@ -43,6 +43,8 @@ export function DateTimeSelect({
   seed,
   minDay,
   now = Date.now(),
+  stacked = false,
+  applyOn = 'change',
 }: {
   /** The field's accessible name (the visible label is the caller's). */
   label: string;
@@ -61,7 +63,19 @@ export function DateTimeSelect({
   /** The first day that can be picked when later than today ("YYYY-MM-DD"), e.g. a take-down's go-live day. */
   minDay?: string;
   now?: number;
+  /**
+   * Always one column (quick picks, calendar, Done) — for a narrow container such as a popover. The side-by-side
+   * layout keys off the WINDOW's width, so in a narrow box on a wide screen it would spill out of it.
+   */
+  stacked?: boolean;
+  /**
+   * When a value is handed to `onChange`: on every day and time picked (a form field, saved later), or only on Done
+   * and on a quick pick — where each value costs something, such as the preview rebuilding the site as of it.
+   */
+  applyOn?: 'change' | 'done';
 }) {
+  // The side-by-side classes, or none when stacked (each literal stays whole, so Tailwind still sees it).
+  const wide = (classes: string): string => (stacked ? '' : classes);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => split(value ? utcToWallTime(value, zone) : (seed ?? defaultWall(zone, now))));
   // The calendar's callbacks are bound once per build; they read the latest draft and onChange through refs.
@@ -84,9 +98,13 @@ export function DateTimeSelect({
     if (disabled) setOpen(false);
   }, [disabled]);
 
-  const commit = (next: Draft): void => {
+  const applyOnRef = useRef(applyOn);
+  applyOnRef.current = applyOn;
+  /** Takes `next` as the draft, and hands it on — unless it is a step on the way (`final` false) and only Done applies. */
+  const commit = (next: Draft, final = true): void => {
     setDraft(next);
     draftRef.current = next;
+    if (!final && applyOnRef.current === 'done') return;
     const at = wallTimeToUtc(`${next.date}T${next.time}`, zone);
     if (at) onChangeRef.current(at);
   };
@@ -128,10 +146,10 @@ export function DateTimeSelect({
       locale: 'en-GB',
       onClickDate(self) {
         const picked = self.context.selectedDates[0];
-        if (picked) commit({ ...draftRef.current, date: picked });
+        if (picked) commit({ ...draftRef.current, date: picked }, false);
       },
       onChangeTime(self, _event, isError) {
-        if (!isError && self.context.selectedTime) commit({ ...draftRef.current, time: pad(self.context.selectedTime) });
+        if (!isError && self.context.selectedTime) commit({ ...draftRef.current, time: pad(self.context.selectedTime) }, false);
       },
     };
     // SECURITY: no HTML-accepting options (popups, labels, custom layouts) — as in the sites' runtime.
@@ -203,22 +221,22 @@ export function DateTimeSelect({
           aria-label={`Choose ${label.toLowerCase()}`}
           // Phone: quick picks, then the calendar, then Done. Wider: the calendar on the left, the quick picks
           // beside it, Done under them — every choice in view without scrolling the modal.
-          className="sw-dts grid gap-3 rounded-xl border border-slate-200 bg-white/80 p-3 shadow-sm sm:grid-cols-[auto_1fr] dark:border-white/10 dark:bg-slate-900/80"
+          className={`sw-dts grid gap-3 rounded-xl border border-slate-200 bg-white/80 p-3 shadow-sm ${wide('sm:grid-cols-[auto_1fr]')} dark:border-white/10 dark:bg-slate-900/80`}
         >
           {presets.length > 0 && (
-            <div className="flex flex-col gap-1.5 sm:col-start-2 sm:row-start-1">
+            <div className={`flex flex-col gap-1.5 ${wide('sm:col-start-2 sm:row-start-1')}`}>
               <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Quick picks</span>
-              <div className="flex flex-wrap gap-1.5 sm:flex-col sm:items-stretch">
+              <div className={`flex flex-wrap gap-1.5 ${wide('sm:flex-col sm:items-stretch')}`}>
                 {presets.map((p) => (
-                  <button key={p.label} type="button" className={`${smallGhostButton} sm:justify-start`} onClick={() => pickPreset(p)}>
+                  <button key={p.label} type="button" className={`${smallGhostButton} ${wide('sm:justify-start')}`} onClick={() => pickPreset(p)}>
                     {p.label}
                   </button>
                 ))}
               </div>
             </div>
           )}
-          <div key={build} ref={hostRef} className="min-w-0 sm:col-start-1 sm:row-span-2 sm:row-start-1" />
-          <div className="flex flex-wrap items-center justify-between gap-2 sm:col-start-2 sm:row-start-2 sm:flex-col sm:items-stretch sm:self-end">
+          <div key={build} ref={hostRef} className={`min-w-0 ${wide('sm:col-start-1 sm:row-span-2 sm:row-start-1')}`} />
+          <div className={`flex flex-wrap items-center justify-between gap-2 ${wide('sm:col-start-2 sm:row-start-2 sm:flex-col sm:items-stretch sm:self-end')}`}>
             <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
               {formatInZone(wallTimeToUtc(`${draft.date}T${draft.time}`, zone) ?? '', zone)}
             </span>

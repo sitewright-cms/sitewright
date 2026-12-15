@@ -99,6 +99,71 @@ describe('the Scheduled list', () => {
   });
 });
 
+describe('the Scheduled list — elements, the daily rebuild, problems', () => {
+  it('lists element times and the next daily rebuild, each with a Preview of the site at that moment', async () => {
+    getSchedule.mockResolvedValue({
+      timeZone: 'Europe/Berlin',
+      upcoming: [
+        { kind: 'rebuild', scope: '', entityId: 'daily', label: 'Daily rebuild', action: 'rebuild', at: '2026-12-21T02:00:00.000Z' },
+        { kind: 'element', scope: 'page', entityId: 'home', label: 'banner on page “Home”', action: 'show', at: '2026-12-24T17:00:00.000Z' },
+        { kind: 'element', scope: 'settings', entityId: 'settings', label: '#xmas in the footer', action: 'hide', at: '2026-12-27T23:00:00.000Z' },
+      ],
+      problems: [],
+      dailyRebuild: { at: '03:00' },
+      runs: [],
+    });
+    render(<ScheduledPublishing projectId="p" />);
+    const rows = within(await screen.findByRole('region', { name: 'Upcoming' })).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('RebuildDaily rebuildthe whole site, every dayMon, 21 Dec 2026, 03:00');
+    expect(within(rows[0]!).queryByRole('link')).toBeNull();
+    expect(rows[1]).toHaveTextContent('Showsbanner on page “Home”Thu, 24 Dec 2026, 18:00');
+    expect(rows[2]).toHaveTextContent('Hides#xmas in the footer');
+    const preview = within(rows[1]!).getByRole('link', { name: 'Preview the site at Thu, 24 Dec 2026, 18:00' });
+    expect(new URL(preview.getAttribute('href')!).searchParams.get('asOf')).toBe('2026-12-24T17:00:00.000Z');
+    expect(preview).toHaveAttribute('target', '_blank');
+  });
+
+  it('names the elements whose time cannot be read (they are left out of the site)', async () => {
+    getSchedule.mockResolvedValue({
+      timeZone: null,
+      upcoming: [],
+      problems: [{ sourceKind: 'page', sourceId: 'home', label: 'banner on page “Home”', message: 'show-from "Christmas" is not a date' }],
+      runs: [],
+    });
+    render(<ScheduledPublishing projectId="p" />);
+    const region = await screen.findByRole('region', { name: 'Times that cannot be read' });
+    expect(region).toHaveTextContent('An element has a show time that cannot be read, so it is left out of the site until it is fixed');
+    expect(region).toHaveTextContent('banner on page “Home” — show-from "Christmas" is not a date');
+  });
+
+  it('a skipped daily rebuild says why; a failed run says the project was emailed', async () => {
+    getSchedule.mockResolvedValue({
+      timeZone: 'UTC',
+      upcoming: [],
+      runs: [
+        { ...failed, id: 'r2', notified: 'sent' },
+        {
+          id: 'r3',
+          state: 'done',
+          items: [{ kind: 'rebuild', scope: '', entityId: 'daily', label: 'Daily rebuild', action: 'rebuild', at: '2026-12-20T03:00:00.000Z' }],
+          targets: [],
+          attempts: 0,
+          nextAt: null,
+          lastError: 'Not rebuilt: there are saved changes not deployed yet. Deploy them, and the daily rebuild carries on.',
+          createdAt: '2026-12-20T03:00:00.000Z',
+          finishedAt: '2026-12-20T03:00:00.000Z',
+        },
+      ],
+    });
+    render(<ScheduledPublishing projectId="p" />);
+    const runs = within(await screen.findByRole('region', { name: 'Recent scheduled deploys' })).getAllByRole('listitem').filter((li) => li.parentElement?.parentElement?.tagName === 'SECTION');
+    expect(runs[0]).toHaveTextContent('Everyone on the project was emailed.');
+    expect(runs[1]).toHaveTextContent('Daily rebuild');
+    expect(runs[1]).toHaveTextContent('Not rebuilt: there are saved changes not deployed yet.');
+    expect(runs[1]).not.toHaveTextContent('No deploy target');
+  });
+});
+
 function Harness({ initial, status = 'draft', zone = 'Europe/Berlin', now }: { initial: ScheduleValues; status?: 'draft' | 'published'; zone?: string | null; now?: number }) {
   const [v, setV] = useState(initial);
   return (

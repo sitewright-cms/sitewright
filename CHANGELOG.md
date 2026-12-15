@@ -45,6 +45,11 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Changed
 
+- **Redirects say what their status codes mean.** The status picker reads "301 · Permanent", "302 · Temporary",
+  "307 · Temporary, keeps form data" and "308 · Permanent, keeps form data" instead of the bare codes, and a note
+  under the rules explains the difference. The Redirects tile shows each rule's code with its meaning, and its
+  summary counts the temporary rules ("2 temporary (302/307)"); a 308 is permanent, so it no longer counts there.
+  On a phone a rule's status gets its own line.
 - **Agents no longer read "a list" as "a grid of cards".** The core agent instructions listed repeating content in
   layout words ("service cards", "pricing tiers"), and the lists agents built became one card repeated in a grid. They
   now say that a dataset is how content is stored, not how it looks: its rows take whatever form the page calls for.

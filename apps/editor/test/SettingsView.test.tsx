@@ -344,6 +344,38 @@ describe('SettingsView', () => {
     expect((putSettings.mock.calls[0]![1] as SettingsBundle).website?.statistics).toBeUndefined(); // off drops the key
   });
 
+  it('redirects say what each status code means, on the tile and in the status picker', async () => {
+    const redirects = [
+      { from: '/old', to: '/new', status: 301 as const },
+      { from: '/sale', to: '/offers', status: 302 as const },
+      { from: '/send', to: '/contact', status: 308 as const },
+    ];
+    getSettings.mockResolvedValue({ item: { ...bundle, website: { redirects } } });
+    renderView();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Website' }));
+    const tile = await screen.findByRole('button', { name: 'Open Redirects' });
+    expect(within(tile).getByText('301 · Permanent')).toBeInTheDocument();
+    expect(within(tile).getByText('302 · Temporary')).toBeInTheDocument();
+    // The board row is short; its tooltip carries the whole meaning.
+    expect(within(tile).getByText('308 · Permanent').closest('[title]')).toHaveAttribute('title', '/send → /contact · 308 · Permanent, keeps form data');
+
+    const sheet = await openTile('Redirects');
+    const picker = within(sheet).getByLabelText('Redirect status 2');
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      '301 · Permanent',
+      '302 · Temporary',
+      '307 · Temporary, keeps form data',
+      '308 · Permanent, keeps form data',
+    ]);
+    expect(picker).toHaveDisplayValue('302 · Temporary');
+    expect(within(sheet).getByText(/search engines keep the old address/)).toBeInTheDocument();
+    // The value saved is still the bare code.
+    fireEvent.change(picker, { target: { value: '307' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save and close' }));
+    await waitFor(() => expect(putSettings).toHaveBeenCalledTimes(1));
+    expect((putSettings.mock.calls[0]![1] as SettingsBundle).website?.redirects?.[1]).toEqual({ from: '/sale', to: '/offers', status: 307 });
+  });
+
   it('★ a Website save keeps the fields only an agent sets (data files, extra CSP origins)', async () => {
     // The save REPLACES website.*: these used to be wiped by any unrelated edit in the editor.
     const dataFiles = [{ path: 'team.json', source: { dataset: 'team' } }];

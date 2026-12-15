@@ -14,6 +14,7 @@ import {
 } from '@sitewright/schema';
 import { DEFAULT_BODY, DEFAULT_HEADING, type FontSlotForm, type SettingsForm } from '../model';
 import { cssTokenError } from '../css-token-error';
+import { isTemporaryRedirect } from '../redirect-meaning';
 
 /**
  * What a settings TILE says about its section, derived from the form alone.
@@ -267,12 +268,12 @@ export function redirectsStatus(f: SettingsForm): TileStatus {
   return n === 0 ? dflt('None') : set(plural(n, 'rule'));
 }
 
-/** The one unusual fact about a long redirect list: how many are not permanent. */
+/** The one unusual fact about a long redirect list: how many are temporary, and with which codes. */
 export function redirectsExtra(f: SettingsForm): string {
-  const other = realRedirects(f).filter((r) => r.status !== 301);
-  if (other.length === 0) return '';
-  const codes = [...new Set(other.map((r) => r.status))].sort((a, b) => a - b).join('/');
-  return `${other.length} use ${codes}`;
+  const temporary = realRedirects(f).filter((r) => isTemporaryRedirect(r.status));
+  if (temporary.length === 0) return '';
+  const codes = [...new Set(temporary.map((r) => r.status))].sort((a, b) => a - b).join('/');
+  return `${temporary.length} temporary (${codes})`;
 }
 
 /** Whether a phone/email source will actually publish something (custom with nothing typed will not). */

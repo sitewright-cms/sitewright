@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { Dataset, Entry } from '@sitewright/schema';
 
@@ -20,6 +20,7 @@ vi.mock('../src/lib/code-editor', () => ({
 }));
 
 import { EntryEditorModal } from '../src/views/datasets/EntryEditorModal';
+import { stubMatchMedia } from './stub-match-media';
 
 // A nested dataset: a scalar setting + a `list` of items shaped by child fields.
 const dataset: Dataset = {
@@ -279,5 +280,37 @@ describe('the way back to the entry’s dataset', () => {
       />,
     );
     expect(await screen.findByRole('button', { name: /View dataset .*hero/ })).toBeInTheDocument();
+  });
+});
+
+describe('EntryEditorModal — scheduling', () => {
+  beforeEach(() => {
+    stubMatchMedia();
+    vi.useFakeTimers({ now: Date.parse('2026-12-15T12:00:00Z'), toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('an entry given a go-live saves it in UTC; a scheduled entry opens with its Schedule showing', async () => {
+    putEntry.mockResolvedValue({ version: 'v2' });
+    const draft = row({ status: 'draft', values: { title: 'Sale' } });
+    const { unmount } = render(<EntryEditorModal projectId="p" dataset={ds([{ name: 'title', type: 'text', required: false, localized: false }])} entry={draft} onSaved={() => {}} onClose={() => {}} />);
+    const save = () => screen.getByRole('button', { name: 'Save' });
+    expect(save()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Goes live at' }));
+    fireEvent.click(screen.getByRole('button', { name: 'In 1 hour' }));
+    expect(save()).not.toBeDisabled();
+    fireEvent.click(save());
+    await waitFor(() => expect(putEntry).toHaveBeenCalledTimes(1));
+    const saved = putEntry.mock.calls[0]![1];
+    expect(saved.status).toBe('draft');
+    expect(saved.publishAt).toBe('2026-12-15T13:00:00.000Z'); // an hour on, whatever zone the browser is in
+    await waitFor(() => expect(save()).toBeDisabled()); // the baseline includes the schedule now
+    unmount();
+
+    render(<EntryEditorModal projectId="p" dataset={ds([{ name: 'title', type: 'text', required: false, localized: false }])} entry={{ ...draft, publishAt: saved.publishAt }} onSaved={() => {}} onClose={() => {}} />);
+    expect(screen.getByText('Schedule').closest('details')).toHaveAttribute('open');
   });
 });

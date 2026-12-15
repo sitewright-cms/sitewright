@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 
-const { publishStatus, publish, archiveUrl, listDeployTargets, listAgentConnections } = vi.hoisted(() => ({
+const { publishStatus, publish, archiveUrl, listDeployTargets, listAgentConnections, getSchedule } = vi.hoisted(() => ({
+  getSchedule: vi.fn<(id: string) => Promise<unknown>>(() => Promise.resolve({ timeZone: null, upcoming: [], runs: [] })),
   publishStatus: vi.fn(),
   publish: vi.fn(),
   archiveUrl: vi.fn<(id: string) => string>(() => '/projects/p/publish/archive'),
@@ -22,6 +23,8 @@ vi.mock('../src/api', () => ({
     disconnectAgent: vi.fn(() => Promise.resolve()),
     // The Local Hosting deploy dialog reads the production URL to decide what else to link.
     getSettings: vi.fn(() => Promise.resolve({ item: { website: {} } })),
+    getSchedule: (id: string) => getSchedule(id),
+    retryScheduleRun: vi.fn(() => Promise.resolve({ ok: true })),
   },
   eventsUrl: (id: string) => `/projects/${id}/events`,
 }));
@@ -30,7 +33,7 @@ vi.mock('../src/views/publish/DeployModal', () => ({
   DeployModal: ({ target }: { target: { name: string } }) => <div data-testid="deploy-modal">{target.name}</div>,
 }));
 
-import { PublishBar } from '../src/views/PublishBar';
+import { PublishBar, failedSinceLastSuccess } from '../src/views/PublishBar';
 import { LONG_PRESS_MS } from '../src/lib/use-long-press';
 
 const project = { id: 'p', name: 'Acme', slug: 'acme', role: 'owner' as const };
@@ -46,6 +49,8 @@ beforeEach(() => {
   listDeployTargets.mockResolvedValue({ items: [] });
   listAgentConnections.mockReset();
   listAgentConnections.mockResolvedValue({ items: [] });
+  getSchedule.mockReset();
+  getSchedule.mockResolvedValue({ timeZone: null, upcoming: [], runs: [] });
   try {
     localStorage.clear();
   } catch {
@@ -324,6 +329,61 @@ describe('PublishBar — deploy split button', () => {
     await screen.findByRole('button', { name: 'Deploy to Production' });
     fireEvent.click(screen.getByRole('button', { name: 'Choose a deploy target' }));
     expect(screen.queryByRole('menuitem', { name: 'View the live site' })).toBeNull();
+  });
+});
+
+describe('PublishBar — scheduled publishing', () => {
+  const run = (state: string, extra: Record<string, unknown> = {}) => ({
+    id: `run-${state}`, state, items: [{ kind: 'page', scope: '', entityId: 'launch', label: 'Launch', action: 'publish', at: '2026-12-20T08:00:00.000Z' }],
+    targets: [], attempts: 1, nextAt: null, lastError: null, createdAt: '2026-12-20T08:00:00.000Z', finishedAt: null, ...extra,
+  });
+
+  it('the menu offers Scheduled, with how many moments are coming — or how many deploys FAILED', async () => {
+    getSchedule.mockResolvedValue({ timeZone: null, upcoming: [{}, {}], runs: [] });
+    const { unmount } = render(<PublishBar project={project} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a deploy target' }));
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: /Scheduled/ })).toHaveTextContent('Scheduled2'));
+    unmount();
+
+    getSchedule.mockResolvedValue({ timeZone: null, upcoming: [{}], runs: [run('failed')] });
+    render(<PublishBar project={project} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a deploy target' }));
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: /Scheduled/ })).toHaveTextContent('1 failed'));
+  });
+
+  it('★ while a scheduled deploy runs, the targets are re-read — and once more when it ends, which clears the dot', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    getSchedule.mockResolvedValue({ timeZone: null, upcoming: [], runs: [run('running')] });
+    render(<PublishBar project={project} />);
+    await waitFor(() => expect(listDeployTargets).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(listDeployTargets).toHaveBeenCalledTimes(2);
+    getSchedule.mockResolvedValue({ timeZone: null, upcoming: [], runs: [run('done')] });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    // The poll that saw it end, plus the read for the end itself; then no more polling.
+    const settled = listDeployTargets.mock.calls.length;
+    expect(settled).toBeGreaterThanOrEqual(4);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(listDeployTargets).toHaveBeenCalledTimes(settled);
+  });
+
+  it('counts only the failures since the last scheduled deploy that went through', () => {
+    expect(failedSinceLastSuccess([run('failed'), run('done'), run('failed'), run('failed')])).toBe(1);
+    expect(failedSinceLastSuccess([run('done'), run('failed')])).toBe(0);
+    expect(failedSinceLastSuccess([run('pending'), run('failed'), run('failed')])).toBe(2);
+  });
+
+  it('a schedule the member cannot read (or a failed read) leaves the menu working', async () => {
+    getSchedule.mockRejectedValue(new Error('403'));
+    render(<PublishBar project={project} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a deploy target' }));
+    expect(await screen.findByRole('menuitem', { name: /Scheduled/ })).toHaveTextContent(/^Scheduled$/);
   });
 });
 

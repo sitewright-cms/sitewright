@@ -175,6 +175,8 @@ export interface SettingsForm {
   named: NamedSlotForm[];
   // website
   siteUrl: string;
+  /** IANA time zone scheduled times are set and read in ('' = each editor's browser). */
+  timeZone: string;
   jsonDataUrl: string;
   /** Editable JSON object → {{ website.data.* }}. */
   data: JsonValue;
@@ -392,6 +394,7 @@ export function toForm(bundle: SettingsBundle): SettingsForm {
     body: { ...DEFAULT_BODY, ...id.typography?.body },
     named: Object.entries(id.typography?.named ?? {}).map(([name, slot]) => ({ id: rowId(), name, slot: { ...slot } })),
     siteUrl: w?.siteUrl ?? '',
+    timeZone: w?.timeZone ?? '',
     jsonDataUrl: w?.jsonDataUrl ?? '',
     data: (w?.data as JsonValue | undefined) ?? {},
     criticalCss: w?.criticalCss ?? '',
@@ -680,6 +683,7 @@ export function toBundle(form: SettingsForm, base?: SettingsBundle): SettingsBun
     .map((r) => ({ from: r.from.trim(), to: r.to.trim(), status: r.status as 301 | 302 | 307 | 308 }));
   const w = stripEmpty({
     siteUrl: trimmed(form.siteUrl),
+    timeZone: trimmed(form.timeZone),
     jsonDataUrl: trimmed(form.jsonDataUrl),
     data: pageDataObject(form.data),
     criticalCss: trimmed(form.criticalCss),

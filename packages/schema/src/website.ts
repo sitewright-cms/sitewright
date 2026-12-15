@@ -4,6 +4,7 @@ import { COUNTRY_CODES, CountryCodeSchema } from './countries.js';
 import { JsonObjectStoreSchema } from './json-store.js';
 import { targetsPrivateHost, MAX_IDENTIFIER_LENGTH, safeRecord } from './primitives.js';
 import { WebsiteStatisticsSchema } from './statistics.js';
+import { TimeZoneSchema } from './time-zone.js';
 
 // Bounded to limit build-output amplification: these fields are injected into every page of a publish
 // (up to MAX_BUNDLE.pages). That is a real concern, but it applies EQUALLY to the chrome slots below —
@@ -1475,6 +1476,12 @@ const WebsiteSettingsObject = z.object({
       if (issue) ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
     })
     .optional(),
+  /**
+   * The site's time zone (IANA, e.g. `Europe/Berlin`). Scheduled go-live and take-down times are entered and shown
+   * in it, so everyone working on the site reads the same clock; they are stored in UTC either way. Absent: the
+   * editor uses the browser's own zone, and says which.
+   */
+  timeZone: TimeZoneSchema.optional(),
   /**
    * DATA FILES emitted as `.json` next to the pages at publish.
    *

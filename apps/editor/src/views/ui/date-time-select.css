@@ -1,0 +1,53 @@
+/* The editor's date-time picker (DateTimeSelect.tsx): Vanilla Calendar Pro, recoloured the way the sites'
+   DateTimePicker is (packages/blocks/src/components.ts DATETIMEPICKER_CSS) — the vendor's cyan accent becomes
+   the instance brand (--sw-brand-1, which white-labelling sets; daisyUI's --color-primary it does not), weekends
+   lose their red, so one accent remains. Scoped to `.sw-dts` so nothing else that
+   might render the vendor calendar is touched. Light/dark follows <html data-theme> (the vendor's own default). */
+.sw-dts .vc {
+  font-family: inherit;
+  width: 100%;
+  max-width: 20rem;
+  padding: 0;
+  background-color: transparent;
+}
+.sw-dts [data-vc-theme] .vc-date[data-vc-date-selected] .vc-date__btn {
+  background-color: var(--sw-brand-1) !important;
+  color: #fff !important;
+}
+/* Today in the brand colour — unless it cannot be picked (a take-down before its go-live): then it stays grey. */
+.sw-dts [data-vc-theme] .vc-date[data-vc-date-today]:not([data-vc-date-selected]):not([data-vc-date-disabled]) .vc-date__btn {
+  color: var(--sw-brand-1) !important;
+  font-weight: 700;
+}
+/* A brand colour vivid on white is too dark to read as text on the dark panel: lift it toward white. */
+.sw-dts [data-vc-theme=dark] .vc-date[data-vc-date-today]:not([data-vc-date-selected]):not([data-vc-date-disabled]) .vc-date__btn {
+  color: color-mix(in srgb, var(--sw-brand-1) 50%, #fff) !important;
+}
+.sw-dts [data-vc-theme=light] .vc-week__day[data-vc-week-day-off] {
+  color: #64748b !important;
+}
+.sw-dts [data-vc-theme=dark] .vc-week__day[data-vc-week-day-off] {
+  color: #cbd5e1 !important;
+}
+/* Weekend days in the weekday colour, through the vendor's own variable, so a weekend day before today keeps
+   its greyed (disabled) look. */
+.sw-dts [data-vc-theme=light] {
+  --vc-date-weekend-color: #0f172a;
+}
+.sw-dts [data-vc-theme=dark] {
+  --vc-date-weekend-color: #94a3b8;
+}
+.sw-dts [data-vc-theme] [data-vc-months-month][aria-selected="true"],
+.sw-dts [data-vc-theme] [data-vc-years-year][aria-selected="true"] {
+  background-color: var(--sw-brand-1) !important;
+  color: #fff !important;
+}
+.sw-dts .vc input[type=range] {
+  accent-color: var(--sw-brand-1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sw-dts .vc,
+  .sw-dts .vc * {
+    transition: none;
+  }
+}

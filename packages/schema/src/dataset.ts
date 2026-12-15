@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IdSchema, KeyNameSchema, DatasetSlugSchema, EntryIdSchema, OrderSchema, safeRecord } from './primitives.js';
+import { ScheduleFields, checkScheduleOrder } from './schedule.js';
 
 /** Supported CMS field types. `list` (an ordered, repeatable group of sub-fields) and `object`
  *  (a named sub-group) are the NESTED types: they carry their own child `fields`, so a single
@@ -144,6 +145,8 @@ export const EntrySchema = z.object({
   dataset: DatasetSlugSchema,
   locale: z.string().max(35).optional(),
   status: z.enum(['draft', 'published']).default('draft'),
+  /** Scheduled moments, as on a page: goes live at `publishAt`, comes down at `unpublishAt` (see `ScheduleFields`). */
+  ...ScheduleFields,
   /**
    * Sort order within the dataset (ascending; ties broken by id). Set by drag-reordering the
    * entries list. Absent → sorts AFTER ordered entries (treated as +Infinity), so legacy entries
@@ -160,5 +163,5 @@ export const EntrySchema = z.object({
    * one exists, still replaces the whole dataset for that language. One status covers every language.
    */
   translations: safeRecord(safeRecord(z.unknown()), z.string().min(1).max(35).regex(ENTRY_LOCALE_KEY)).optional(),
-});
+}).superRefine(checkScheduleOrder);
 export type Entry = z.infer<typeof EntrySchema>;

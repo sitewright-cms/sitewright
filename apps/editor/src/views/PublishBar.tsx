@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ExternalLink, Download, Link2 } from 'lucide-react';
+import { CalendarClock, ChevronDown, ExternalLink, Download, Link2 } from 'lucide-react';
 import { api, eventsUrl, type DeployTargetView, type Project, type Release } from '../api';
 import { openLiveStream } from '../lib/live-stream';
 import { AgentDetailsModal } from './AgentDetailsModal';
@@ -10,6 +10,7 @@ import { LocalDeployModal, type LocalDeployState } from './publish/LocalDeployMo
 import { withPreviewToken } from './publish/DeployLinks';
 import { Modal } from './ui/Modal';
 import { PreviewShareLinks } from './settings/PreviewShareLinks';
+import { ScheduledPublishing } from './publish/ScheduledPublishing';
 import { buildPreviewUrl } from '../lib/preview-target';
 import { useToast } from './ui/Toast';
 import { localSiteLabel } from '../lib/local-site-url';
@@ -51,6 +52,12 @@ function targetWhere(t: DeployTargetView, slug: string, sitesDomain?: string): s
  * "Manage Deploy Targets" and "Download .zip". With no targets, the button opens the config modal. A `local`
  * target is published to Local Hosting (built + served at /sites/); a remote target streams an upload.
  */
+/** Failed scheduled deploys newer than the newest one that went through (`runs` newest first). */
+export function failedSinceLastSuccess(runs: ReadonlyArray<{ state: string }>): number {
+  const lastDone = runs.findIndex((r) => r.state === 'done');
+  return (lastDone === -1 ? runs : runs.slice(0, lastDone)).filter((r) => r.state === 'failed').length;
+}
+
 export function PublishBar({
   project,
   sitesDomain,
@@ -186,16 +193,60 @@ export function PublishBar({
   const loadStatusRef = useRef(loadStatus);
   loadStatusRef.current = loadStatus;
 
+  /**
+   * What is scheduled (the menu's count) and whether a scheduled deploy is waiting or running. A scheduled
+   * deploy moves the targets' `lastDeployedAt` with no event of its own, so while one is under way the bar
+   * re-reads, and reads the targets once more when it ends — else the green "changes to deploy" stays on.
+   */
+  const [schedule, setSchedule] = useState<{ upcoming: number; failed: number; active: boolean }>({ upcoming: 0, failed: 0, active: false });
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const loadSchedule = useCallback(() => {
+    // Inside the chain, so a call that cannot even be made fails like one that failed: no count, nothing else.
+    void Promise.resolve()
+      .then(() => api.getSchedule(project.id))
+      .then((res) => {
+        if (!mountedRef.current) return;
+        setSchedule({
+          upcoming: res.upcoming.length,
+          // Failures since the last scheduled deploy that went through (runs come newest first): a later success
+          // means the site is current, and an old failure kept for the history is no longer news.
+          failed: failedSinceLastSuccess(res.runs),
+          active: res.runs.some((r) => r.state === 'pending' || r.state === 'running'),
+        });
+      })
+      .catch(() => {
+        /* a reader without access, or transient — the menu just shows no count */
+      });
+  }, [project.id]);
+  const loadScheduleRef = useRef(loadSchedule);
+  loadScheduleRef.current = loadSchedule;
+
   useEffect(() => {
     loadStatus();
     loadTargets();
-  }, [project.id, refreshSignal, loadStatus, loadTargets]);
+    loadSchedule();
+  }, [project.id, refreshSignal, loadStatus, loadTargets, loadSchedule]);
 
   /** Re-read status + targets together — what every successful deploy invalidates. */
   const refreshDeployState = useCallback(() => {
     loadStatusRef.current();
     loadTargetsRef.current();
   }, []);
+
+  const wasScheduling = useRef(false);
+  useEffect(() => {
+    if (!schedule.active) {
+      if (wasScheduling.current) refreshDeployState(); // it ended: the targets moved
+      wasScheduling.current = false;
+      return;
+    }
+    wasScheduling.current = true;
+    const id = setInterval(() => {
+      loadSchedule();
+      refreshDeployState();
+    }, 10_000);
+    return () => clearInterval(id);
+  }, [schedule.active, loadSchedule, refreshDeployState]);
 
   useEffect(() => {
     loadConnections();
@@ -216,6 +267,8 @@ export function PublishBar({
       contentPollTimer.current = setTimeout(() => {
         contentPollTimer.current = null;
         loadStatusRef.current();
+        // A scheduled moment settling is a content write: it is how the bar learns a scheduled deploy began.
+        loadScheduleRef.current();
       }, 300);
       let actor: string | undefined;
       try {
@@ -548,6 +601,22 @@ export function PublishBar({
                 people who need it. It was gated on a release until the route stopped answering 409,
                 which left a never-published project with a greyed item and no way out. The route
                 renders the current content when there is no published build. */}
+            <button
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                setScheduleOpen(true);
+              }}
+              className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              <span className="flex-1">Scheduled</span>
+              {schedule.failed > 0 ? (
+                <span className="rounded-full bg-rose-100 px-1.5 text-[11px] font-bold text-rose-800 dark:bg-rose-500/15 dark:text-rose-300">{schedule.failed} failed</span>
+              ) : (
+                schedule.upcoming > 0 && <span className="rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300">{schedule.upcoming}</span>
+              )}
+            </button>
             <a
               role="menuitem"
               href={api.archiveUrl(project.id)}
@@ -592,6 +661,20 @@ export function PublishBar({
             refreshDeployState();
           }}
         />
+      )}
+      {scheduleOpen && (
+        <Modal
+          title="Scheduled publishing"
+          size="lg"
+          onClose={() => {
+            setScheduleOpen(false);
+            loadSchedule();
+          }}
+        >
+          <div className="p-5">
+            <ScheduledPublishing projectId={project.id} />
+          </div>
+        </Modal>
       )}
       {shareLinksOpen && (
         <Modal title="Manage share links" size="lg" onClose={() => setShareLinksOpen(false)}>

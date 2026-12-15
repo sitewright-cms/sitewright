@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { SitePathSchema } from './website.js';
+import { TimeZoneSchema } from './time-zone.js';
+
+// The time zone helpers moved to their own module (website settings use them too); kept exported here.
+export { isTimeZone, TimeZoneSchema } from './time-zone.js';
 
 /**
  * BOOKING — any booking of a date or a time: an appointment, a room by the hour, a tour or class at a set
@@ -75,22 +79,6 @@ export const LocalDateSchema = z.string().refine(isLocalDate, 'a date, YYYY-MM-D
 export const LocalDateTimeSchema = z
   .string()
   .refine((v) => /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(v) && isLocalDate(v.slice(0, 10)), 'a date and time, YYYY-MM-DDTHH:MM');
-
-/** True for an IANA time zone this runtime knows (`Europe/Berlin`, `Africa/Windhoek`, `UTC`). */
-export function isTimeZone(value: unknown): boolean {
-  if (typeof value !== 'string' || !value || value.length > 64) return false;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
-/** A time zone, stored by its canonical name (`europe/berlin` becomes `Europe/Berlin`), so one zone is one string. */
-export const TimeZoneSchema = z
-  .string()
-  .refine(isTimeZone, 'an IANA time zone, e.g. Europe/Berlin')
-  .transform((tz) => new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone);
 
 const NoteSchema = z.string().trim().max(200).optional();
 

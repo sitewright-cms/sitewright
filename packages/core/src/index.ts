@@ -18,3 +18,4 @@ export * from './page-removal.js';
 export * from './page-refs.js';
 export * from './entry-translations.js';
 export * from './ordering.js';
+export * from './schedule.js';

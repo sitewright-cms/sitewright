@@ -35,6 +35,7 @@ import {
   dataFeedSnapshots,
   webmasterSites,
   imageGenProjects,
+  scheduleRuns,
   imageGenerations,
 } from '../db/schema.js';
 import { ConflictError, NotFoundError } from './context.js';
@@ -241,6 +242,8 @@ export class ProjectRepository {
       // Image generation: the project's switch and its claims (they only count against the project's own limits).
       await tx.delete(imageGenProjects).where(eq(imageGenProjects.projectId, id));
       await tx.delete(imageGenerations).where(eq(imageGenerations.projectId, id));
+      // Scheduled deploys: pending ones would deploy a project that no longer exists; the history goes with it.
+      await tx.delete(scheduleRuns).where(eq(scheduleRuns.projectId, id));
       await tx.delete(projects).where(eq(projects.id, id));
     });
   }

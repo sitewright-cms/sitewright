@@ -11,7 +11,7 @@ import { RankRepository } from '../src/rank/repo.js';
 import { ProjectRepository } from '../src/repo/projects.js';
 import { registerAccount } from '../src/repo/accounts.js';
 import { SubmissionRepository } from '../src/repo/submissions.js';
-import { agentGrants, bookingClaims, bookingMails, rankCharges, shopCatalog, shopStock, shopTransactions, shopFiltered, webmasterRemovals } from '../src/db/schema.js';
+import { agentGrants, bookingClaims, bookingMails, rankCharges, scheduleRuns, shopCatalog, shopStock, shopTransactions, shopFiltered, webmasterRemovals } from '../src/db/schema.js';
 
 // REAP = the permanent delete behind the admin "deleted projects" purge. There is no ON DELETE CASCADE
 // in this schema, so `ProjectRepository.remove()` must clear every table holding an FK to `projects`
@@ -61,6 +61,7 @@ describe('project reap', () => {
     'rank_checks',
     'rank_keywords',
     'rank_projects',
+    'schedule_runs',
     'shop_catalog',
     'shop_filtered',
     'shop_stock',
@@ -130,6 +131,18 @@ describe('project reap', () => {
     await expect(projects.remove(project.id)).resolves.toBeUndefined();
     expect(await db.select().from(bookingClaims)).toHaveLength(0);
     expect(await db.select().from(bookingMails)).toHaveLength(0);
+  });
+
+  it('reaps a project with a scheduled deploy waiting: it would otherwise deploy a project that is gone', async () => {
+    const db = await makeTestDb();
+    const projects = new ProjectRepository(db);
+    const project = await projects.create({ name: 'Launching', slug: `l-${randomUUID().slice(0, 8)}` });
+    const now = new Date();
+    await db.insert(scheduleRuns).values({
+      id: 'run1', projectId: project.id, state: 'pending', items: [], targets: [], attempts: 0, nextAt: now, createdAt: now,
+    });
+    await expect(projects.remove(project.id)).resolves.toBeUndefined();
+    expect(await db.select().from(scheduleRuns)).toHaveLength(0);
   });
 
   it('reaps a project whose forms have FILTERED counts (the same trap, caught by the guard above)', async () => {

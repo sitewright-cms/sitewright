@@ -1162,6 +1162,11 @@ export class SitewrightClient {
     return this.request('GET', this.projectPath('/publish'));
   }
 
+  /** Scheduled go-live / take-down moments still to come, and how the recent scheduled deploys went. */
+  async getSchedule(): Promise<unknown> {
+    return this.request('GET', this.projectPath('/schedule'));
+  }
+
   async listPreviewShares(): Promise<unknown> {
     return this.request('GET', this.projectPath('/preview-shares'));
   }

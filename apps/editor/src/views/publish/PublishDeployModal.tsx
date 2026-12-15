@@ -1,6 +1,7 @@
 import { type Project } from '../../api';
 import { Modal } from '../ui/Modal';
 import { DeployTargetWizard } from './DeployTargetWizard';
+import { ScheduledPublishing } from './ScheduledPublishing';
 
 /**
  * The deploy-targets modal (opened from the header). Local hosting + external servers are all DEPLOY
@@ -42,6 +43,13 @@ export function PublishDeployModal({
           Final page assembly happens at deploy time.
         </p>
         <DeployTargetWizard project={project} sitesDomain={sitesDomain} isStaff={isStaff} />
+        {/* Also in the Deploy menu; repeated here because the phone header has no menu caret. */}
+        <details className="mt-5 rounded-lg border border-slate-200 dark:border-white/10">
+          <summary className="cursor-pointer px-3 py-2 text-sm font-bold text-slate-700 dark:text-slate-200">Scheduled publishing</summary>
+          <div className="border-t border-slate-200 p-3 dark:border-white/10">
+            <ScheduledPublishing projectId={project.id} />
+          </div>
+        </details>
       </div>
     </Modal>
   );

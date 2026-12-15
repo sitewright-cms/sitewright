@@ -4,18 +4,21 @@
 import { isLinkPage, type Entry, type Page } from '@sitewright/schema';
 import { compareEntryOrder } from './bindings.js';
 import type { ProjectBundle } from './validate.js';
+import { isLiveAt } from './schedule.js';
 
 /**
  * The pages a build should include: everything except `draft`s. EVERY build filters with this — the
  * published one and the draft-preview one — so the preview browses the same site the publish would
  * produce and can never advertise a page (a menu entry, a sitemap line, a search hit) that will not
- * be there. Status defaults to `published`, so pages predating the field are kept.
+ * be there. Status defaults to `published`, so pages predating the field are kept. Scheduled moments count
+ * from `now` (the time the build runs): a page is in from its go-live and out from its take-down.
  *
  * A draft is still reachable one page at a time through the per-page render endpoint; it is only the
  * SITE that does not contain it.
  */
-export function publishedPages(pages: readonly Page[]): Page[] {
-  return pages.filter((page) => page.status !== 'draft');
+export function publishedPages(pages: readonly Page[], now: number = Date.now()): Page[] {
+  // A page's scheduled moments count from the time the build runs (see schedule.ts).
+  return pages.filter((page) => isLiveAt(page, true, now));
 }
 
 /** The pages a build renders — everything but link placeholders (those emit no route/HTML). */
@@ -44,8 +47,8 @@ export function datasetEntries(bundle: ProjectBundle): Record<string, Entry[]> {
  * (the OPPOSITE of `Page.status`), so this matches `=== 'published'` — keeping a draft entry out of
  * published HTML even though its dataset is rendered.
  */
-export function publishedDatasetEntries(bundle: ProjectBundle): Record<string, Entry[]> {
-  return datasetEntries({ ...bundle, entries: bundle.entries.filter((entry) => entry.status === 'published') });
+export function publishedDatasetEntries(bundle: ProjectBundle, now: number = Date.now()): Record<string, Entry[]> {
+  return datasetEntries({ ...bundle, entries: bundle.entries.filter((entry) => isLiveAt(entry, false, now)) });
 }
 
 /** Converts a full route (`/`, `/about`, `/de/services`) to an Astro `[...slug]` param. */

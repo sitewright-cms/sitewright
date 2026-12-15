@@ -77,6 +77,65 @@ describe('StatsView', () => {
     expect(kpi('Goals')).toHaveTextContent('10% of visitors');
   });
 
+  it('★ shows which way each figure moved against the days just before — bots in grey, neither good nor bad', async () => {
+    getStats.mockResolvedValue(
+      stats({ previous: { from: '2026-08-21', to: '2026-09-19', human: { views: 150, visitors: 30 }, botViews: 60, goals: 4, prorated: true } }),
+    );
+    render(<StatsView project={project} />);
+    const kpi = (label: string) => screen.getByRole('group', { name: label });
+    await screen.findByRole('group', { name: 'Visitors' });
+    expect(kpi('Visitors')).toHaveTextContent('up from 30 before');
+    expect(within(kpi('Visitors')).getByText('up from').parentElement).toHaveClass('text-emerald-700');
+    expect(kpi('Pageviews')).toHaveTextContent('down from 150 before');
+    expect(within(kpi('Pageviews')).getByText('down from').parentElement).toHaveClass('text-rose-700');
+    expect(kpi('Bot pageviews')).toHaveTextContent('up from 60 before');
+    expect(within(kpi('Bot pageviews')).getByText('up from').parentElement).toHaveClass('text-slate-600');
+    // Unchanged: nothing to show.
+    expect(kpi('Goals')).not.toHaveTextContent('before');
+    expect(screen.getByText(/Arrows compare with the same number of days just before. Today is not over yet, so the day it is compared with counts only for the share/)).toBeInTheDocument();
+  });
+
+  it('★ shows no change where there is nothing fair to compare with', async () => {
+    // Nothing before (zero): no direction to speak of.
+    getStats.mockResolvedValue(stats({ previous: { from: '2026-08-21', to: '2026-09-19', human: { views: 0, visitors: 0 }, botViews: 0, goals: 0, prorated: true } }));
+    const { unmount } = render(<StatsView project={project} />);
+    await screen.findByRole('group', { name: 'Visitors' });
+    expect(screen.queryByText(/ before$/)).toBeNull();
+    unmount();
+    // The site was not counting yet for the whole period before: said once, under the tiles.
+    getStats.mockResolvedValue(stats({ previous: null }));
+    render(<StatsView project={project} />);
+    expect(await screen.findByText(/No comparison with the days before: the site was not counting yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/up from|down from/)).toBeNull();
+  });
+
+  it('★ PRIVACY: a filtered goal total is compared only when both are whole numbers', async () => {
+    const previous = (goals: number | 'few' | null) => ({ from: '2026-08-21', to: '2026-09-19', human: { views: 100, visitors: 30 }, botViews: 60, goals, prorated: true });
+    const goalsKpi = async () => {
+      await screen.findByRole('group', { name: 'Goals' });
+      return screen.getByRole('group', { name: 'Goals' });
+    };
+    // Both whole: compared.
+    getStats.mockResolvedValue(stats({ previous: previous(9), breakdown: bd({ goalCount: 4 }) }));
+    const first = render(<StatsView project={project} />);
+    expect(await goalsKpi()).toHaveTextContent('down from 9 before');
+    first.unmount();
+    // "Fewer than 3" before, or no filtered total at all: nothing to compare.
+    for (const goals of ['few', null] as const) {
+      getStats.mockResolvedValue(stats({ previous: previous(goals), breakdown: bd({ goalCount: 4 }) }));
+      const r = render(<StatsView project={project} />);
+      expect(await goalsKpi()).not.toHaveTextContent('before');
+      r.unmount();
+    }
+    // Now "fewer than 3", or a lower bound: not compared either.
+    for (const b of [bd({ goalCount: 'few' }), bd({ goalCount: 4, goalsUnlisted: 'few' })]) {
+      getStats.mockResolvedValue(stats({ previous: previous(9), breakdown: b }));
+      const r = render(<StatsView project={project} />);
+      expect(await goalsKpi()).not.toHaveTextContent('before');
+      r.unmount();
+    }
+  });
+
   it('asks for the last 30 days by default, and another period on request', async () => {
     render(<StatsView project={project} />);
     await screen.findByText('Visitors');

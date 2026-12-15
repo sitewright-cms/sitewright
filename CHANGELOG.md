@@ -34,6 +34,14 @@ The running version of an instance is reported at `GET /version` (baked into the
   replace it. OpenRouter finals now ask for 1.5K instead of 2K where a model offers it: about 2.4 megapixels, close
   to a Cloudflare final, for $0.07 instead of $0.10 on FLUX 3 Image. A project's AI images tile and
   `get_image_generation` show each model's price too.
+- **Statistics show which way the numbers moved.** Visitors, Pageviews, Bot pageviews and Goals in the Statistics
+  tab now carry an arrow and the figure for the same number of days just before (the 30 days before the last 30),
+  under the same device and country filter, as Search performance does: green up, red down, grey for bots. Every
+  period ends today, which is not over, so the day it is matched with counts for the share of the day that has
+  passed (at 06:00 UTC, a quarter of it); comparing part of a day with a whole one would show a drop until
+  midnight. No arrow is shown when the site was not yet counting for all of the period before, and a filtered goal
+  total is compared only when both are whole numbers (never "fewer than 3"). `get_site_stats` returns the same
+  figures as `previous`.
 
 ### Changed
 

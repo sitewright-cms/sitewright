@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Loader2, Search } from 'lucide-react';
+import { Loader2, Search } from 'lucide-react';
 import {
   SEARCH_PERFORMANCE_PERIODS,
   type SearchPerformanceDay,
@@ -15,6 +15,7 @@ import { accentChip, glassCard, gradientHover, gradientSurface } from '../../the
 import { Skeleton } from '../ui/Skeleton';
 import { Tooltip } from '../ui/Tooltip';
 import { Panel } from './Breakdowns';
+import { Change } from './Change';
 import { useChartTip } from './ChartTip';
 import { fmt, longDay, shortDay } from './format';
 import { SortHeader, sortRows, useTableSort, type SortColumns } from './table-sort';
@@ -42,20 +43,6 @@ function pathOf(url: string, siteUrl: string): string {
   const base = siteUrl.endsWith('/') ? siteUrl : `${siteUrl}/`;
   if (url === siteUrl || url === base) return '/';
   return url.startsWith(base) ? `/${url.slice(base.length)}` : url;
-}
-
-/** The change against the period before: up is better for everything but the position, where lower is better. */
-function Change({ now, before, lowerIsBetter = false, format }: { now: number | null; before: number | null | undefined; lowerIsBetter?: boolean; format: (n: number) => string }) {
-  if (now === null || before === null || before === undefined || before === 0 || now === before) return null;
-  const up = now > before;
-  const good = lowerIsBetter ? !up : up;
-  const Icon = up ? ArrowUp : ArrowDown;
-  return (
-    <span className={`inline-flex items-center gap-0.5 text-xs font-semibold ${good ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
-      <Icon className="h-3 w-3" aria-hidden />
-      <span className="sr-only">{up ? 'up' : 'down'} from</span> {format(before)} before
-    </span>
-  );
 }
 
 function Kpi({ label, value, change }: { label: string; value: string; change?: ReactNode }) {

@@ -185,6 +185,60 @@ describe('the statistics engine', () => {
     expect(s.daily.map((d) => [d.day, d.views])).toEqual([['2026-10-17', 0], ['2026-10-18', 0], ['2026-10-19', 1]]);
   });
 
+  describe('the period before', () => {
+    /** One day's totals, written as a flush would: human visits from Germany on desktop, bot views, goals. */
+    const dayOf = (day: string, visitors: number, bots = 0, goals = 0): StatsDelta => ({
+      traffic: [
+        { project: P, day, cls: 'human', device: 'desktop', country: 'DE', views: visitors * 2, visitors },
+        ...(bots ? [{ project: P, day, cls: 'search' as const, device: '' as const, country: 'US', views: bots, visitors: 0 }] : []),
+      ],
+      pages: [],
+      sources: [],
+      goals: goals ? [{ project: P, day, goal: 'form:contact', count: goals }] : [],
+      seen: [],
+    });
+    beforeEach(async () => {
+      now = new Date('2026-10-19T12:00:00Z'); // today is half over
+      await store.apply(dayOf('2026-10-17', 2));
+      await store.apply(dayOf('2026-10-18', 4, 2, 2));
+      await store.apply(dayOf('2026-10-19', 1));
+    });
+
+    it('★ is as many days just before, filtered the same way, with a day not over yet matched by the same SHARE of its day before', async () => {
+      // Today at 12:00 against half of yesterday — a whole one would read as a drop until midnight.
+      const today = await engine.query(P, { from: '2026-10-19', to: '2026-10-19' }, true);
+      expect(today.previous).toEqual({ from: '2026-10-18', to: '2026-10-18', human: { views: 4, visitors: 2 }, botViews: 1, goals: 1, prorated: true });
+      // A finished range against a finished one, in full.
+      const yesterday = await engine.query(P, { from: '2026-10-18', to: '2026-10-18' }, true);
+      expect(yesterday.previous).toEqual({ from: '2026-10-17', to: '2026-10-17', human: { views: 4, visitors: 2 }, botViews: 0, goals: 0, prorated: false });
+      // A viewer ahead of UTC asks up to tomorrow: the day matched with it has not happened at all yet.
+      const ahead = await engine.query(P, { from: '2026-10-19', to: '2026-10-20' }, true);
+      expect(ahead.previous).toEqual({ from: '2026-10-17', to: '2026-10-18', human: { views: 2, visitors: 1 }, botViews: 0, goals: 0, prorated: true });
+      // The bots follow the country filter, the human figures both.
+      const us = await engine.query(P, { from: '2026-10-19', to: '2026-10-19', country: 'US' }, true);
+      expect(us.previous).toMatchObject({ human: { views: 0, visitors: 0 }, botViews: 1 });
+      // A device filter leaves the bots whole (a bot has no device).
+      const desktop = await engine.query(P, { from: '2026-10-19', to: '2026-10-19', device: 'desktop' }, true);
+      expect(desktop.previous).toMatchObject({ human: { views: 4, visitors: 2 }, botViews: 1 });
+    });
+
+    it('counts a goal on a day nothing else was counted', async () => {
+      await store.apply({ traffic: [], pages: [], sources: [], goals: [{ project: P, day: '2026-10-16', goal: 'form:contact', count: 3 }], seen: [] });
+      await store.apply(dayOf('2026-10-15', 1));
+      const r = await engine.query(P, { from: '2026-10-18', to: '2026-10-18' }, true);
+      expect(r.previous).toMatchObject({ from: '2026-10-17', goals: 0 });
+      const two = await engine.query(P, { from: '2026-10-18', to: '2026-10-19' }, true);
+      expect(two.previous).toMatchObject({ from: '2026-10-16', to: '2026-10-17', goals: 3 });
+    });
+
+    it('★ is null when the site was not counting yet on its first day: a period counted in part would read as growth', async () => {
+      // 17 and 18 October before 18–19 October: the site counted from the 17th only.
+      expect((await engine.query(P, { from: '2026-10-18', to: '2026-10-19' }, true)).previous).toBeNull();
+      // ...as for a site that never counted anything.
+      expect((await engine.query('never', { from: '2026-10-19', to: '2026-10-19' }, true)).previous).toBeNull();
+    });
+  });
+
   it('counts goals', async () => {
     engine.recordGoal(P, 'form:contact');
     engine.recordGoal(P, 'form:contact');
@@ -801,6 +855,80 @@ describe('the statistics engine under a device or country filter', () => {
     now = new Date('2026-10-25T10:00:00Z');
     const later = await open(store);
     expect((await later.query(P, q({ country: 'DE', from: old, to: '2026-10-25' }), true)).breakdown?.since).toBe(day);
+  });
+
+  it('★ PRIVACY: the period before gives a filtered goal total below 3 as "few" — and none when its goals were not broken down', async () => {
+    const yesterday = '2026-10-18';
+    const goalDims = (country: string, count: number) => ({ project: P, day: yesterday, goal: 'form:contact', device: 'desktop' as const, country, count });
+    await store.apply({
+      traffic: [
+        { project: P, day: yesterday, cls: 'human', device: 'desktop', country: 'DE', views: 8, visitors: 5 },
+        { project: P, day: yesterday, cls: 'human', device: 'desktop', country: 'US', views: 2, visitors: 1 },
+      ],
+      pages: [],
+      sources: [],
+      goals: [{ project: P, day: yesterday, goal: 'form:contact', count: 4 }],
+      seen: [],
+      goalDims: [goalDims('DE', 3), goalDims('US', 1)],
+    });
+    now = new Date('2026-10-20T08:00:00Z'); // the 19th is over: the 18th counts in full
+    const de = await engine.query(P, q({ country: 'DE' }), true);
+    expect(de.previous).toEqual({ from: yesterday, to: yesterday, human: { views: 8, visitors: 5 }, botViews: 0, goals: 3, prorated: false });
+    expect((await engine.query(P, q({ country: 'US' }), true)).previous?.goals).toBe('few');
+    // Unfiltered, the exact total.
+    expect((await engine.query(P, q(), true)).previous?.goals).toBe(4);
+    // A goal of that day the breakdown never placed: no filtered total exists for it.
+    await store.apply({ traffic: [], pages: [], sources: [], goals: [{ project: P, day: yesterday, goal: 'form:quote', count: 1 }], seen: [] });
+    expect((await engine.query(P, q({ country: 'DE' }), true)).previous?.goals).toBeNull();
+  });
+
+  it('★ PRIVACY: no filtered goal total before when the forms its list leaves out add up to fewer than 3 (subtraction would give them away)', async () => {
+    const yesterday = '2026-10-18';
+    const dims = (goal: string, count: number) => ({ project: P, day: yesterday, goal, device: 'desktop' as const, country: 'DE', count });
+    const write = (quote: number): Promise<void> =>
+      store.apply({
+        traffic: [{ project: P, day: yesterday, cls: 'human', device: 'desktop', country: 'DE', views: 9, visitors: 6 }],
+        pages: [],
+        sources: [],
+        goals: [
+          { project: P, day: yesterday, goal: 'form:contact', count: 3 },
+          { project: P, day: yesterday, goal: 'form:quote', count: quote },
+        ],
+        seen: [],
+        goalDims: [dims('form:contact', 3), dims('form:quote', quote)],
+      });
+    await write(2);
+    now = new Date('2026-10-20T08:00:00Z');
+    // A query of the 18th itself lists contact (3) and says "3+": the 2 quotes stay hidden — "5 before" would not.
+    const own = await engine.query(P, q({ country: 'DE', from: yesterday, to: yesterday }), true);
+    expect(own.breakdown?.goalCount).toBe(3);
+    expect(own.breakdown?.goalsUnlisted).toBe('few');
+    expect((await engine.query(P, q({ country: 'DE' }), true)).previous?.goals).toBeNull();
+    // One more quote and that form is listed too: the whole total may be given.
+    await store.apply({
+      traffic: [],
+      pages: [],
+      sources: [],
+      goals: [{ project: P, day: yesterday, goal: 'form:quote', count: 1 }],
+      seen: [],
+      goalDims: [dims('form:quote', 1)],
+    });
+    expect((await engine.query(P, q({ country: 'DE' }), true)).previous?.goals).toBe(6);
+  });
+
+  it('★ PRIVACY: a filtered goal total before that today’s share brings under 3 is "few"', async () => {
+    const yesterday = '2026-10-18';
+    await store.apply({
+      traffic: [{ project: P, day: yesterday, cls: 'human', device: 'desktop', country: 'DE', views: 9, visitors: 6 }],
+      pages: [],
+      sources: [],
+      goals: [{ project: P, day: yesterday, goal: 'form:contact', count: 4 }],
+      seen: [],
+      goalDims: [{ project: P, day: yesterday, goal: 'form:contact', device: 'desktop', country: 'DE', count: 4 }],
+    });
+    now = new Date('2026-10-19T12:00:00Z'); // half of the 18th: 2 goals
+    const de = await engine.query(P, q({ country: 'DE' }), true);
+    expect(de.previous).toMatchObject({ goals: 'few', prorated: true });
   });
 
   it('★ the day the breakdown began is broken down only from that moment: earlier that day is in the remainder', async () => {

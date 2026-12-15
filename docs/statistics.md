@@ -71,6 +71,26 @@ no visitor id, address or user agent, and nothing per visit. Under a filter:
   the page's own hints, so an iPad asking for the desktop site counts as desktop there: under a device filter,
   the goal figures and rates are marked approximate (≈).
 
+### Against the period before
+
+Visitors, Pageviews, Bot pageviews and Goals each show which way they moved against the same number of days just
+before: the 30 days before the last 30, under the same filter. The arrow is green up and red down, grey for bot
+pageviews (more bots is neither good nor bad news), and shows the figure before ("↑ 1,240 before"). The API
+returns these as `previous` (`get_site_stats` too).
+
+- **Today is not over.** Every period in the tab ends today, and only daily totals exist. So the day matched with
+  today (yesterday for **Today**, a week ago for **7 days**) counts for the share of the UTC day that has passed:
+  at 06:00 UTC, a quarter of it. Compared whole, part of a day against a whole one would show a drop until
+  midnight. Visits are not spread evenly over a day, so in the first hours this is an estimate; over 30 days or
+  more the effect is small. The API marks such totals `prorated: true`.
+- **No arrow** when the figure before was zero or nothing changed, and none at all when the site was not yet
+  counting on the first day of the period before (`previous: null`): a period counted only in part would read as
+  growth.
+- **Goals under a filter** follow the same privacy rules as the period itself: a filtered total before below 3 is
+  `'few'`. It is `null` when the forms a list of that period leaves out add up to fewer than 3, because the exact
+  total minus the listed forms would give them away ("5 before" against a listed 3). It is also `null` when some of
+  that period's goals were not broken down. The tab compares goals only when both totals are whole numbers.
+
 ### Sites on other hosts need a public URL
 
 A page uploaded to another host can only report visits to an absolute address, so the instance needs

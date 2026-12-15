@@ -136,6 +136,24 @@ export interface StatsBreakdownTotals {
   goalsBrokenDown: number;
 }
 
+/**
+ * A period's headline figures day by day, from {@link StatsStore.periodDays} — what the period before a range is
+ * worked out from (see SiteStats.previous).
+ */
+export interface StatsPeriodDays {
+  /** The first day the site counted anything (null: it never has). Older days are not "no traffic" but uncounted. */
+  firstDay: string | null;
+  /** The days that counted something, oldest first: human figures and goals filtered, bot views by country only. */
+  days: Array<{ day: string; views: number; visitors: number; botViews: number; goals: number }>;
+  /** Under a filter: goal completions of the period NOT broken down by device and country, so in no filter (else 0). */
+  goalsUnplaced: number;
+  /**
+   * Under a filter: the period's filtered goal completions a list of it would leave out — those of forms sent fewer
+   * than STATS_MIN_COUNT times over the whole period (else 0). Not weighted: it is what a query of the period lists.
+   */
+  goalsUnlisted: number;
+}
+
 /** The days' breakdown rows kept per site once a day is over — the top rows by count (see compactDims). */
 export interface DimsKept {
   pages: number;
@@ -155,6 +173,24 @@ const bytesOf = (v: unknown): Uint8Array | null =>
   v instanceof ArrayBuffer ? new Uint8Array(v) : v instanceof Uint8Array ? v : null;
 const num = (v: unknown): number => (typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : Number(v ?? 0) || 0);
 const str = (v: unknown): string => (typeof v === 'string' ? v : String(v ?? ''));
+
+/**
+ * A query's device and country filter as SQL, for a table counted with both. `skip` leaves one dimension's out: each
+ * breakdown drops its OWN, and bots (no device) drop the device.
+ */
+function filterSql(q: Pick<StatsQuery, 'device' | 'country'>, skip?: 'device' | 'country'): { sql: string; args: InValue[] } {
+  const parts: string[] = [];
+  const args: InValue[] = [];
+  if (q.device && skip !== 'device') {
+    parts.push('device = ?');
+    args.push(q.device);
+  }
+  if (q.country && skip !== 'country') {
+    parts.push('country = ?');
+    args.push(q.country);
+  }
+  return { sql: parts.length ? ` AND ${parts.join(' AND ')}` : '', args };
+}
 
 /** Caps on the breakdown lists a query returns (the CSV export is uncapped up to its own ceiling). */
 const LIST_LIMIT = 100;
@@ -449,19 +485,7 @@ export class StatsStore {
     // The filters: device and/or country, on everything that was counted with them. Each breakdown drops its OWN
     // dimension's filter, so the device list under a country filter still shows every device (and vice versa) —
     // that is what makes it a filter you can switch, not a dead end. Bots have a country but no device.
-    const filter = (skip?: 'device' | 'country'): { sql: string; args: InValue[] } => {
-      const parts: string[] = [];
-      const args: InValue[] = [];
-      if (q.device && skip !== 'device') {
-        parts.push('device = ?');
-        args.push(q.device);
-      }
-      if (q.country && skip !== 'country') {
-        parts.push('country = ?');
-        args.push(q.country);
-      }
-      return { sql: parts.length ? ` AND ${parts.join(' AND ')}` : '', args };
-    };
+    const filter = (skip?: 'device' | 'country'): { sql: string; args: InValue[] } => filterSql(q, skip);
     const all = filter();
     const exceptDevice = filter('device');
     const exceptCountry = filter('country');
@@ -546,6 +570,63 @@ export class StatsStore {
         goals: num(goalsAll!.rows[0]?.n),
         goalsBrokenDown: num(goalDimsAll!.rows[0]?.n),
       },
+    };
+  }
+
+  /**
+   * A range's headline figures day by day, filtered as {@link query} filters them: human traffic by device and
+   * country, bots by country, goals from the exact table unfiltered and from the breakdown under a filter. With the
+   * site's first counted day, so a caller can tell days nobody counted from days nobody visited.
+   */
+  async periodDays(project: string, q: StatsQuery): Promise<StatsPeriodDays> {
+    const range = 'project = ? AND day >= ? AND day <= ?';
+    const base: InValue[] = [project, q.from, q.to];
+    const filtered = Boolean(q.device || q.country);
+    const all = filterSql(q);
+    const bot = filterSql(q, 'device');
+    const min = STATS_MIN_COUNT;
+    const [first, traffic, goals, unplaced, unlisted] = await this.client.batch(
+      [
+        // The primary key starts (project, day): one index seek.
+        { sql: 'SELECT MIN(day) AS d FROM traffic WHERE project = ?', args: [project] },
+        {
+          sql: `SELECT day,
+                  SUM(CASE WHEN class = 'human'${all.sql} THEN views ELSE 0 END) AS v,
+                  SUM(CASE WHEN class = 'human'${all.sql} THEN visitors ELSE 0 END) AS u,
+                  SUM(CASE WHEN class <> 'human'${bot.sql} THEN views ELSE 0 END) AS b
+                FROM traffic WHERE ${range} GROUP BY day ORDER BY day`,
+          args: [...all.args, ...all.args, ...bot.args, ...base],
+        },
+        filtered
+          ? { sql: `SELECT day, SUM(count) AS c FROM goal_dims WHERE ${range}${all.sql} GROUP BY day`, args: [...base, ...all.args] }
+          : { sql: `SELECT day, SUM(count) AS c FROM goals WHERE ${range} GROUP BY day`, args: base },
+        filtered
+          ? {
+              sql: `SELECT (SELECT COALESCE(SUM(count), 0) FROM goals WHERE ${range}) - (SELECT COALESCE(SUM(count), 0) FROM goal_dims WHERE ${range}) AS n`,
+              args: [...base, ...base],
+            }
+          : { sql: 'SELECT 0 AS n', args: [] },
+        filtered
+          ? {
+              sql: `SELECT COALESCE(SUM(CASE WHEN v < ${min} THEN v ELSE 0 END), 0) AS n
+                    FROM (SELECT SUM(count) AS v FROM goal_dims WHERE ${range}${all.sql} GROUP BY goal)`,
+              args: [...base, ...all.args],
+            }
+          : { sql: 'SELECT 0 AS n', args: [] },
+      ],
+      'read',
+    );
+    const goalsByDay = new Map(goals!.rows.map((r) => [str(r.day), num(r.c)]));
+    const days = traffic!.rows.map((r) => ({ day: str(r.day), views: num(r.v), visitors: num(r.u), botViews: num(r.b), goals: goalsByDay.get(str(r.day)) ?? 0 }));
+    // A goal on a day without traffic rows (a form sent from a page the counter is not on) still counts.
+    const seen = new Set(days.map((d) => d.day));
+    const goalOnly = [...goalsByDay].filter(([day]) => !seen.has(day)).map(([day, n]) => ({ day, views: 0, visitors: 0, botViews: 0, goals: n }));
+    const firstDay = first!.rows[0]?.d;
+    return {
+      firstDay: firstDay === null || firstDay === undefined ? null : str(firstDay),
+      days: [...days, ...goalOnly].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)),
+      goalsUnplaced: Math.max(0, num(unplaced!.rows[0]?.n)),
+      goalsUnlisted: num(unlisted!.rows[0]?.n),
     };
   }
 

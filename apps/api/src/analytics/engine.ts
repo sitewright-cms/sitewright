@@ -16,6 +16,7 @@ import {
 } from '@sitewright/schema';
 import { deviceClass, trafficClass, trafficSource } from './classify.js';
 import type { GeoLookup } from './geo.js';
+import { periodBefore, previousFigures } from './period-before.js';
 import { dimKey, type GoalDimRow, type GoalRow, type PageDimRow, type PageRow, type SeenRow, type SourceDimRow, type SourceRow, type StatsDelta, type StatsStore, type StatsTable, type TrafficRow } from './store.js';
 import { statsProjectKey } from './token.js';
 
@@ -644,17 +645,22 @@ export class StatsEngine {
     merge(batch.goalDims, this.pending.goalDims, (x, r) => (x.count += r.count));
   }
 
-  /** A project's statistics for a range: flushed first, so the answer includes the last minute. */
+  /**
+   * A project's statistics for a range: flushed first, so the answer includes the last minute. With the same headline
+   * figures for as many days just before (see StatsPrevious), to show which way they moved.
+   */
   async query(projectId: string, q: StatsQuery, enabled: boolean): Promise<SiteStats> {
     await this.flush();
-    const { totals, ...res } = await this.store.query(projectId, q);
+    const before = periodBefore(q.from, q.to);
+    const [{ totals, ...res }, beforeDays] = await Promise.all([this.store.query(projectId, q), this.store.periodDays(projectId, { ...q, from: before.from, to: before.to })]);
+    const previous = previousFigures(before, beforeDays, { now: this.now(), filtered: Boolean(q.device || q.country) });
     const byDay = new Map(res.daily.map((d) => [d.day, d]));
     const daily: SiteStats['daily'] = [];
     for (let d = q.from; d <= q.to; d = shiftStatsDay(d, 1)) daily.push(byDay.get(d) ?? { day: d, views: 0, visitors: 0, botViews: 0 });
     // Every device class is listed, zero or not, in a fixed order — a chart whose bars come and go is harder
     // to read than one with an empty bar.
     const devices = STATS_DEVICES.map((device) => res.devices.find((x) => x.device === device) ?? { device, views: 0, visitors: 0 });
-    if (!totals) return { ...res, enabled, daily, devices };
+    if (!totals) return { ...res, enabled, previous, daily, devices };
     // The breakdown is a PART of the exact totals by construction (counted only when they took the visit; dropped
     // with them on a failed retry). Should that ever not hold, it is said — not hidden by the clamp below.
     if (totals.pageViews > res.human.views || totals.sourceVisitors > res.human.visitors || totals.goalsBrokenDown > totals.goals) {
@@ -684,6 +690,7 @@ export class StatsEngine {
       ...res,
       ...(thin ? { pages: [], sources: [], goals: [] } : {}),
       enabled,
+      previous,
       daily,
       devices,
       breakdown,

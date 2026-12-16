@@ -90,9 +90,86 @@ export function decodeEntities(input: string): string {
 
 /** Reduce a heading's inner HTML to clean text: strip inner tags, decode entities, collapse whitespace, cap. */
 function headingText(inner: string): string {
-  // `<[^>]+>` is a negated-class match (linear, no catastrophic backtracking); the inner slice is bounded.
-  const text = decodeEntities(inner.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  const text = decodeEntities(stripTags(inner)).replace(/\s+/g, ' ').trim();
   return text.length > MAX_HEADING_TEXT ? `${text.slice(0, MAX_HEADING_TEXT - 1)}…` : text;
+}
+
+/** HTML whitespace (space, tab, LF, FF, CR). */
+function isHtmlSpace(c: number): boolean {
+  return c === 32 || c === 9 || c === 10 || c === 12 || c === 13;
+}
+
+/**
+ * Where the tag that opens at `lt` (a `<`) ends: the index of its `>`, or -1 when it never ends.
+ *
+ * ★ A `>` inside a QUOTED attribute value does not end the tag. A Tailwind child variant (`class="[&>p]:mt-2"`) puts
+ * one there, and ending the tag at it read the rest of the class as text: the site search indexed "mt" and
+ * "underline" as words of the page, and a heading's text began with `p]:mt-2">`. As in the HTML tokenizer, a quote
+ * opens a value only right after `=` (whitespace allowed), and an UNQUOTED value runs to whitespace or `>`, so an `=`
+ * or a quote inside it (`href=x?y="z`) is an ordinary character. One forward pass from `lt`; a quoted value that is
+ * never closed runs to the end of the input, which is how a browser reads it.
+ */
+export function tagEnd(html: string, lt: number): number {
+  const n = html.length;
+  let i = lt + 1;
+  while (i < n) {
+    const c = html.charCodeAt(i);
+    if (c === 62) return i; // `>`
+    if (c !== 61) {
+      i += 1; // not `=`
+      continue;
+    }
+    let j = i + 1;
+    while (j < n && isHtmlSpace(html.charCodeAt(j))) j += 1;
+    const q = html.charCodeAt(j);
+    if (q === 34 || q === 39) {
+      const close = html.indexOf(q === 34 ? '"' : "'", j + 1);
+      if (close === -1) return -1;
+      i = close + 1;
+      continue;
+    }
+    while (j < n && html.charCodeAt(j) !== 62 && !isHtmlSpace(html.charCodeAt(j))) j += 1; // the unquoted value
+    i = j;
+  }
+  return -1;
+}
+
+/** ASCII letter — what a tag name starts with. */
+function isAsciiAlpha(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+}
+
+/**
+ * A heading's inner HTML with its markup replaced by spaces, read as the HTML tokenizer reads it: a tag ends at
+ * {@link tagEnd}, a comment at `-->`, `<!…>` and `<?…>` at the first `>`, and a `<` that starts none of them
+ * (`1 < 2`) is text. Markup that never ends takes the rest of the heading with it.
+ */
+function stripTags(inner: string): string {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const lt = inner.indexOf('<', i);
+    if (lt === -1) return out + inner.slice(i);
+    const next = inner.charCodeAt(lt + 1);
+    let end: number; // just past the markup, or -1 when it never ends
+    if (inner.startsWith('<!--', lt)) {
+      const close = inner.indexOf('-->', lt + 2); // from `--`: `<!-->` and `<!--->` are whole (empty) comments
+      end = close === -1 ? -1 : close + 3;
+    } else if (next === 33 || next === 63) {
+      const gt = inner.indexOf('>', lt + 2); // `<!…>` / `<?…>`
+      end = gt === -1 ? -1 : gt + 1;
+    } else if (isAsciiAlpha(next) || next === 47) {
+      const gt = tagEnd(inner, lt); // a start or end tag
+      end = gt === -1 ? -1 : gt + 1;
+    } else {
+      out += inner.slice(i, lt + 1); // a `<` that opens nothing
+      i = lt + 1;
+      continue;
+    }
+    out += `${inner.slice(i, lt)} `;
+    if (end === -1) return out;
+    i = end;
+  }
 }
 
 /**
@@ -139,7 +216,7 @@ export function extractHeadings(htmlInput: string): Array<{ level: number; text:
     // Heading open tag `<h1`…`<h6`.
     const digit = lower[lt + 2];
     if (lower[lt + 1] === 'h' && digit !== undefined && digit >= '1' && digit <= '6' && isNameBoundary(lower[lt + 3])) {
-      const openEnd = html.indexOf('>', lt + 3);
+      const openEnd = tagEnd(html, lt);
       if (openEnd < 0) break; // unterminated open tag → nothing more to read
       const level = Number(digit);
       if (html[openEnd - 1] === '/') {

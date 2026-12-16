@@ -113,6 +113,12 @@ The running version of an instance is reported at `GET /version` (baked into the
   exit animation had finished and it was gone, and swallowed every Escape (and ⌘S) meant for the dialog beneath it:
   pressing Escape twice over the page settings closed the settings and left the page editor open. A dialog now hands
   the keyboard to the one beneath as soon as its close is confirmed.
+- **Site search no longer indexes pieces of class names, and the SEO audit reads such headings right.** A class with a
+  `>` in it, such as the Tailwind child variant `[&>p]:mt-2` that agent-built pages often use, ended the tag early for
+  the reader that collects a page's text for the search index. The rest of the class was indexed as words of the
+  page: a search for "underline" found it, and the class turned up in result snippets. The SEO audit's heading
+  outline read such a heading as `span]:text-primary">Our work`. Both now look past a `>` inside a quoted attribute.
+  A site's search index is corrected at its next deploy.
 
 ## [0.91.4] — 2026-12-10
 

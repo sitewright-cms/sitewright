@@ -135,6 +135,35 @@ describe('extractIndexText', () => {
     expect(text).not.toContain('drop');
   });
 
+  it('ends a tag at its own `>`, not at one inside a quoted attribute value', () => {
+    // ★ A Tailwind child variant (`[&>p]:mt-2`) puts a `>` in a class. Ending the tag there indexed the rest of the
+    // class as page text, so "mt", "underline" and the like matched the page in its site search.
+    const html =
+      '<section class="[&>p]:mt-2 [&_li>a]:underline"><p>Alpha</p>' +
+      "<ul><li><a href=\"#\" title='a > b'>Beta</a></li></ul></section>";
+    expect(extractIndexText(html)).toBe('Alpha Beta');
+    expect(extractIndexBlocks(html)).toEqual(['Alpha', 'Beta']);
+  });
+
+  it('reads alt and spots a search box past a `>` in an earlier attribute', () => {
+    expect(extractIndexText('<img data-fit="w>h" alt="Slate roof">')).toBe('Slate roof');
+    const box = '<div class="[&>p]:mt-2" data-sw-component="search"><p>Nothing matched.</p></div><p>after</p>';
+    expect(extractIndexText(box)).toBe('after');
+  });
+
+  it('reads an apostrophe outside a value as text, and keeps a `>` after an unquoted value as the tag end', () => {
+    expect(extractIndexText("<p>Don't stop</p><p class=lead>Rock 'n' roll</p>")).toBe("Don't stop Rock 'n' roll");
+    // An `=` and a quote inside an UNQUOTED value open nothing; taking the quote as a value would end the scan here.
+    expect(extractIndexText('<p>a</p><p><a href=x?y="z>keep</a></p><p>tail</p>')).toBe('a keep tail');
+  });
+
+  it('stays linear when quoted values are never closed', () => {
+    const hostile = '<p class="'.repeat(20_000);
+    const started = Date.now();
+    expect(extractIndexText(`<p>keep</p>${hostile}`)).toBe('keep');
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it('stays linear on unclosed markup', () => {
     // extractHeadings avoids lazy-quantifier region regexes because they go quadratic on
     // unclosed tags; this scan must not reintroduce that. Many opens, no closes.

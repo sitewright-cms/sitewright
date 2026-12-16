@@ -9,6 +9,16 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Added
+
+- **Notes for agents.** A project can carry its own conventions for AI agents (how to address visitors, how pages are
+  named, what must stay as it is): Website settings → AI Agent → Notes. Every agent gets them before it
+  starts: the assistant in the editor in its instructions, a connected agent from `get_scope` (with a member token,
+  `get_scope` takes the `project`). An agent can save one too, when the user agrees to it. At most 6,000 characters,
+  with version history, copied and exported with the project (an import never replaces notes that are there), and
+  never a reason to publish. API addition: the content kind `agent_notes` (one entity, id `agent_notes`, `{ text }`),
+  and an optional `agentNotes` in the export bundle.
+
 ### Deprecated
 
 - **Six MCP tool names.** Each tool was folded into the one that does the same job, so agents no longer pay for both

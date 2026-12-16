@@ -21,6 +21,7 @@ export const REVISIONED_KINDS: ReadonlySet<ContentKind> = new Set<ContentKind>([
   'imagemap',
   'settings',
   'booking',
+  'agent_notes',
 ]);
 
 /**

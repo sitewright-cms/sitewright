@@ -10,6 +10,7 @@ import { PageTranslationSchema } from './translation.js';
 import { FormSchema } from './form.js';
 import { ImageMapSchema } from './image-map.js';
 import { MediaAssetSchema, MediaFolderRecordSchema } from './media.js';
+import { AgentNotesSchema } from './agent-notes.js';
 import { BookingConfigSchema } from './booking.js';
 import { DATA_FEED_CHANNELS, DataFeedExportSchema } from './social-feeds.js';
 import { IdSchema, SlugSchema } from './primitives.js';
@@ -103,6 +104,8 @@ export const ProjectExportBundleSchema = z.object({
   mediaFolders: z.array(MediaFolderRecordSchema).max(EXPORT_BUNDLE_CAPS.mediaFolders).default([]),
   /** The booking set-up, when the project has one. Optional, so every bundle made before it still parses. */
   booking: BookingConfigSchema.optional(),
+  /** The project's notes for agents, when it has some. Optional, for the same reason. */
+  agentNotes: AgentNotesSchema.optional(),
   /** The data feeds (at most one per channel). Optional, so every bundle made before them still parses. */
   dataFeeds: z.array(DataFeedExportSchema).max(DATA_FEED_CHANNELS.length).optional(),
 });

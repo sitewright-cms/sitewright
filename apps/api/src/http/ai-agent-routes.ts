@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { agentNotesPrompt } from '@sitewright/schema';
 import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import type { ProjectContext } from '../repo/context.js';
@@ -150,6 +151,8 @@ export interface AiAgentRoutesDeps {
   isWriter: (ctx: ProjectContext) => boolean;
   isAdmin: (userId: string) => Promise<boolean>;
   getAgentInstructions: () => Promise<string>;
+  /** What this project's people want every agent to know, or null. The loop has no get_scope to read them with. */
+  getProjectNotes: (ctx: ProjectContext) => Promise<string | null>;
   rl: (max: number) => { rateLimit: { max: number; timeWindow: string } };
   /** Runs a callback when the server begins shutting down (see shutdown-notice.ts); returns its remover. */
   onShutdown: (fn: () => void) => () => void;
@@ -180,6 +183,12 @@ export const STOPPED_FOR_RESTART = 'The server is restarting, so this was stoppe
  */
 export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesDeps): void {
   const conversations = new ConversationStore(CONVERSATION_LIMITS);
+
+  /** The system prompt every run starts from: the instance's instructions, where it runs, and the project's own notes. */
+  const agentInstructions = async (ctx: ProjectContext): Promise<string> => {
+    const [instructions, notes] = await Promise.all([deps.getAgentInstructions(), deps.getProjectNotes(ctx)]);
+    return [instructions, SERVER_AGENT_CONTEXT, ...(notes === null ? [] : [agentNotesPrompt(notes)])].join('\n\n');
+  };
 
   /**
    * Month-to-date token usage vs the configured caps. `userIsAdmin` + `since` are hoisted by the
@@ -269,10 +278,10 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
     if (!capabilities.includes('content:read')) capabilities.unshift('content:read');
 
     const provider = resolved.provider;
-    const instructions = await deps.getAgentInstructions();
+    const instructions = await agentInstructions(ctx);
     // The system prompt stays the same for the whole conversation, so it and the history after it keep hitting
     // the prompt cache; what the user is looking at changes per message, so it rides on the user turn.
-    const system = `${instructions}\n\n${SERVER_AGENT_CONTEXT}\n\n${ON_PAGE_CHAT_STYLE}`;
+    const system = `${instructions}\n\n${ON_PAGE_CHAT_STYLE}`;
 
     const conversationId = body.conversationId ?? randomUUID();
     const claim = conversations.begin(conversationId, ctx.userId, ctx.projectId);
@@ -493,7 +502,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         await deps.aiUsageRepo.record(ctx.userId, ctx.projectId, resolved.provider.model, usage);
         if (await overQuota(ctx, userIsAdmin, since, resolved)) throw new Error('AI quota exhausted for this month');
       };
-      const system = `${await deps.getAgentInstructions()}\n\n${SERVER_AGENT_CONTEXT}`;
+      const system = await agentInstructions(ctx);
       try {
         const gen = runCloneOrchestration({
           provider: resolved.provider,
@@ -593,7 +602,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         await deps.aiUsageRepo.record(ctx.userId, ctx.projectId, resolved.provider.model, usage);
         if (await overQuota(ctx, userIsAdmin, since, resolved)) throw new Error('AI quota exhausted for this month');
       };
-      const system = `${await deps.getAgentInstructions()}\n\n${SERVER_AGENT_CONTEXT}`;
+      const system = await agentInstructions(ctx);
       // pageId → human label (title, else slug, else "home") for the JSON summary.
       const labels = new Map(pages.map((p) => [p.pageId, p.title || p.slug || 'home']));
       const results: { pageId: string; label: string; passed: boolean; rounds: number }[] = [];

@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSitewrightMcpServer, normalizePutData, parseJsonText, absolutizeInstanceUrls, revisionPage } from '../src/server.js';
 import { SitewrightApiError, type Scope, type SitewrightClient } from '../src/client.js';
 import type { BridgeAuth } from '../src/auth.js';
-import { MCP_TOOL_CATALOG, DEFAULT_AGENT_INSTRUCTIONS, GUIDE_TOPICS, AGENT_GUIDES, COMPONENT_CATALOG, RENAMED_TOOLS } from '@sitewright/schema';
+import { MCP_TOOL_CATALOG, DEFAULT_AGENT_INSTRUCTIONS, GUIDE_TOPICS, AGENT_GUIDES, COMPONENT_CATALOG, RENAMED_TOOLS, AGENT_NOTES_ABOUT, AGENT_NOTES_MAX } from '@sitewright/schema';
 
 const page = { id: 'home', path: '', title: 'Home' };
 
@@ -2423,6 +2423,53 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     const res = await mcp.callTool({ name: 'get_scope', arguments: {} });
     expect(res.isError).toBeFalsy();
     expect(text(res)).toContain('"projectId":"p"');
+  });
+
+  describe("get_scope and the project's notes for agents", () => {
+    const scopeWith = async (getContent: () => Promise<unknown>, scope = readScope) => {
+      const client = fakeClient({ getContent: vi.fn(getContent) });
+      const res = await (await connect(client, scope)).callTool({ name: 'get_scope', arguments: {} });
+      expect(res.isError).toBeFalsy();
+      return { client, scope: JSON.parse(text(res)) as Record<string, unknown> };
+    };
+
+    it('returns them, saying what they are and what they cannot do', async () => {
+      const { client, scope } = await scopeWith(async () => ({ text: '  Say "guests", never "customers".\n' }));
+      expect(calls(client).getContent).toHaveBeenCalledWith('agent_notes', 'agent_notes');
+      expect(scope.projectNotes).toEqual({ about: AGENT_NOTES_ABOUT, text: 'Say "guests", never "customers".' });
+      expect(AGENT_NOTES_ABOUT).toMatch(/never outrank what the user asks/);
+    });
+
+    it('leaves them out when there are none: not written yet, blank, or a server that does not know them', async () => {
+      for (const answer of [async () => ({ text: ' \n ' }), async () => Promise.reject(new SitewrightApiError(404, 'unknown content kind: agent_notes'))]) {
+        const { scope } = await scopeWith(answer);
+        expect(scope).toMatchObject({ authenticated: true, projectId: 'p' });
+        expect(Object.keys(scope).filter((k) => k.startsWith('projectNotes'))).toEqual([]);
+      }
+    });
+
+    it('a failed read is said, and the rest of the answer still arrives', async () => {
+      const { scope } = await scopeWith(async () => Promise.reject(new SitewrightApiError(503, 'the database is busy')));
+      expect(scope).toMatchObject({ authenticated: true, projectId: 'p', projectNotesError: expect.stringContaining('the database is busy') as unknown });
+      expect(scope).not.toHaveProperty('projectNotes');
+    });
+
+    it('does not ask for what the connection may not read', async () => {
+      const { client, scope } = await scopeWith(async () => ({ text: 'x' }), { ...readScope, capabilities: ['publish'] });
+      expect(calls(client).getContent).not.toHaveBeenCalled();
+      expect(scope).not.toHaveProperty('projectNotes');
+    });
+  });
+
+  it('put_content writes the notes without adding an id, and says their shape when they are refused', async () => {
+    const client = fakeClient();
+    const w = await connect(client, ALL_CAPS);
+    await w.callTool({ name: 'put_content', arguments: { kind: 'agent_notes', id: 'agent_notes', data: { text: 'x' } } });
+    expect(calls(client).putContent).toHaveBeenCalledWith('agent_notes', 'agent_notes', { text: 'x' }, { merge: undefined, receipt: true });
+    const refusing = fakeClient({ putContent: vi.fn(async () => Promise.reject(new SitewrightApiError(400, 'invalid content'))) });
+    const res = await (await connect(refusing, ALL_CAPS)).callTool({ name: 'put_content', arguments: { kind: 'agent_notes', id: 'agent_notes', data: { notes: 'x' } } });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toContain(`at most ${AGENT_NOTES_MAX} characters`);
   });
 
   it('list_pages forwards to listContent(page)', async () => {

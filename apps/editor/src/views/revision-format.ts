@@ -52,4 +52,5 @@ export const KIND_LABEL: Record<string, string> = {
   imagemap: 'Image map',
   settings: 'Settings',
   booking: 'Booking',
+  agent_notes: 'Notes for agents',
 };

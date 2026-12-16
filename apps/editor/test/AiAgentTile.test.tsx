@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { AiConfigView } from '@sitewright/schema';
 
-const api = vi.hoisted(() => ({ getAiConfig: vi.fn(), setAiBuiltIn: vi.fn(), putAiConfig: vi.fn(), deleteAiConfig: vi.fn(), testAiConfig: vi.fn() }));
-vi.mock('../src/api', () => ({ api }));
+const api = vi.hoisted(() => ({ getAiConfig: vi.fn(), setAiBuiltIn: vi.fn(), putAiConfig: vi.fn(), deleteAiConfig: vi.fn(), testAiConfig: vi.fn(), getAgentNotes: vi.fn() }));
+vi.mock('../src/api', () => ({ api, ApiError: class ApiError extends Error {} }));
 
 import { AiAgentTile, aiAgentStatus } from '../src/views/settings/AiAgentTile';
 
@@ -11,6 +11,7 @@ const own: AiConfigView = { id: 'ai-config', enabled: true, provider: 'anthropic
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
+  api.getAgentNotes.mockResolvedValue({ item: { text: '' } });
 });
 
 describe('the AI Agent tile', () => {
@@ -34,6 +35,17 @@ describe('the AI Agent tile', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: "Use the platform's built-in agent on this project" })).toBeChecked());
   });
 
+  it('says a failed switch in place of a row, so the tile never holds more than its four', async () => {
+    api.getAiConfig.mockResolvedValue({ aiConfig: own, canSetBuiltIn: true });
+    api.setAiBuiltIn.mockRejectedValue(new Error('the server said no'));
+    render(<AiAgentTile projectId="p1" />);
+    expect(await screen.findByText('Anthropic')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: "Use the platform's built-in agent on this project" }));
+    expect(await screen.findByText('the server said no')).toBeInTheDocument();
+    expect(screen.queryByText('Anthropic')).toBeNull();
+    expect(screen.getByRole('button', { name: "Edit this project's notes for agents" })).toBeInTheDocument();
+  });
+
   it("opens the project's own agent settings, for every writer", async () => {
     api.getAiConfig.mockResolvedValue({ aiConfig: null, canSetBuiltIn: false });
     render(<AiAgentTile projectId="p1" />);
@@ -47,6 +59,8 @@ describe('the AI Agent tile', () => {
     render(<AiAgentTile projectId="p1" />);
     expect(await screen.findByText('Unavailable')).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
+    // The notes are for agents the user connects too, so they do not depend on the platform's AI settings.
+    expect(screen.getByRole('button', { name: "Edit this project's notes for agents" })).toBeEnabled();
   });
 
   it('summarises what answers on the tile', () => {

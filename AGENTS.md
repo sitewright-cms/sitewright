@@ -42,7 +42,8 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md): plan, TDD, code and security review, 
 task off `origin/main`, conventional commits. Releases: [RELEASING.md](RELEASING.md).
 
 - No formatter config exists. Never run prettier.
-- Tests remove every temp dir they create. Never assert on `os.tmpdir()`; other test files share it.
+- Each vitest run gets its own TMPDIR (`apps/api/test/global-setup.ts`). The run fails if a test leaves
+  an `sw-*` entry in the real temp dir. Never assert on `os.tmpdir()`, because other test files share it.
 - An absence assertion needs a presence guard: a broken template in preview serves an error page instead of throwing.
 - Test pages through the real render.
 - Money: use `toBeCloseTo(x, 6)`. The default precision also matches 0.

@@ -591,6 +591,40 @@ async function copyMedia(
 }
 
 /**
+ * Which file of a font the PAGES should name for a face: the first one of that font with the same bytes.
+ *
+ * Google serves a variable font as one file for every weight, and the library keeps a copy per weight
+ * (`inter-400.woff2`, `inter-700.woff2`). Two addresses are two downloads, so a page with a regular text and
+ * a bold heading fetched the same 40 KB twice. One address is fetched once; each weight still has its own
+ * `@font-face` rule, which is what makes the browser draw that weight from the shared file.
+ *
+ * Every file is still copied (copyMedia): the site's own CSS may name any of them. Google fonts only: an uploaded
+ * font is as many different files as were uploaded, and reading those (5 MB each) on every build finds nothing.
+ */
+async function sharedFontFiles(
+  media: readonly MediaAsset[],
+  readMedia: (assetId: string, file: string) => Promise<Buffer>,
+): Promise<(assetId: string, file: string) => string> {
+  const shared = new Map<string, string>();
+  for (const asset of media) {
+    if (asset.kind !== 'font' || asset.source !== 'google' || asset.files.length < 2) continue;
+    const firstWith = new Map<string, string>();
+    for (const { file } of asset.files) {
+      const bytes = await readMedia(asset.id, file).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== 'ENOENT') throw err; // a missing file is tolerable, as in copyMedia; a failing disk is not
+        return undefined;
+      });
+      if (!bytes) continue;
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      const first = firstWith.get(digest);
+      if (first === undefined) firstWith.set(digest, file);
+      else shared.set(`${asset.id}/${file}`, first);
+    }
+  }
+  return (assetId, file) => shared.get(`${assetId}/${file}`) ?? file;
+}
+
+/**
  * Generates a static site for a project bundle: one `index.html` per page, rendered by
  * the pure `@sitewright/blocks` renderer. Drafts are excluded (published build).
  * Pure Node — no Astro toolchain — so it runs inside the single API container.
@@ -1207,6 +1241,7 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
       report({ phase: 'media' });
       await copyMedia(tmp, media, opts.readMedia, alias, opts.mediaFilePath);
     }
+    const fontFile = opts.readMedia ? await sharedFontFiles(media, opts.readMedia) : (_assetId: string, file: string) => file;
 
     // Favicon / PWA icon set + Web App Manifest, derived ONCE from the single Corporate-Identity
     // `icon` (favicon.ico + 32px PNG + apple-touch-180 + manifest 192/512/maskable). Best-effort:
@@ -1641,7 +1676,7 @@ export async function buildSite(input: BuildSiteOptions): Promise<ReleaseManifes
           lang: pageLocale,
           // Images AND fonts resolve through ONE page-relative resolver (a font's @font-face uses
           // this too) so the export is portable + self-hosted (never a font CDN). Flat: `<alias>-<file>`.
-          mediaUrl: (asset, file) => `${assetRoot}${flatMediaName(alias(asset.id), file)}`,
+          mediaUrl: (asset, file) => `${assetRoot}${flatMediaName(alias(asset.id), fontFile(asset.id, file))}`,
           seo: {
             // The page title IS the document/og title (renderDocument resolves it from page.title).
             description: page.description,

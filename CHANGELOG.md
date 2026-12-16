@@ -49,6 +49,9 @@ The running version of an instance is reported at `GET /version` (baked into the
   project's own content, so a site kept showing as up to date while a changed library snippet waited to be published.
   Only sites that render the edited item are marked. The daily rebuild asks the same question, so it waits for a
   deploy on those sites, as it does after any other unpublished change.
+- **A variable font is downloaded once.** Many Google fonts are one file for all weights, but a published page named a
+  copy per weight, so a visitor loaded the same 40 to 50 KB for the text and again for the headings. Pages now name one
+  file for identical copies. Existing sites get this at their next publish.
 - **An entrance keeps its fade next to a hover effect.** An element with `data-sw-animation` whose own CSS said
   `transition: transform …` slid in without fading. It now fades at the entrance's pace, and the hover keeps its own.
 - **The menu button of the built-in navigation is three lines again**, not a dark square with lines cut out. New

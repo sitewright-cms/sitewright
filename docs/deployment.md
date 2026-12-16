@@ -279,7 +279,7 @@ not try.** You *can* stop it reaching your private network, and that is worth do
 ### Why a destination allowlist does not work here
 
 Fetching arbitrary URLs is a product feature, not an accident. The website importer exists to crawl
-a site you name; `import_media` (also callable as `import_image`) fetches a file URL you give it; deploy targets and per-project SMTP
+a site you name; `import_media` fetches a file URL you give it; deploy targets and per-project SMTP
 point at hosts your clients choose. Any allowlist wide enough to keep those working is wide enough to
 carry data out of, and a compromised dependency could simply use the importer rather than opening its
 own socket. Egress filtering is a real control against a *fixed* set of destinations — this workload

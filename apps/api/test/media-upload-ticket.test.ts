@@ -11,7 +11,7 @@ import { registerAccount } from '../src/repo/accounts.js';
 /**
  * UPLOAD TICKETS — how an MCP agent gets a LOCAL file into the media library.
  *
- * The agent has files on its own disk and no way to hand one over: `import_image` takes a PUBLIC url
+ * The agent has files on its own disk and no way to hand one over: `import_media` takes a PUBLIC url
  * the SERVER fetches, and the multipart route needs the bearer token, which the MCP client holds and
  * the model never sees. Base64 in a tool argument fails on arithmetic — the MODEL would have to emit
  * the bytes, ~370k tokens for a 1MB image. So: mint a one-shot URL, curl the file to it.

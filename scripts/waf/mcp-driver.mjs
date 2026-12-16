@@ -174,7 +174,7 @@ await call('preview_page', { page: { id: 'waf-agent-page' }, screenshot: true, v
 // Media: inline SVG, a ticket upload (bytes PUT like `curl -T`), import by URL, alt text.
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><style>.a{fill:#0af}</style><rect class="a" width="64" height="64" rx="12"/><path d="M16 32h32M32 16v32" stroke="#fff" stroke-width="6"/></svg>`;
 const up = await call('upload_media', { filename: 'logo-mark.svg', content_base64: Buffer.from(svg).toString('base64'), alt: 'Acme logo' });
-const ticket = await call('create_media_upload', { filename: 'team-photo.jpg', folder: 'photos' });
+const ticket = await call('upload_media', { folder: 'photos' });
 const jpeg = Buffer.from(
   '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKAAH//Z',
   'base64',
@@ -186,14 +186,14 @@ if (uploadUrl) {
   target.host = new URL(WAF).host;
   // `curl -T file URL` sends no content type; many clients send the file's.
   for (const ct of [undefined, 'image/jpeg']) {
-    const t2 = ct ? await call('create_media_upload', { filename: `team-photo-${ct.split('/')[1]}.jpg` }) : null;
+    const t2 = ct ? await call('upload_media', {}) : null;
     const u = ct ? new URL(t2?.uploadUrl ?? t2?.url ?? t2?.tickets?.[0]?.url, WAF) : target;
     u.host = new URL(WAF).host;
     const res = await fetch(u, { method: 'PUT', headers: ct ? { 'content-type': ct } : {}, body: jpeg });
     uploads.push(`${ct ?? '(none)'} → ${res.status}`);
   }
-} else console.error(`  no upload link in the create_media_upload result (keys: ${Object.keys(ticket ?? {}).join(', ')})`);
-await call('import_image', { url: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=1600&q=80&fm=jpg', alt: 'Team at work' });
+} else console.error(`  no upload link in the upload_media result (keys: ${Object.keys(ticket ?? {}).join(', ')})`);
+await call('import_media', { url: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=1600&q=80&fm=jpg', alt: 'Team at work' });
 await call('search_stock_images', { provider: 'all', query: 'team meeting office' });
 const upId = up?.id ?? up?.asset?.id;
 if (upId) await call('set_media_alt', { items: [{ id: upId, alt: 'Acme logo mark — a plus on blue' }] });

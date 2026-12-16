@@ -118,7 +118,7 @@ test('an agent can replace a large file through a ticket pinned to that asset', 
   const { ctx, base } = await newProject(playwright, baseURL!);
   const asset = await upload(ctx, base, 'photo.jpg', 'image/jpeg', JPEG_32X16);
 
-  // The two-step lane `create_media_replace` drives: mint, then send the bytes to the one-shot URL.
+  // The two-step lane `replace_media` drives: mint, then send the bytes to the one-shot URL.
   const mint = await ctx.post(`${base}/media/upload-ticket`, { data: { replaceAssetId: asset.id } });
   expect(mint.status(), await mint.text()).toBe(201);
   const { uploadPath } = await mint.json();

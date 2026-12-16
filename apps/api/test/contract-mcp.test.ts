@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSitewrightMcpServer, SitewrightClient, type BridgeAuth, type Scope, type ScopeHolder } from '@sitewright/mcp';
+import { RENAMED_TOOLS } from '@sitewright/schema';
 import { expectContract } from './contract-helpers.js';
 
 /**
@@ -60,6 +61,17 @@ describe('contract: MCP tools', () => {
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
     expectContract('mcp-tools-member.json', surface);
+  });
+
+  // Names that are no longer listed because their tool was folded into another one. Still a promise: a call
+  // to one must keep reaching the tool that replaced it (packages/mcp tests that each of them does).
+  it('matches the committed map of renamed tools, each pointing at a tool that is listed', async () => {
+    const names = new Set((await listTools()).map((t) => t.name));
+    for (const [old, now] of RENAMED_TOOLS) {
+      expect(names.has(now), `${old} → ${now}`).toBe(true);
+      expect(names.has(old), old).toBe(false);
+    }
+    expectContract('mcp-tools-renamed.json', Object.fromEntries([...RENAMED_TOOLS].sort(([a], [b]) => a.localeCompare(b))));
   });
 
   it('offers login and orientation before a connection exists', async () => {

@@ -197,7 +197,7 @@ DESIGN TOKENS — where a reusable value LIVES. \`identity.colors\`/\`spacing\`/
 put_content("settings","settings",{ identity:{ cssTokens:{ "grad-hero":"linear-gradient(135deg,#06f,#0cf)", "z1":"0 2px 5px rgba(0,0,0,.2)", "ease-out":"cubic-bezier(.16,1,.3,1)" } } }, merge:true)
 then use var(--sw-grad-hero) / var(--sw-z1) anywhere CSS is allowed (criticalCss, a <style> block, an inline style, a Tailwind arbitrary value like [box-shadow:var(--sw-z1)]). Define a repeated value ONCE here rather than retyping the literal on every page or burying it in criticalCss where nothing validates it. cssTokens generate NO utility class (they are values, not roles) — always reach them through var(). A token may reference another (var(--sw-color-primary), color-mix(), calc()); url() and the other resource-fetching functions are REJECTED, so images belong in the media library.
 
-FONTS — set them in identity.typography, never with a fonts.googleapis.com <link> or @import. A slot is { source, family, weight, assetId? }: source:"system" takes a generic keyword (sans-serif / serif / monospace) or a NAMED web-safe face ("Georgia"); source:"asset" + assetId renders a self-hosted font from the media library. A THIRD face beside heading and body (an accent or a code face) is a NAMED slot of the same shape: identity.typography.named.<name> → class font-<name> (heading/body/sans/serif/mono are reserved — e.g. "code"); typography.fontFamilies only NAMES a family and ships no file. ★ source:"google" (or "local") is a LEGACY value that silently DEGRADES to a system slot of the same name — the text falls back to a generic face and nothing errors. A Google family: search_google_fonts("playfair") → select_google_font({ family:"Playfair Display", weights:[400,700] }) (downloaded once, self-hosted — a published page never contacts Google) → put_content("settings","settings",{ identity:{ typography:{ heading:{ source:"asset", assetId:<the returned id>, family:"Playfair Display", weight:700 } } } }, merge:true). Your OWN font files: create_media_upload / upload_media with family, weight, style (normal|italic) and fallback — without them a dropped Inter-Bold.woff2 is recorded as family "Inter-Bold" at weight 400 — one ticket per weight. One already uploaded wrong: set_font_metadata (face picks the file when a font holds several). A slot renders the ASSET's family and faces, so a correction needs no slot change.
+FONTS — set them in identity.typography, never with a fonts.googleapis.com <link> or @import. A slot is { source, family, weight, assetId? }: source:"system" takes a generic keyword (sans-serif / serif / monospace) or a NAMED web-safe face ("Georgia"); source:"asset" + assetId renders a self-hosted font from the media library. A THIRD face beside heading and body (an accent or a code face) is a NAMED slot of the same shape: identity.typography.named.<name> → class font-<name> (heading/body/sans/serif/mono are reserved — e.g. "code"); typography.fontFamilies only NAMES a family and ships no file. ★ source:"google" (or "local") is a LEGACY value that silently DEGRADES to a system slot of the same name — the text falls back to a generic face and nothing errors. A Google family: search_google_fonts("playfair") → select_google_font({ family:"Playfair Display", weights:[400,700] }) (downloaded once, self-hosted — a published page never contacts Google) → put_content("settings","settings",{ identity:{ typography:{ heading:{ source:"asset", assetId:<the returned id>, family:"Playfair Display", weight:700 } } } }, merge:true). Your OWN font files: upload_media with family, weight, style (normal|italic) and fallback — without them a dropped Inter-Bold.woff2 is recorded as family "Inter-Bold" at weight 400 — one ticket per weight. One already uploaded wrong: set_font_metadata (face picks the file when a font holds several). A slot renders the ASSET's family and faces, so a correction needs no slot change.
 A font or SVG referenced from CSS — website.criticalCss, a <style> block — DOES ship with the published site when its url() is ROOT-RELATIVE, exactly the \`url\` list_media returns: url(/media/<project-slug>/<id>-<file>). Publish rewrites those to the bundled copy. An ABSOLUTE https://<host>/media/… url is not rebased and breaks once deployed. For a site-wide face prefer a slot over a hand-written @font-face.
 
 COLOUR. Stay TOKEN-ONLY (base-100/200/300, base-content, primary, primary-content, …) so light AND dark both work; a strategy that needs more hues adds them as custom identity.colors keys (→ bg-<key>, text-<key>). Whatever the strategy, ONE colour leads the calls to action. Text on a coloured band uses that band's -content token (bg-primary text-primary-content); keep long reading text on base surfaces. Secondary text = text-base-content/70. Gradients only on always-coloured elements (an accent shape, a band), e.g. bg-gradient-to-br from-primary to-secondary.
@@ -531,15 +531,15 @@ media url in \`source\`:
   at the preview it returns before you place it.
 - BY URL: import_media with a public https URL (downloaded + optimized, follows redirects). It takes ANY
   file the File Manager takes, not just images — see VIDEO / AUDIO / PDF / FONT FROM A URL below.
+- FROM YOUR OWN DISK: upload_media → a one-shot uploadUrl you send the file to yourself
+  (curl -T ./photo.jpg "<uploadUrl>?filename=photo.jpg"). Two steps because the bytes must NOT travel
+  through the conversation — as base64 a 1MB image is ~370k tokens. Always pass ?filename=.
 - FROM YOUR OWN DISK, SMALL (<=256KB — an SVG logo, an icon, a favicon): upload_media with the bytes
   inline as base64 ({ filename, content_base64, folder? }). One call, no shell needed.
-- FROM YOUR OWN DISK, LARGER: create_media_upload → a one-shot uploadUrl you send the file to yourself
-  (curl -T ./photo.jpg "<uploadUrl>?filename=photo.jpg"). Two steps because past ~256KB the bytes must
-  NOT travel through the conversation — as base64 a 1MB image is ~370k tokens. Always pass ?filename=.
   ★ CANNOT REACH the uploadUrl from where you run commands (a sandbox that only reaches allowlisted
   domains — claude.ai's code execution refuses the instance's host while every tool call still works)?
   Do NOT retry and do NOT hotlink: follow the ticket's \`ifUnreachable\` — a file up to 256KB goes inline
-  with upload_media; anything bigger, ask the user to upload it in THIS project's File Manager (it names
+  (content_base64); anything bigger, ask the user to upload it in THIS project's File Manager (it names
   the project) and tell you when done, then find it with list_media. A file at a public URL needs no
   upload at all: import_media.
   Each ticket is single-use and expires in 10 minutes. MANY FILES → ONE call: count:N (up to 50)
@@ -551,15 +551,15 @@ media url in \`source\`:
 
 ALT TEXT LIVES ON THE ASSET. {{sw-image}} falls back to it (then to the bare filename) and a
 {{#sw-folder}} gallery binds it as {{alt}}, so a library uploaded without alts publishes every gallery
-photo with alt="". Set it as the file goes in (alt / alts on create_media_upload — "" in alts skips
-that file — alt on upload_media and import_stock_image), or later for many at once with
+photo with alt="". Set it as the file goes in (alt, or alts for a batch, on upload_media — "" in alts skips
+that file — alt on import_media and import_stock_image), or later for many at once with
 set_media_alt({ items:[{ id, alt }] }) — up to 200 per call, "" clears one; move_media sets a single
 one. Describe what the picture SHOWS, in the page's language. A purely DECORATIVE use is marked where
 it is used — alt="" on the tag, e.g. {{sw-image url alt=""}} — since the same photo can be content on
 another page.
 
-SWAPPING AN IMAGE THAT IS ALREADY IN USE — use replace_media (or create_media_replace past 256KB),
-NOT a fresh upload. An upload always mints a NEW id, so the old url keeps serving the old picture and
+SWAPPING AN IMAGE THAT IS ALREADY IN USE — use replace_media (a ticket like upload_media's, or
+inline up to 256KB), NOT a fresh upload. An upload always mints a NEW id, so the old url keeps serving the old picture and
 you are left to find and repoint every reference — page \`source\`, page \`data\` (a card_image rendered
 by the PARENT), dataset entries, and the \`website.mainNav\`/\`footer\`/\`bottom\` chrome slots, which is
 why an asset can appear on pages that never mention it. Miss one and that page silently keeps the old
@@ -575,7 +575,7 @@ font (pass family/weight/style/fallback, else it is named after the file at 400)
 served playable, a PDF, document or archive as a download (each up to 200MB when the URL names its
 extension — .mp4, .pdf, .zip…; a URL with NO extension is held to 15MB, though it still gets the right
 extension from its type). A 413 is NOT a dead end and NOT a reason to hotlink —
-download the file yourself and push it through create_media_upload (one-shot ticket, 200MB), then
+download the file yourself and push it through upload_media (one-shot ticket, 200MB), then
 reference the returned /media url. Store a video as a REAL player (<video controls poster="…"
 data-src="/media/…">, per the lazy rules above), never as a link to the source site: a hotlinked asset
 dies the moment the original changes, and a clone that points at the site it copied is not
@@ -1626,7 +1626,7 @@ PORT CHECKLIST (per page — preserve the layout at every step):
    cards are not identical, names fields after the markup and splits text at inline elements.)
    If you inherit generically-named datasets from an older import,
    rename_dataset gives them meaningful slugs — it CASCADES (rewrites every entry + page/template
-   reference in one step) — and delete_content_bulk({kind:"dataset", ids:[…]}) clears the junk in one
+   reference in one step) — and delete_content({kind:"dataset", ids:[…]}) clears the junk in one
    call instead of one delete per id. A dataset
    slug is a Handlebars PATH (dataset.<slug>), so it must be an UNDERSCORE identifier — name it
    "faq_passengers", NEVER "faq-passengers" (a hyphen parses as subtraction and breaks the loop; the tool
@@ -1704,7 +1704,7 @@ PORT CHECKLIST (per page — preserve the layout at every step):
    create_media_folder, move_media (re-file + rename one asset), rename_media_folder, and delete_media
    (bin an orphaned file — RECOVERABLE for 90 days in the File Manager Recycle Bin; needs the
    content:delete capability; if you lack it, move the file to an \`Unused\` folder instead). For MANY files
-   use move_media_bulk / delete_media_bulk — one call per 200 ids, not one per file. Moving/renaming
+   pass \`ids\` to move_media / delete_media — one call per 200 ids, not one per file. Moving/renaming
    is SAFE — it only changes the folder TAG, and the \`/media/...\` URL is content-addressed + stable, so page
    references never break (only delete_media removes an asset — and only from the NEXT publish). End state:
    a tree a human dev reads at a glance, with no \`imported/\` left.
@@ -2414,8 +2414,7 @@ export const MCP_TOOL_CATALOG: readonly McpToolMeta[] = [
   { name: 'put_content', description: "Create or replace a content entity of the given kind (`merge:true` PATCHES settings, a page or an entry). Returns a RECEIPT — { kind, id, bytes, created, changed } — not the entity.", capability: 'content:write' },
   { name: 'patch_critical_css', description: "Add or change site CSS WITHOUT re-sending the whole stylesheet. A named `block` UPSERTS (repeated edits replace, not duplicate); no block appends; empty css + block removes. Returns a receipt, never the sheet.", capability: 'content:write' },
   { name: 'patch_text', description: "Find-and-replace inside ONE long text field without re-sending it: a page/template/snippet `source`, a settings chrome slot (website.mainNav/footer/sidebarLeft/sidebarRight/bottom) or website.criticalCss. Each `old` must match exactly once (or all:true); all-or-nothing; validated like a full save. Returns a receipt.", capability: 'content:write' },
-  { name: 'delete_content', description: "Delete a content entity by kind + id.", capability: 'content:delete' },
-  { name: 'delete_content_bulk', description: "Delete MANY entities of one kind in ONE call ({ kind, ids }, up to 200). Partial success is reported per id. Use it for import clean-up instead of looping delete_content.", capability: 'content:delete' },
+  { name: 'delete_content', description: "Delete content of one kind: `id` for one entity, or `ids` (up to 200) for many in one call, with partial success reported per id. Use `ids` for import clean-up.", capability: 'content:delete' },
   { name: 'add_language', description: "Add a translation-target language — atomically registers the locale AND scaffolds an inherited translated page for every existing page. The only correct way to add a language.", capability: 'content:write' },
   { name: 'remove_language', description: "Remove a translation-target language: drops the locale, cascade-deletes its whole page subtree and takes its version out of every dataset entry (kept in each entry's history; the default language can't be removed).", capability: 'content:delete' },
   { name: 'list_revisions', description: "List a content entity's revision history, 10 at a time (newest first: id, op, who, when); next.before pages back.", capability: 'content:read' },
@@ -2423,30 +2422,40 @@ export const MCP_TOOL_CATALOG: readonly McpToolMeta[] = [
   { name: 'import_stock_image', description: "Import a stock photo into the project (downloaded, optimized, self-hosted with attribution).", capability: 'content:write' },
   { name: 'get_image_generation', description: "Whether AI image generation is switched on for the project (the agency switches it, in the editor), its models with what an image costs, and today's allowance.", capability: 'content:read' },
   { name: 'generate_image', description: "Generate an image with an AI model into the media library, marked as AI-generated — only when the person asks for one, and while the project's switch is on.", capability: 'content:write' },
-  { name: 'import_media', description: "Import ANY file from a public https URL into the media library — the server downloads and self-hosts it and stores it as an upload would: images optimized (15MB), SVG sanitized, fonts usable (family/weight/style/fallback), video/audio playable, PDFs, documents and archives as downloads (200MB when the URL names the extension; 15MB without one). A media URL of this instance itself (another project's file) is copied from storage at full size. A 413 is not a dead end — download the file and use create_media_upload. Never leave an asset hotlinked because an import failed.", capability: 'content:write' },
-  { name: 'import_image', description: "Same tool as import_media, under its original name (any file by public https URL, self-hosted). Prefer import_media.", capability: 'content:write' },
-  { name: 'create_media_upload', description: "Upload LARGE local files (on YOUR disk): returns one-shot uploadUrls to send the files to yourself (curl -T), so the bytes never enter the conversation. `count` mints up to 50 tickets in one call; `alt` (one file) or `alts` (one per ticket) set alt text; family/weight/style/fallback describe a font. Use import_media when the file is already at a public URL; upload_media for something small. If the uploadUrl is unreachable from your sandbox, follow the ticket's ifUnreachable (the user uploads in the project's File Manager).", capability: 'content:write' },
-  { name: 'upload_media', description: "Upload a SMALL local file (<=256KB) by sending its bytes inline as base64 — one call, no shell; takes the same alt and font metadata as create_media_upload. Anything bigger: create_media_upload.", capability: 'content:write' },
-  { name: 'replace_media', description: "REPLACE an existing asset's bytes IN PLACE (<=256KB inline base64), keeping its id and URL — so every page, entry and chrome slot pointing at it shows the new file with nothing to repoint. Use this for \"swap this logo/photo/PDF\", NOT a fresh upload (which mints a new id and leaves every reference behind). Same extension only; fonts cannot be replaced. The old bytes go to the Recycle Bin; the receipt's `previous` shows whether the aspect ratio changed. Anything bigger: create_media_replace.", capability: 'content:write' },
-  { name: 'create_media_replace', description: "Replace a LARGE local file in place: returns a one-shot uploadUrl, pinned to that asset, which you send the file to yourself (curl -T). The ticket lane for replace_media.", capability: 'content:write' },
+  { name: 'import_media', description: "Import ANY file from a public https URL into the media library — the server downloads and self-hosts it and stores it as an upload would: images optimized (15MB), SVG sanitized, fonts usable (family/weight/style/fallback), video/audio playable, PDFs, documents and archives as downloads (200MB when the URL names the extension; 15MB without one). A media URL of this instance itself (another project's file) is copied from storage at full size. A 413 is not a dead end — download the file and use upload_media. Never leave an asset hotlinked because an import failed.", capability: 'content:write' },
+  { name: 'upload_media', description: "Upload local files (on YOUR disk): returns one-shot uploadUrls to send the files to yourself (curl -T), so the bytes never enter the conversation. `count` mints up to 50 in one call; `alt` (one file) or `alts` (one per ticket) set alt text; family/weight/style/fallback describe a font. A SMALL file (<=256KB) can go inline in one call: `filename` + `content_base64`. Use import_media when the file is already at a public URL. If the uploadUrl is unreachable from your sandbox, follow the response's ifUnreachable.", capability: 'content:write' },
+  { name: 'replace_media', description: "REPLACE an existing asset's bytes IN PLACE, keeping its id and URL — so every page, entry and chrome slot pointing at it shows the new file with nothing to repoint. Use this for \"swap this logo/photo/PDF\", NOT a fresh upload (which mints a new id and leaves every reference behind). Returns a one-shot uploadUrl pinned to that asset, or takes a small file (<=256KB) inline. Same extension only; fonts cannot be replaced. The old bytes go to the Recycle Bin; the receipt's `previous` shows whether the aspect ratio changed.", capability: 'content:write' },
   { name: 'import_website', description: "Crawl + import a public website URL into this project (server renders the live page, follows embed wrappers, self-hosts images + fonts, creates the imported swImport scaffold) — the FIRST step of cloning a site from a URL. ASYNC: it returns a jobId immediately; poll import_status. It creates NO datasets — you author every collection yourself. renderMode:'always' when the import comes back missing JS-built chrome.", capability: 'content:write' },
   { name: 'import_status', description: "Poll a website import started by import_website: running | done | failed, the latest progress line, and the report once finished. Never start a second import while one is running.", capability: 'content:write' },
   { name: 'create_media_folder', description: "Create an (empty) media folder + any missing ancestors.", capability: 'content:write' },
   { name: 'rename_media_folder', description: "Rename or move a media folder (re-roots the subtree + re-files every asset under it).", capability: 'content:write' },
-  { name: 'move_media', description: "Move, rename and/or describe a single media asset (folder re-files it; filename sets its display name; alt sets its alt text, \"\" clears it).", capability: 'content:write' },
+  { name: 'move_media', description: "Re-file media assets into a folder: `id` for one, or `ids` (up to 200, partial success reported per id) for many in one call. For ONE asset it also renames (`filename`) and sets the alt text (`alt`). The URL is unchanged.", capability: 'content:write' },
   { name: 'set_media_alt', description: "Set the alt text of MANY media assets in one call (items: [{ id, alt }], up to 200; partial success reported per id). Folder galleries and {{sw-image}} read the asset's alt — use this so they stop shipping alt=\"\".", capability: 'content:write' },
   { name: 'set_font_metadata', description: "Correct an uploaded FONT asset's family / fallback / weight / style (an upload guesses family from the filename and weight 400). `face` picks the file on a multi-face font. Typography using the asset renders the correction; URLs do not change.", capability: 'content:write' },
   { name: 'select_google_font', description: "Self-host a Google font family's weights as a font media asset (downloaded once server-side; a published page never loads Google), then reference it from identity.typography as { source:'asset', assetId, family, weight }.", capability: 'content:write' },
   { name: 'transform_image', description: "Rotate (90/180/270) and/or crop an image. IN PLACE by default — the id and URL are unchanged, so every reference keeps working; use it to CORRECT a photograph. Pass saveAs to write a new asset instead. Rotation applies before the crop.", capability: 'content:write' },
-  { name: 'move_media_bulk', description: "Re-file MANY assets into one folder in a single call (partial success reported per id). Use instead of looping move_media.", capability: 'content:write' },
-  { name: 'delete_media', description: "Bin a media asset (RECOVERABLE 90 days via the File Manager Recycle Bin) — prune orphaned files. It's excluded from the next publish; ensure nothing references it.", capability: 'content:delete' },
-  { name: 'delete_media_bulk', description: "Bin MANY media assets in one call (up to 200; partial success reported per id) — RECOVERABLE 90 days. Use instead of looping delete_media to prune orphaned files.", capability: 'content:delete' },
+  { name: 'delete_media', description: "Bin media assets, `id` for one or `ids` (up to 200, partial success reported per id) for many — RECOVERABLE 90 days via the File Manager Recycle Bin. They are excluded from the next publish; ensure nothing references them.", capability: 'content:delete' },
   { name: 'rename_dataset', description: "Rename a dataset's slug (underscore identifier) AND/OR its display name — CASCADES to entries, every source (page/template/snippet/chrome slot), reference fields, data files and its <slug>_<locale> copies so nothing keeps the old slug.", capability: 'content:write' },
   { name: 'get_capabilities', description: "One index of EVERYTHING the platform can do + WHERE each is documented (components, guides, the {{sw-*}} reference, the write shapes, and a need→tool map). Call it before assuming a capability is missing." },
   { name: 'publish_project', description: "DEPRECATED — use deploy_project. Builds only the Local Hosting copy; never uploads to a remote target.", capability: 'publish' },
   { name: 'deploy_project', description: "Put the site LIVE on its deploy targets — Local Hosting (needs publish) and FTP/SFTP/Git (needs deploy); every target, or one by targetId. For a shop it returns the price list per market checkout now charges.", capability: 'publish' },
   { name: 'ai_clone', description: "Autonomously clone/nativize EVERY imported page to the acceptance gate (server-side author→gate→iterate over the pages import_website already created; it does not import, and it does not deploy). Requires a configured AI provider; a generic MCP agent can instead run the clone_site workflow itself.", capability: 'publish' },
 ];
+
+/**
+ * Tools that were folded into another one: old name → the tool that does it now, with the SAME arguments.
+ * The old names are no longer listed, so they cost nothing, but a call to one still works (see
+ * `answerRenamedTools` in packages/mcp): stored prompts and workflows name them. `get_capabilities` prints
+ * this map, for an agent whose client refuses a name it was not offered. Contract: `contract/mcp-tools-renamed.json`.
+ */
+export const RENAMED_TOOLS: ReadonlyMap<string, string> = new Map([
+  ['delete_content_bulk', 'delete_content'],
+  ['delete_media_bulk', 'delete_media'],
+  ['move_media_bulk', 'move_media'],
+  ['import_image', 'import_media'],
+  ['create_media_upload', 'upload_media'],
+  ['create_media_replace', 'replace_media'],
+]);
 
 /**
  * "Can the platform do X, and where is it documented?" — a curated need→where index so an agent NEVER
@@ -2470,14 +2479,14 @@ export const CAPABILITY_MAP: readonly { need: string; where: string }[] = [
   { need: 'icons (Phosphor) / brand logos / country flags', where: 'get_guide("icons") — {{sw-icon "name:weight"}} (FILLED by default), brand:<slug>, {{sw-flag}}; search_icons finds names' },
   { need: 'background texture / paper, fabric, noise, grid overlay pattern', where: 'search_textures — transparent tileable PNGs; returns names + copy-paste CSS (colour = a var(--sw-color-*) token; resolves in preview + exports)' },
   { need: 'fonts, colors, light/dark theme, spacing tokens', where: 'get_guide("design") + the COLORS/THEME notes in the core instructions' },
-  { need: 'use a Google font / upload my own font / fix a font recorded at the wrong weight', where: 'search_google_fonts + select_google_font (self-hosted) · create_media_upload with family/weight · set_font_metadata — then identity.typography { source:"asset", assetId } (get_guide("design") FONTS)' },
+  { need: 'use a Google font / upload my own font / fix a font recorded at the wrong weight', where: 'search_google_fonts + select_google_font (self-hosted) · upload_media with family/weight · set_font_metadata — then identity.typography { source:"asset", assetId } (get_guide("design") FONTS)' },
   { need: 'an AI-generated image / illustration (only when the person asks for one)', where: 'get_image_generation (switched on per project by the agency, never by an agent) + generate_image — get_guide("images")' },
-  { need: 'alt text for many images / a folder gallery that ships alt=""', where: 'set_media_alt({ items:[{ id, alt }] }) — or `alts` on create_media_upload at upload time; {{#sw-folder}} binds each asset\'s {{alt}}' },
-  { need: 'upload MANY local files', where: 'create_media_upload({ count, alts? }) — up to 50 one-shot tickets per call (get_guide("images"))' },
+  { need: 'alt text for many images / a folder gallery that ships alt=""', where: 'set_media_alt({ items:[{ id, alt }] }) — or `alts` on upload_media at upload time; {{#sw-folder}} binds each asset\'s {{alt}}' },
+  { need: 'upload MANY local files', where: 'upload_media({ count, alts? }) — up to 50 one-shot tickets per call (get_guide("images"))' },
   { need: 'store a gradient / shadow ramp / easing curve as a reusable token', where: 'identity.cssTokens — an open record of ANY CSS value → `--sw-<key>`; reference with var(). (colors/spacing/radii are open too, for values of THOSE kinds.)' },
   { need: 'collections / repeating lists (team, FAQ, menu, slides)', where: 'get_guide("datasets") — schema + entries (rows go under data.values). On a CLONE these are yours to author: import_website infers none.' },
-  { need: 'clear out many entities at once (junk datasets/entries, scaffolded pages)', where: 'delete_content_bulk({ kind, ids }) — one call, up to 200 ids, per-id result; needs content:delete' },
-  { need: 'prune many orphaned media files at once', where: 'delete_media_bulk({ ids }) — one call, up to 200 ids, to the Recycle Bin (recoverable 90 days), per-id result; needs content:delete' },
+  { need: 'clear out many entities at once (junk datasets/entries, scaffolded pages)', where: 'delete_content({ kind, ids }) — one call, up to 200 ids, per-id result; needs content:delete' },
+  { need: 'prune many orphaned media files at once', where: 'delete_media({ ids }) — one call, up to 200 ids, to the Recycle Bin (recoverable 90 days), per-id result; needs content:delete' },
   { need: 'multiple languages / translations', where: 'get_guide("i18n") + the add_language tool' },
   { need: 'translate a dataset row (a product, a team member) into another language', where: 'entry `translations: { <locale>: { <only the fields that differ> } }` — get_guide("datasets"); the language must exist first (add_language)' },
   { need: 'shopping cart / products / add-to-cart', where: 'get_guide("shop")' },
@@ -2521,6 +2530,7 @@ export function buildCapabilitiesIndex(): {
   reference: string;
   writeKinds: typeof WRITE_KINDS;
   findByNeed: typeof CAPABILITY_MAP;
+  renamedTools: Record<string, string>;
 } {
   return {
     server: 'sitewright',
@@ -2530,5 +2540,6 @@ export function buildCapabilitiesIndex(): {
     reference: 'Call get_reference for the index of every {{sw-*}} helper, data-sw-* directive, binding namespace, and loop variable, then get_reference({ name }) for the entries you use (drift-proof — derived from the engine, so never guess a helper name).',
     writeKinds: WRITE_KINDS,
     findByNeed: CAPABILITY_MAP,
+    renamedTools: Object.fromEntries(RENAMED_TOOLS),
   };
 }

@@ -172,7 +172,7 @@ describe('POST /projects/:projectId/media/import-url', () => {
     // A bare "exceeds size limit" told a clone agent nothing, so it hotlinked an 83MB video it had
     // already downloaded. The message must name the escape hatch.
     expect(res.json().error).toMatch(/15MB limit for URL import/);
-    expect(res.json().error).toMatch(/upload-ticket|create_media_upload/);
+    expect(res.json().error).toMatch(/upload-ticket|upload_media/);
   });
 
   it('caps PLAYABLE media at the local-upload ceiling, not the image cap', async () => {
@@ -506,7 +506,7 @@ describe('per-tenant fair share of the large-import gate', () => {
   });
 })
 
-// `alt` on the URL import — the agent's `import_image` path. Every other way an asset is born (multipart
+// `alt` on the URL import — the agent's `import_media` path. Every other way an asset is born (multipart
 // upload, upload tickets) and every edit (PATCH, bulk-alt) takes an alt; this one did not, so a cloned
 // gallery imported here was always undescribed and needed a second round of calls.
 describe('POST /projects/:projectId/media/import-url — alt', () => {

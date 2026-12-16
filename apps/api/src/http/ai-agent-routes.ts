@@ -8,7 +8,7 @@ import type { AiUsageRepository } from '../repo/ai-usage.js';
 import type { AgentProvider, AgentMessage } from '../ai/agent-provider.js';
 import type { AiUsage } from '../ai/provider.js';
 import { runAgentLoop, withoutReasoning } from '../ai/agent-loop.js';
-import { McpToolBridge } from '../ai/tool-bridge.js';
+import { McpToolBridge, type WithheldTools } from '../ai/tool-bridge.js';
 import { mintAgentToken, revokeAgentToken, clearAgentTokenActive } from '../ai/agent-token.js';
 import { runCloneOrchestration, type ClonePageTask, type CloneGateResult } from '../ai/clone-orchestrator.js';
 import { ConversationStore } from '../ai/conversation-store.js';
@@ -26,11 +26,11 @@ const AGENT_MAX_CAPS: readonly ApiKeyCapability[] = ['content:read', 'content:wr
  *  behind `content:delete` now that deletes are recoverable (soft-delete → 90-day Recycle Bin). But
  *  `ai_clone` is withheld here: it triggers THIS same server-side clone orchestrator, so handing it to an
  *  authoring/assistant loop (which holds `publish`) would let a run recursively kick off another whole
- *  clone. `delete_media_bulk` is withheld too: the loop reads page and imported content (text planted there
- *  can steer it) and its token is exempt from rate limiting, so 200 files a call would put a whole library
- *  in one turn's reach, where `delete_media` bounds it to one file per iteration. External MCP clients (the
- *  `packages/mcp` bridge) connect straight to `/mcp` and are unaffected — both tools stay available to them. */
-const WITHHELD_TOOLS = new Set<string>(['ai_clone', 'delete_media_bulk']);
+ *  clone. `delete_media` is offered without its `ids`: the loop reads page and imported content (text planted
+ *  there can steer it) and its token is exempt from rate limiting, so 200 files a call would put a whole
+ *  library in one turn's reach, where one `id` bounds it to one file per call. External MCP clients (the
+ *  `packages/mcp` bridge) connect straight to `/mcp` and are unaffected — both stay available to them. */
+const WITHHELD: WithheldTools = { tools: new Set(['ai_clone']), args: new Map([['delete_media', ['ids']]]) };
 /** Scoped token lifetime — comfortably longer than any single loop, revoked at the end. */
 const AGENT_TOKEN_TTL_MS = 15 * 60_000;
 // A full landing page built incrementally (get_page + put_page per section, plus previews) can take
@@ -311,7 +311,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
         ttlMs: AGENT_TOKEN_TTL_MS,
       });
       bridge = new McpToolBridge(app, minted.token);
-      tools = await bridge.listTools(new Set(capabilities), WITHHELD_TOOLS);
+      tools = await bridge.listTools(new Set(capabilities), WITHHELD);
     } catch {
       if (minted) {
         clearAgentTokenActive(minted.token);
@@ -451,7 +451,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
           ttlMs: CLONE_TOKEN_TTL_MS,
         });
         bridge = new McpToolBridge(app, minted.token);
-        tools = await bridge.listTools(new Set(capabilities), WITHHELD_TOOLS);
+        tools = await bridge.listTools(new Set(capabilities), WITHHELD);
       } catch {
         if (minted) {
           clearAgentTokenActive(minted.token);
@@ -568,7 +568,7 @@ export function registerAiAgentRoutes(app: FastifyInstance, deps: AiAgentRoutesD
           ttlMs: CLONE_TOKEN_TTL_MS,
         });
         bridge = new McpToolBridge(app, minted.token);
-        tools = await bridge.listTools(new Set(capabilities), WITHHELD_TOOLS);
+        tools = await bridge.listTools(new Set(capabilities), WITHHELD);
       } catch {
         if (minted) {
           clearAgentTokenActive(minted.token);

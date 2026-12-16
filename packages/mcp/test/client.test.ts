@@ -809,10 +809,10 @@ describe('SitewrightClient — inline base64 upload', () => {
     expect(Buffer.from(put.init!.body as Uint8Array).equals(png)).toBe(true);
   });
 
-  it('replaceMediaBase64 points an oversized payload at create_media_replace, not create_media_upload', async () => {
+  it('replaceMediaBase64 points an oversized payload at replace_media’s own ticket, not at an upload', async () => {
     const { client } = await introspected(uploadHandler);
     const big = Buffer.alloc(300 * 1024, 7).toString('base64');
-    await expect(client.replaceMediaBase64('m1', 'big.png', big)).rejects.toThrow(/create_media_replace/);
+    await expect(client.replaceMediaBase64('m1', 'big.png', big)).rejects.toThrow(/Call replace_media without `content_base64`/);
   });
 
   it('accepts a data: URI and wrapped/whitespaced base64 — both are things an agent actually produces', async () => {
@@ -842,7 +842,7 @@ describe('SitewrightClient — inline base64 upload', () => {
     await expect(client.uploadMediaBase64('x.png', '')).rejects.toThrow(/valid base64/);
     // 300 KB > the 256 KB inline cap.
     const big = Buffer.alloc(300 * 1024, 7).toString('base64');
-    await expect(client.uploadMediaBase64('big.png', big)).rejects.toThrow(/create_media_upload/);
+    await expect(client.uploadMediaBase64('big.png', big)).rejects.toThrow(/Call upload_media without `content_base64`/);
   });
 
   it('surfaces the redeem route’s own error rather than a generic failure', async () => {

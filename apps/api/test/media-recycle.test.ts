@@ -274,7 +274,7 @@ describe('media bulk delete', () => {
     expect((ok.json() as BulkResult).deleted).toEqual([a]);
   });
 
-  it('★ an agent bins many files through the delete_media_bulk MCP tool, end to end', async () => {
+  it('★ an agent bins many files through the delete_media MCP tool, end to end', async () => {
     // The real path: /mcp → the MCP server → its REST client → this route, in-process, on the key.
     const { c, base } = await setup();
     const cookies = { sw_session: c };
@@ -292,7 +292,7 @@ describe('media bulk delete', () => {
     const rpc = (body: Record<string, unknown>) => app.inject({ method: 'POST', url: '/mcp', headers, payload: body });
     await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } } });
 
-    const res = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'delete_media_bulk', arguments: { ids: [a, b, 'nosuchid'] } } });
+    const res = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'delete_media', arguments: { ids: [a, b, 'nosuchid'] } } });
     expect(res.statusCode).toBe(200);
     const out = (res.json() as { result: { isError?: boolean; content: Array<{ text: string }> } }).result;
     expect(out.isError).toBeFalsy();

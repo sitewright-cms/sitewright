@@ -11,7 +11,7 @@ export interface UploadTicketScope {
   folder: string;
   /**
    * When set, redeeming REPLACES this existing asset's bytes instead of creating a new one — the
-   * large-file lane for `replace_media`, mirroring how `create_media_upload` is the large-file lane
+   * large-file lane for `replace_media`, mirroring how a plain mint is the large-file lane
    * for `upload_media`. Pinned at mint time like every other dimension, so the ticket holder chooses
    * the bytes and nothing else: it cannot be re-pointed at a different asset.
    */
@@ -71,7 +71,7 @@ export interface UploadTicketStoreOptions {
  * Short-lived, single-use tickets that let an AGENT put a LOCAL FILE into a project's media library.
  *
  * ★ WHY THIS EXISTS AT ALL. An MCP agent has files on its own disk and no way to hand them over:
- * `import_image` takes a PUBLIC url (the server fetches it), and the authenticated multipart route
+ * `import_media` takes a PUBLIC url (the server fetches it), and the authenticated multipart route
  * needs the bearer token, which the MCP client holds and the model never sees. The remaining option
  * — base64 in a tool argument — fails on arithmetic rather than on principle: the MODEL has to emit
  * those bytes, and a 1MB image is ~370k tokens. A ticket moves the bytes over a channel the model is

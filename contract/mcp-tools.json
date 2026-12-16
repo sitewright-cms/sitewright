@@ -53,16 +53,6 @@
     ]
   },
   {
-    "name": "create_media_replace",
-    "required": [
-      "id"
-    ]
-  },
-  {
-    "name": "create_media_upload",
-    "required": []
-  },
-  {
     "name": "create_preview_share",
     "required": [
       "label"
@@ -71,14 +61,6 @@
   {
     "name": "delete_content",
     "required": [
-      "id",
-      "kind"
-    ]
-  },
-  {
-    "name": "delete_content_bulk",
-    "required": [
-      "ids",
       "kind"
     ]
   },
@@ -90,15 +72,7 @@
   },
   {
     "name": "delete_media",
-    "required": [
-      "id"
-    ]
-  },
-  {
-    "name": "delete_media_bulk",
-    "required": [
-      "ids"
-    ]
+    "required": []
   },
   {
     "name": "delete_page",
@@ -203,12 +177,6 @@
     "required": []
   },
   {
-    "name": "import_image",
-    "required": [
-      "url"
-    ]
-  },
-  {
     "name": "import_media",
     "required": [
       "url"
@@ -303,16 +271,7 @@
   },
   {
     "name": "move_media",
-    "required": [
-      "id"
-    ]
-  },
-  {
-    "name": "move_media_bulk",
-    "required": [
-      "folder",
-      "ids"
-    ]
+    "required": []
   },
   {
     "name": "pagespeed_audit",
@@ -401,8 +360,6 @@
   {
     "name": "replace_media",
     "required": [
-      "content_base64",
-      "filename",
       "id"
     ]
   },
@@ -488,10 +445,7 @@
   },
   {
     "name": "upload_media",
-    "required": [
-      "content_base64",
-      "filename"
-    ]
+    "required": []
   },
   {
     "name": "visual_audit",

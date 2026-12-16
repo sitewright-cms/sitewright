@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolRequestSchema, type CallToolRequest, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
   PageSchema,
@@ -19,6 +20,7 @@ import {
   resolveSection,
   buildCapabilitiesIndex,
   GUIDE_TOPICS,
+  RENAMED_TOOLS,
   SW_HELPERS,
   SW_DIRECTIVES,
   BINDING_NAMESPACES,
@@ -52,7 +54,7 @@ import {
 } from '@sitewright/schema';
 import { searchIcons, searchTextures, textureCss, scopeHtml, parseSelector } from '@sitewright/blocks';
 import { deployProject } from './deploy.js';
-import { SitewrightApiError, isMemberScope, MCP_INLINE_UPLOAD_MAX_BYTES, MCP_INLINE_UPLOAD_MAX_B64_CHARS, type AccountCapability, type Capability, type Scope, type SitewrightClient, type PreviewResult, type CloneRunResult, type ImportWebsiteResult, type ImportJobView, type PagespeedAuditResult, type PagespeedAuditPair, type PagespeedMainThread, type TextEdit, type MediaUpdate, type ImportMediaOptions } from './client.js';
+import { SitewrightApiError, isMemberScope, MCP_INLINE_UPLOAD_MAX_BYTES, MCP_INLINE_UPLOAD_MAX_B64_CHARS, type AccountCapability, type Capability, type Scope, type SitewrightClient, type PreviewResult, type CloneRunResult, type ImportWebsiteResult, type ImportJobView, type PagespeedAuditResult, type PagespeedAuditPair, type PagespeedMainThread, type TextEdit, type MediaUpdate, type ImportMediaOptions, type UploadTicketOptions } from './client.js';
 import { searchGoogleFonts, resolveGoogleFamily, suggestGoogleFamilies } from './google-fonts.js';
 import { captureImageBlocks, captureSummary } from './preview-captures.js';
 import type { BridgeAuth, PendingLogin, ScopeHolder } from './auth.js';
@@ -70,6 +72,9 @@ const FONT_METADATA_INPUT = {
   style: FontStyleSchema.optional().describe('normal | italic'),
   fallback: FontFallbackSchema.optional().describe('The generic stack it degrades to: serif | sans-serif | monospace | cursive.'),
 };
+
+/** `upload_media`'s arguments: a ticket mint, or (with `content_base64`) one small file sent inline. */
+type UploadMediaArgs = UploadTicketOptions & { folder?: string; filename?: string; content_base64?: string };
 
 /** Content kinds reachable via the generic content tools. The DEDICATED kinds the API blocks from
  *  the generic route (media/mediafolder/deploy_target/project_smtp) are excluded; everything else an
@@ -631,6 +636,38 @@ function requireProjectArgument(server: McpServer, client: SitewrightClient): vo
   };
 }
 
+type AnySetHandler = (schema: unknown, handler: (request: CallToolRequest, extra: unknown) => Promise<CallToolResult>) => void;
+
+/**
+ * Keeps the names in {@link RENAMED_TOOLS} working after their tool was folded into another one: a call to
+ * an old name runs the tool that replaced it (same arguments) and says so. Only `tools/list` forgets them,
+ * which is the point of merging: a listed name costs every session its description and schema.
+ *
+ * Wraps the SDK's own call handler, so validation, gating and member mode apply exactly as they do to the
+ * new name. Must run before the first tool is registered, which is when the SDK installs that handler.
+ */
+function answerRenamedTools(server: McpServer): void {
+  const original = server.server.setRequestHandler.bind(server.server) as unknown as AnySetHandler;
+  (server.server as unknown as { setRequestHandler: AnySetHandler }).setRequestHandler = (schema, handler) => {
+    if (schema !== CallToolRequestSchema) return original(schema, handler);
+    original(schema, async (request, extra) => {
+      const old = request.params.name;
+      const now = RENAMED_TOOLS.get(old);
+      if (now === undefined) return handler(request, extra);
+      const result = await handler({ ...request, params: { ...request.params, name: now } }, extra);
+      const note = { type: 'text' as const, text: `${old} is now part of ${now}, with the same arguments. Call ${now} next time.` };
+      return { ...result, content: [...(result.content ?? []), note] };
+    });
+  };
+}
+
+/** A tool that acts on `id` (one) or `ids` (many, reported per id): runs whichever was asked, refuses neither or both. */
+function oneOrMany<T>(tool: string, args: { id?: string; ids?: string[] }, one: (id: string) => Promise<T>, many: (ids: string[]) => Promise<T>): Promise<T> {
+  if (args.id !== undefined && args.ids === undefined) return one(args.id);
+  if (args.ids !== undefined && args.id === undefined) return many(args.ids);
+  throw new Error(`${tool} needs \`id\` for one or \`ids\` for many${args.id === undefined ? '' : ', not both'}.`);
+}
+
 /**
  * How long `pagespeed_audit` waits before abandoning its request — a BACKSTOP, not an expectation (a
  * mobile audit normally takes well under a minute). Abandoning means aborting the request, and the
@@ -759,6 +796,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
   // Decided once, at construction: a connection's token kind does not change under it (a lazy CLI
   // login always yields a project key, and starts with no scope at all).
   const memberMode = holder.scope !== null && isMemberScope(holder.scope);
+  answerRenamedTools(server); // before any registration
   if (memberMode) requireProjectArgument(server, client);
 
   /** Gate a content tool on (connected ∧ capability — any one of them, given a list); returns an
@@ -2428,24 +2466,22 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'delete_content',
     {
       description:
-        'Delete a content entity by kind + id. For an ENTRY also pass `dataset` (its owning dataset slug). A PAGE takes its dependants along exactly as delete_page does; a TEMPLATE that pages still use is refused (point them elsewhere first); a DATASET deletes its entries. Needs the content:delete capability.',
-      inputSchema: { kind: GENERIC_KIND, id: z.string(), dataset: z.string().optional() },
-    },
-    gate('content:delete', ({ kind, id, dataset }) => client.deleteContent(kind, id, dataset).then(() => ({ deleted: `${kind}/${id}` }))),
-  );
-
-  server.registerTool(
-    'delete_content_bulk',
-    {
-      description:
-        'Delete MANY entities of one kind in ONE call: { kind, ids:[…] } (up to 200), plus `dataset` when kind is "entry". Use it to clear up after an import instead of looping delete_content. PARTIAL SUCCESS is normal: { deleted:[…], failed:[{id,error}], requested }. Deleting a DATASET also deletes its entries. Everything stays restorable from version history. Needs the content:delete capability.',
+        'Delete content of one kind: `id` for one entity, or `ids` (up to 200) for many in ONE call, e.g. to clear up after an import. For ENTRIES also pass `dataset` (the owning dataset slug). A PAGE takes its dependants along exactly as delete_page does; a TEMPLATE that pages still use is refused (point them elsewhere first); a DATASET deletes its entries. With `ids`, PARTIAL SUCCESS is normal: { deleted:[…], failed:[{id,error}], requested }. Everything stays restorable from version history. Needs the content:delete capability.',
       inputSchema: {
         kind: GENERIC_KIND,
-        ids: z.array(z.string()).min(1).max(200).describe('The entity ids to delete (duplicates are collapsed).'),
-        dataset: z.string().optional().describe('ENTRY only: the owning dataset slug (entry ids are unique only within their dataset).'),
+        id: z.string().optional(),
+        ids: z.array(z.string()).min(1).max(200).optional().describe('Many at once (duplicates are collapsed). Either `id` or `ids`.'),
+        dataset: z.string().optional().describe('ENTRIES only: the owning dataset slug (entry ids are unique only within their dataset).'),
       },
     },
-    gate('content:delete', ({ kind, ids, dataset }) => client.deleteContentBulk(kind, ids, dataset)),
+    gate('content:delete', ({ kind, id, ids, dataset }: { kind: string; id?: string; ids?: string[]; dataset?: string }) =>
+      oneOrMany<unknown>(
+        'delete_content',
+        { id, ids },
+        (one) => client.deleteContent(kind, one, dataset).then(() => ({ deleted: `${kind}/${one}` })),
+        (many) => client.deleteContentBulk(kind, many, dataset),
+      ),
+    ),
   );
 
   server.registerTool(
@@ -2581,74 +2617,55 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
 
   // URL import: the server downloads the file, so the bytes never pass through the agent at all — the
   // one media path that works from ANY sandbox, as long as the file sits at a public URL.
-  const importMediaInput = {
-    url: z.string().url().max(2048),
-    folder: z.string().max(1024).optional(),
-    alt: MediaAltSchema.optional().describe('Alt text the stored asset is born with — describe the picture, so a gallery never ships alt="".'),
-    ...FONT_METADATA_INPUT,
-  };
-  const importMedia = gate('content:write', ({ url, ...opts }: { url: string } & ImportMediaOptions) => client.importMediaUrl(url, opts));
   server.registerTool(
     'import_media',
     {
       description:
-        'Import ANY file from a PUBLIC https URL: the server downloads and self-hosts it (never a hotlink) and returns the stored asset (use its `url`). Images are optimized (up to 15MB), SVGs sanitized, fonts usable (give family/weight/style/fallback), video and audio playable, PDFs and archives downloads (up to 200MB when the URL ends in its extension, else 15MB). A media URL of this instance is copied at full size. STOCK photos: search_stock_images + import_stock_image. Over the cap (413): download the file yourself and send it through create_media_upload. NEVER leave a remote asset hotlinked because an import failed.',
-      inputSchema: importMediaInput,
-    },
-    importMedia,
-  );
-  // The original name, kept for the prompts and workflows that call it. It is not deprecated: it
-  // simply grew into import_media, and an old prompt importing a PDF now gets the PDF.
-  server.registerTool(
-    'import_image',
-    {
-      description:
-        'Same tool as import_media (kept under its original name): import any image, SVG, font, video, audio, PDF or other file from a PUBLIC https URL into the media library — self-hosted, never a hotlink. Prefer import_media.',
-      inputSchema: importMediaInput,
-    },
-    importMedia,
-  );
-
-  // Upload a LOCAL file. The only media path that does not require the bytes to already be reachable
-  // from the server — see the tool description for why it is two steps rather than one.
-  server.registerTool(
-    'create_media_upload',
-    {
-      description:
-        'Upload LOCAL files (photos, logos, fonts, PDFs) into the media library. For a file at a public https URL use import_media. TWO STEPS: (1) this call returns a one-shot `uploadUrl`; (2) send the file to it yourself, `curl -T ./logo.png "<uploadUrl>?filename=logo.png"` (always pass ?filename=, the asset is named from it). THAT response is the stored asset; use its `url`. MANY FILES: `count` (up to 50) returns `tickets: [{ uploadUrl, alt? }]`, one file each; `alt` describes a single file, `alts` a batch in order. FONTS: `family`/`weight`/`style`/`fallback` apply to every ticket of the call, so mint separately per weight. Tickets are single-use and expire after 10 minutes; an unused one holds one of the project\'s 200 slots until then, so mint only what you are about to send. 429 on a PUT leaves the ticket unspent: wait and retry. CANNOT REACH THE uploadUrl (a sandbox with allowlisted domains)? Do not retry and do not hotlink: the response\'s `ifUnreachable` says what to do.',
+        'Import ANY file from a PUBLIC https URL: the server downloads and self-hosts it (never a hotlink) and returns the stored asset (use its `url`). Images are optimized (up to 15MB), SVGs sanitized, fonts usable (give family/weight/style/fallback), video and audio playable, PDFs and archives downloads (up to 200MB when the URL ends in its extension, else 15MB). A media URL of this instance is copied at full size. STOCK photos: search_stock_images + import_stock_image. Over the cap (413): download the file yourself and send it through upload_media. NEVER leave a remote asset hotlinked because an import failed.',
       inputSchema: {
+        url: z.string().url().max(2048),
         folder: z.string().max(1024).optional(),
-        count: z.number().int().min(1).max(50).optional().describe('How many single-use tickets to mint (default 1; the length of `alts` when given).'),
-        alt: MediaAltSchema.optional().describe('Alt text for the ONE file of a single ticket.'),
-        alts: z.array(MediaAltSchema).min(1).max(50).optional().describe('One alt per ticket, in order — for a batch ("" leaves that file undescribed).'),
+        alt: MediaAltSchema.optional().describe('Alt text the stored asset is born with — describe the picture, so a gallery never ships alt="".'),
         ...FONT_METADATA_INPUT,
       },
     },
-    gate('content:write', ({ folder, ...opts }) => client.createMediaUpload(folder, opts)),
+    gate('content:write', ({ url, ...opts }: { url: string } & ImportMediaOptions) => client.importMediaUrl(url, opts)),
   );
-
-  // The INLINE path for a small file. Deliberately a separate tool from create_media_upload rather
-  // than one tool that guesses: the difference between them is a hard cost cliff, and an agent should
-  // be choosing it knowingly.
+  // Upload a LOCAL file. The only media path that does not require the bytes to already be reachable
+  // from the server. ONE tool, two lanes, and the ticket is the DEFAULT: between them lies a hard cost
+  // cliff (inline base64 is ~370k tokens for a 1MB image), so the expensive lane is the one that has to be
+  // asked for, by sending `content_base64`, and its size is capped.
   server.registerTool(
     'upload_media',
     {
       description:
-        `Upload a SMALL local file (up to ${Math.round(MCP_INLINE_UPLOAD_MAX_BYTES / 1024)} KB) by sending its bytes INLINE as base64 — an SVG logo, an icon, a favicon. ONE call, no shell needed. For anything bigger use create_media_upload instead: base64 costs ~1.37x the file in characters and roughly a token per 4 characters, so a 1MB image would be ~370k tokens of this conversation, while create_media_upload sends the bytes over a channel that never enters it. \`content_base64\` may be bare base64 or a data: URI. Returns the stored asset — use its \`url\` in your markup.`,
+        `Upload LOCAL files (photos, logos, fonts, PDFs) into the media library; for a file at a public https URL use import_media. ANY SIZE, TWO STEPS: (1) this call returns a one-shot \`uploadUrl\`; (2) send the file to it yourself, \`curl -T ./logo.png "<uploadUrl>?filename=logo.png"\` (always pass ?filename=). THAT response is the stored asset; use its \`url\`. MANY FILES: \`count\` (up to 50) returns \`tickets: [{ uploadUrl, alt? }]\`, one file each, described in order by \`alts\`. Tickets are single-use, expire after 10 minutes and hold one of the project's 200 slots until then: mint only what you will send. 429 on a PUT leaves the ticket unspent: wait and retry. CANNOT REACH THE uploadUrl (a sandbox with allowlisted domains)? Do not retry or hotlink: follow the response's \`ifUnreachable\`. SMALL FILE (up to ${Math.round(MCP_INLINE_UPLOAD_MAX_BYTES / 1024)} KB, e.g. an SVG logo), ONE call, no shell: pass \`filename\` + \`content_base64\` and the stored asset comes back. FONTS: family/weight/style/fallback apply to every file of the call, so upload weights separately.`,
       inputSchema: {
-        filename: z.string().min(1).max(200),
-        content_base64: z.string().min(1).max(MCP_INLINE_UPLOAD_MAX_B64_CHARS),
         folder: z.string().max(1024).optional(),
-        alt: MediaAltSchema.optional().describe('Alt text the stored asset is born with.'),
+        count: z.number().int().min(1).max(50).optional().describe('How many single-use tickets to mint (default 1; the length of `alts` when given).'),
+        alt: MediaAltSchema.optional().describe('Alt text for ONE file.'),
+        alts: z.array(MediaAltSchema).min(1).max(50).optional().describe('One alt per ticket, in order ("" leaves that file undescribed).'),
+        filename: z.string().min(1).max(200).optional().describe('The name of the file sent as `content_base64`.'),
+        content_base64: z
+          .string()
+          .min(1)
+          .max(MCP_INLINE_UPLOAD_MAX_B64_CHARS)
+          .optional()
+          .describe('SMALL files only: the bytes, as base64 or a data: URI. Costs about a token per 3 bytes.'),
         ...FONT_METADATA_INPUT,
       },
     },
-    gate('content:write', ({ filename, content_base64, folder, ...describe }) =>
-      client.uploadMediaBase64(filename, content_base64, folder, describe),
-    ),
+    gate('content:write', ({ folder, filename, content_base64, count, alts, ...describe }: UploadMediaArgs) => {
+      if (content_base64 === undefined) {
+        return client.createMediaUpload(folder, { ...describe, ...(count === undefined ? {} : { count }), ...(alts === undefined ? {} : { alts }) });
+      }
+      if (filename === undefined) throw new Error('upload_media needs `filename` with `content_base64`: the asset is named from it, and its extension says what it is.');
+      if (count !== undefined || alts !== undefined) throw new Error('`content_base64` sends ONE file: describe it with `alt`, and leave out `count` and `alts`.');
+      return client.uploadMediaBase64(filename, content_base64, folder, describe);
+    }),
   );
 
-  // REPLACE, in the same two lanes as upload: inline for a small file, a ticket for a large one. The
+  // REPLACE, in the same two lanes as upload: a ticket by default, inline for a small file. The
   // reason it exists is that "swap this picture" used to be a site-wide migration — a new upload mints
   // a NEW id, so every reference (page source, page data, dataset entries, the settings chrome slots)
   // had to be found and repointed, and a missed one left a page on the old picture.
@@ -2656,24 +2673,18 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'replace_media',
     {
       description:
-        `REPLACE an asset's BYTES in place, keeping its id and URL, so everything already pointing at it shows the new file with NOTHING to repoint: the way to "swap this logo/photo/PDF". Inline base64 up to ${Math.round(MCP_INLINE_UPLOAD_MAX_BYTES / 1024)} KB; larger files: create_media_replace. The FILE EXTENSION must stay the same (a .jpg cannot become a .png), and a FONT cannot be replaced. Undoable: the old bytes go to the Recycle Bin (\`snapshotId\`). CHECK \`previous\` in the receipt: a different aspect ratio reflows every page using the asset, and nothing else warns you.`,
+        `REPLACE an asset's BYTES in place, keeping its id and URL, so everything already pointing at it shows the new file with NOTHING to repoint: the way to "swap this logo/photo/PDF". ANY SIZE, two steps: this call with the \`id\` returns a one-shot \`uploadUrl\` pinned to that asset; then \`curl -T ./hero.jpg "<uploadUrl>?filename=hero.jpg"\` (always pass ?filename=), and THAT response is the receipt. Up to ${Math.round(MCP_INLINE_UPLOAD_MAX_BYTES / 1024)} KB in one call: pass \`filename\` + \`content_base64\`. The FILE EXTENSION must stay the same (a .jpg cannot become a .png), and a FONT cannot be replaced. Undoable: the old bytes go to the Recycle Bin (\`snapshotId\`). CHECK \`previous\` in the receipt: a different aspect ratio reflows every page using the asset, and nothing else warns you. Cannot reach the uploadUrl? Follow the response's \`ifUnreachable\`.`,
       inputSchema: {
         id: z.string().describe('Asset id to overwrite (from list_media).'),
-        filename: z.string().min(1).max(200).describe('Name of the incoming file — its extension must match the asset it replaces.'),
-        content_base64: z.string().min(1).max(MCP_INLINE_UPLOAD_MAX_B64_CHARS),
+        filename: z.string().min(1).max(200).optional().describe('The name of the file sent as `content_base64`; its extension must match the asset.'),
+        content_base64: z.string().min(1).max(MCP_INLINE_UPLOAD_MAX_B64_CHARS).optional().describe('SMALL files only: the bytes, as base64 or a data: URI.'),
       },
     },
-    gate('content:write', ({ id, filename, content_base64 }) => client.replaceMediaBase64(id, filename, content_base64)),
-  );
-
-  server.registerTool(
-    'create_media_replace',
-    {
-      description:
-        'REPLACE a LARGE local file in place (replace_media for files too big to send inline). TWO STEPS: (1) this call with the asset `id` returns a one-shot `uploadUrl`; (2) send the file to it yourself, `curl -T ./hero.jpg "<uploadUrl>?filename=hero.jpg"` (always pass ?filename=: the extension is checked against the asset\'s). THAT response is the receipt ({ item, previous, snapshotId }): compare `previous` for a changed aspect ratio. Same rules as replace_media: the extension cannot change, a font cannot be replaced. The ticket is single-use, expires, and is pinned to THIS asset. CANNOT REACH THE uploadUrl? Do not retry: the response\'s `ifUnreachable` says what to do.',
-      inputSchema: { id: z.string().describe('Asset id whose bytes this ticket will overwrite.') },
-    },
-    gate('content:write', ({ id }) => client.createMediaReplace(id)),
+    gate('content:write', ({ id, filename, content_base64 }: { id: string; filename?: string; content_base64?: string }) => {
+      if (content_base64 === undefined) return client.createMediaReplace(id);
+      if (filename === undefined) throw new Error('replace_media needs `filename` with `content_base64`: its extension must match the asset it replaces.');
+      return client.replaceMediaBase64(id, filename, content_base64);
+    }),
   );
 
   // Media organization — give the agent control over the per-page folder structure (a gallery in
@@ -2699,44 +2710,41 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
   );
 
   server.registerTool(
-    'move_media_bulk',
-    {
-      description:
-        'Re-file MANY media assets into one folder in a single call. Use this instead of looping move_media: ' +
-        'reorganising an imported library one asset at a time is one round-trip each (96 calls for one real ' +
-        'site, which then hit a rate limit partway and left the library half-filed). Partial success is normal — ' +
-        'the result reports { moved, failed, requested, folder } and accounts for every id. Renaming stays on ' +
-        'move_media, since a filename is inherently per-asset.',
-      inputSchema: {
-        ids: z.array(z.string()).min(1).max(200).describe('Asset ids to re-file (max 200).'),
-        folder: MediaFolderSchema.describe('Destination folder for all of them.'),
-      },
-    },
-    gate('content:write', ({ ids, folder }: { ids: string[]; folder: string }) => client.moveMediaBulk(ids, folder)),
-  );
-
-  server.registerTool(
     'move_media',
     {
       description:
-        'Move, rename and/or describe a single media asset: `folder` re-files it (use list_media_folders / create_media_folder), `filename` sets its display name, `alt` sets its alt text ("" clears it). Pass at least one. The asset URL is unchanged. For the alt of MANY assets use set_media_alt; to correct a font use set_font_metadata.',
+        'Re-file media assets: `id` for one, or `ids` (up to 200) for many in ONE call, into `folder` (use list_media_folders / create_media_folder). For ONE asset it can also rename (`filename` sets the display name) and describe (`alt` sets the alt text, "" clears it). The asset URL is unchanged. With `ids`, PARTIAL SUCCESS is normal: { moved, failed, requested, folder } accounts for every id. For the alt of MANY assets use set_media_alt; to correct a font use set_font_metadata.',
       inputSchema: {
-        id: z.string(),
+        id: z.string().optional(),
+        ids: z.array(z.string()).min(1).max(200).optional().describe('Many at once, with `folder` only. Either `id` or `ids`.'),
         folder: MediaFolderSchema.optional(),
         filename: z.string().min(1).max(255).optional(),
         alt: MediaAltSchema.optional(),
       },
     },
-    gate('content:write', ({ id, folder, filename, alt }) => {
-      if (folder === undefined && filename === undefined && alt === undefined) {
-        throw new Error('move_media needs at least one of `folder`, `filename` or `alt`.');
-      }
-      return client.updateMedia(id, {
-        ...(folder !== undefined ? { folder } : {}),
-        ...(filename !== undefined ? { filename } : {}),
-        ...(alt !== undefined ? { alt } : {}),
-      });
-    }),
+    gate('content:write', ({ id, ids, folder, filename, alt }: { id?: string; ids?: string[]; folder?: string; filename?: string; alt?: string }) =>
+      oneOrMany<unknown>(
+        'move_media',
+        { id, ids },
+        (one) => {
+          if (folder === undefined && filename === undefined && alt === undefined) {
+            throw new Error('move_media needs at least one of `folder`, `filename` or `alt`.');
+          }
+          return client.updateMedia(one, {
+            ...(folder !== undefined ? { folder } : {}),
+            ...(filename !== undefined ? { filename } : {}),
+            ...(alt !== undefined ? { alt } : {}),
+          });
+        },
+        (many) => {
+          if (folder === undefined) throw new Error('move_media needs `folder` with `ids`: the one folder they all go to.');
+          if (filename !== undefined || alt !== undefined) {
+            throw new Error('`filename` and `alt` belong to ONE asset: pass `id`, or use set_media_alt for the alt text of many.');
+          }
+          return client.moveMediaBulk(many, folder);
+        },
+      ),
+    ),
   );
 
   // Alt text in BULK. A gallery wants one alt per photo, and through move_media that was a call each.
@@ -2840,23 +2848,16 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'delete_media',
     {
       description:
-        'Delete one media asset; it moves to the Recycle Bin for 90 days, where only a person can restore it. It is EXCLUDED from the next publish (a page still using it shows a broken image), so first make sure NO page/dataset references it. Needs the `content:delete` capability (opt-in); without it ask the user, or move the asset to an "Unused" folder.',
-      inputSchema: { id: z.string() },
-    },
-    gate('content:delete', ({ id }) => client.deleteMedia(id)),
-  );
-
-  server.registerTool(
-    'delete_media_bulk',
-    {
-      description:
-        'Delete MANY media assets in ONE call (up to 200 ids, 30 calls a minute); each moves to the Recycle Bin for 90 days, where only a person can restore it. Deleted files are EXCLUDED from the next publish, so first make sure no page/dataset references them. PARTIAL SUCCESS is normal: { deleted:[…], failed:[{id,error}], requested }. Needs the `content:delete` capability (opt-in); without it ask the user, or re-file them into an "Unused" folder with move_media_bulk.',
+        'Delete media: `id` for one asset, or `ids` (up to 200, 30 calls a minute) for many in ONE call. They move to the Recycle Bin for 90 days, where only a person can restore them, and are EXCLUDED from the next publish (a page still using one shows a broken image), so first make sure NO page/dataset references them. With `ids`, PARTIAL SUCCESS is normal: { deleted:[…], failed:[{id,error}], requested }. Needs the `content:delete` capability (opt-in); without it ask the user, or move the assets to an "Unused" folder.',
       inputSchema: {
+        id: z.string().optional(),
         // Per-id bounds match the route's, so one malformed id is refused here rather than failing the whole batch.
-        ids: z.array(z.string().min(1).max(200)).min(1).max(200).describe('Asset ids to bin (max 200; duplicates are collapsed).'),
+        ids: z.array(z.string().min(1).max(200)).min(1).max(200).optional().describe('Many at once (duplicates are collapsed). Either `id` or `ids`.'),
       },
     },
-    gate('content:delete', ({ ids }: { ids: string[] }) => client.deleteMediaBulk(ids)),
+    gate('content:delete', ({ id, ids }: { id?: string; ids?: string[] }) =>
+      oneOrMany<unknown>('delete_media', { id, ids }, (one) => client.deleteMedia(one), (many) => client.deleteMediaBulk(many)),
+    ),
   );
 
   server.registerTool(

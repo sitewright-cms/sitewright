@@ -9,6 +9,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.92.0] — 2026-12-16
+
 ### Added
 
 - **Scheduled publishing.** A page or a dataset entry can go live by itself at a set time, and come down by itself
@@ -116,7 +118,6 @@ The running version of an instance is reported at `GET /version` (baked into the
   now answers once. The `generate_image` tool also tells an agent what to do when its call times out: a final can
   take longer than an MCP client waits, and the image is usually still made and charged. The agent finds it in the
   media library instead of paying for it again.
-
 - **A restart no longer waits for open editor tabs, and the tabs keep refreshing after it.** Each open tab holds the
   project's live change stream, which never ends by itself, and a graceful shutdown waits for every open request: one
   tab held every restart or update for the full 10 seconds until the shutdown's failsafe forced the process out. The
@@ -7462,7 +7463,8 @@ First tagged release + the production-readiness work.
   retired).
 - **Slow-loris mitigation** — a request-receive timeout on the HTTP server.
 
-[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.91.4...HEAD
+[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.92.0...HEAD
+[0.92.0]: https://github.com/sitewright-cms/sitewright/compare/v0.91.4...v0.92.0
 [0.91.4]: https://github.com/sitewright-cms/sitewright/compare/v0.91.3...v0.91.4
 [0.91.3]: https://github.com/sitewright-cms/sitewright/compare/v0.91.2...v0.91.3
 [0.91.2]: https://github.com/sitewright-cms/sitewright/compare/v0.91.1...v0.91.2

@@ -12,6 +12,9 @@ interface FakeEl {
   position: string;
   /** Viewport-relative top as laid out right now. */
   top: number;
+  /** Viewport-relative sides; omitted = an ordinary on-screen box. */
+  left?: number;
+  right?: number;
   /** Page offset of the containing block an ABSOLUTE element would resolve `top` against. */
   absoluteOrigin?: number;
   writes: Record<string, string>;
@@ -28,13 +31,15 @@ function fakeDom(els: FakeEl[], scrollY = 0): void {
     getBoundingClientRect() {
       // Once made absolute, the element sits at its `top` measured from its containing block.
       const top = el.writes.top;
-      if (el.writes.position?.startsWith('absolute') && top) return { top: parseFloat(top) + (el.absoluteOrigin ?? 0) - scrollY };
-      return { top: el.top };
+      const sides = { left: el.left ?? 0, right: el.right ?? 1280 };
+      if (el.writes.position?.startsWith('absolute') && top) return { ...sides, top: parseFloat(top) + (el.absoluteOrigin ?? 0) - scrollY };
+      return { ...sides, top: el.top };
     },
   }));
   vi.stubGlobal('document', { querySelectorAll: () => nodes });
   vi.stubGlobal('getComputedStyle', (n: { el: FakeEl }) => ({ position: n.el.position }));
   vi.stubGlobal('scrollY', scrollY);
+  vi.stubGlobal('innerWidth', 1280);
 }
 
 const el = (name: string, position: string, top = 0, absoluteOrigin?: number): FakeEl => ({ name, position, top, absoluteOrigin, writes: {} });
@@ -63,6 +68,23 @@ describe('unfixChromeForCapture', () => {
     expect(header.writes.position).toBe('absolute !important');
     expect(header.writes.top).toBe('0px !important');
     expect(header.writes.bottom).toBe('auto !important');
+  });
+
+  it('★ a fixed drawer parked OFF the side of the screen is hidden, not painted into the capture', () => {
+    const left = { ...el('left', 'fixed'), left: -320, right: 0 };
+    const right = { ...el('right', 'fixed'), left: 1280, right: 1600 };
+    const peeking = { ...el('peeking', 'fixed'), left: -300, right: 20 };
+    const unrendered = { ...el('unrendered', 'fixed'), left: 0, right: 0 };
+    fakeDom([left, right, peeking, unrendered]);
+    expect(unfixChromeForCapture()).toEqual({ fixed: 4, sticky: 0 });
+    for (const d of [left, right]) {
+      expect(d.writes.display, d.name).toBe('none !important');
+      expect(d.writes.position, d.name).toBeUndefined();
+    }
+    for (const d of [peeking, unrendered]) {
+      expect(d.writes.display, d.name).toBeUndefined();
+      expect(d.writes.position, d.name).toBe('absolute !important');
+    }
   });
 
   it('a fixed element inside a POSITIONED parent is corrected back to where it was on screen', () => {

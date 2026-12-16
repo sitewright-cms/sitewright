@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { newId } from '../id.js';
 import { sanitizeImageMapConfig } from '@sitewright/blocks';
-import { and, count, desc, eq, inArray, isNull, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   CaptchaStoredSchema,
@@ -660,23 +660,35 @@ export class ContentRepository {
    * Measured on a live instance before this existed: a page deleted a minute earlier still returned
    * 200 with its old content.
    *
+   * A media asset in the Recycle Bin is not counted: binning sets only `deletedAt`, so counting the row would
+   * leave the version where it was and the preview would keep showing the file.
+   *
+   * The instance-wide snippets and templates count too, because every project's pages can include them: an
+   * admin's edit to one changes what this project's preview renders.
+   *
    * One aggregate query, on the indexed `project_id`. Separate from {@link latestContentUpdate},
    * which answers a different question (has anything changed since the last release?) for the
    * publish "dirty" signal.
    */
   async previewContentVersion(ctx: ProjectContext): Promise<string> {
     const [row] = await this.db
-      .select({ latest: sql<number | null>`max(${content.updatedAt})`, rows: sql<number>`count(*)` })
+      .select({
+        latest: sql<number | null>`max(${content.updatedAt})`,
+        rows: sql<number>`count(*)`,
+        own: sql<number>`coalesce(sum(${content.projectId} = ${ctx.projectId}), 0)`,
+      })
       .from(content)
       .where(
         and(
-          eq(content.projectId, ctx.projectId),
-          notInArray(content.kind, NON_PUBLISHABLE_KINDS),
+          isNull(content.deletedAt),
+          or(
+            and(eq(content.projectId, ctx.projectId), notInArray(content.kind, NON_PUBLISHABLE_KINDS)),
+            and(eq(content.projectId, GLOBAL_SCOPE_ID), inArray(content.kind, ['snippet', 'template'])),
+          ),
         ),
       );
-    const rows = Number(row?.rows ?? 0);
-    if (rows === 0) return 'empty';
-    return `${Number(row?.latest ?? 0)}:${rows}`;
+    if (Number(row?.own ?? 0) === 0) return 'empty';
+    return `${Number(row?.latest ?? 0)}:${Number(row?.rows ?? 0)}`;
   }
 
   /**

@@ -385,6 +385,18 @@ describe('Consent author-content gating (jsdom)', () => {
     expect(active!.getAttribute('type')).not.toBe('text/plain');
   });
 
+  it('★ a held script BEFORE the mount (website.head) is not mistaken for the banner', () => {
+    document.body.innerHTML =
+      '<script type="text/plain" data-sw-consent="analytics" src="https://cdn.example/head.js"></script><div data-sw-consent></div>';
+    const mount = document.querySelector('div[data-sw-consent]')!;
+    mount.setAttribute('data-sw-consent-config', JSON.stringify(CONFIG));
+    (0, eval)(CONSENT_JS);
+    const accept = Array.from(mount.querySelectorAll('button')).find((b) => b.textContent === 'Accept all');
+    expect(accept).toBeTruthy(); // the banner is built in the mount, not inside the script
+    accept!.click();
+    expect(Array.from(document.querySelectorAll('script')).some((x) => x.type !== 'text/plain' && x.getAttribute('src') === 'https://cdn.example/head.js')).toBe(true);
+  });
+
   it('does NOT activate a gated script whose category is rejected', () => {
     runWith('<script type="text/plain" data-sw-consent="analytics" src="https://cdn.example/a.js"></script>');
     btn('Reject all').click();

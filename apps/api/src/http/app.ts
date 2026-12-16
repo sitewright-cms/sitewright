@@ -89,6 +89,7 @@ import {
   StockKeyedProviderSchema,
   declaredFontFamilies,
   unservedFontWarnings,
+  mergeLegacyTranslations,
 } from '@sitewright/schema';
 import { downloadGoogleFont, FontFetchError } from '../fonts/service.js';
 import { detectFontFormat, MAX_FONT_BYTES } from '../fonts/upload.js';
@@ -2821,16 +2822,20 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // robots.txt says the same (platform-robots.ts). A route that set its own, stricter value keeps it (the
     // bookings feed sends `noindex, nofollow`); `reply.header` would replace it.
     if (!reply.hasHeader('x-robots-tag') && !(req.url ?? '').startsWith('/sites/')) reply.header('x-robots-tag', 'noindex');
+    // Is this response a locally-hosted CLIENT site rather than the app itself? The referrer policy, the HSTS
+    // opt-in and the framing allowlist all need the distinction, so it is computed once.
+    const servedSite = siteSubdomainSlug(req.headers.host) !== null || (req.url ?? '').startsWith('/sites/');
     // Default to `same-origin`, but let a route opt into a stricter policy (the signed preview doc
-    // sets `no-referrer` so its bearer URL can't leak via the Referer header).
-    if (!reply.hasHeader('referrer-policy')) reply.header('referrer-policy', 'same-origin');
+    // sets `no-referrer` so its bearer URL can't leak via the Referer header). A served client site gets the
+    // browsers' own default instead: an embed there must see which site it runs on (YouTube refuses to play
+    // without a Referer, "Error 153"), and only the origin is ever sent to another host.
+    if (!reply.hasHeader('referrer-policy')) {
+      reply.header('referrer-policy', servedSite ? 'strict-origin-when-cross-origin' : 'same-origin');
+    }
     // HSTS is admin OPT-IN (OFF by default — the `hsts` instance setting). It's sticky and dangerous, so
     // the operator turns it on only when the origin is reliably on TLS. A served client site
     // (`<slug>.<sitesDomain>` or `/sites/…`) is EXCLUDED unless `applyToServedSites`, because those hosts
     // have independent (often plain-HTTP / non-app-cert) TLS and pinning them to HTTPS would hard-break them.
-    // Is this response a locally-hosted CLIENT site rather than the app itself? Both the HSTS opt-in
-    // and the framing allowlist need the distinction, so it is computed once.
-    const servedSite = siteSubdomainSlug(req.headers.host) !== null || (req.url ?? '').startsWith('/sites/');
     if (hstsPolicy.enabled && !reply.hasHeader('strict-transport-security')) {
       if (!servedSite || hstsPolicy.applyToServedSites) {
         let value = `max-age=${hstsPolicy.maxAgeSeconds}`;
@@ -5627,7 +5632,11 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
           // fold then discards the 123 in favour of the row's current `values.price`: the write reports
           // success and changes nothing. Folding first makes it `{dataset, values:{price:123}}`, which
           // deep-merges into `values` exactly as intended.
-          body = deepMerge(current, kind === 'entry' ? normalizeEntryValues(req.body) : req.body);
+          // Same trap for a SETTINGS fragment that still names a reserved text the old flat way
+          // (`consent_title`): merged raw it sits beside the stored `consent.title`, and the read-time lift then
+          // keeps the stored one, so the new text is dropped. Lifted first, it replaces it.
+          const fragment = kind === 'entry' ? normalizeEntryValues(req.body) : kind === 'settings' ? mergeLegacyTranslations(req.body) : req.body;
+          body = deepMerge(current, fragment);
         }
         validateSourceOnSave(req.params.kind, body); // fail fast on unsafe Handlebars source (in the MERGED body)
         // A full page REPLACE must not silently drop `data.swImport`. It is importer-owned PROVENANCE the

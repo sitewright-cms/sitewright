@@ -143,7 +143,7 @@ function renderFormField(field: FormPublic['fields'][number]): string {
     control = `<textarea name="${name}"${required}${ph}></textarea>`;
   } else if (field.type === 'select') {
     const opts = options.map((o) => `<option value="${escapeAttr(o)}">${escapeHtml(o)}</option>`).join('');
-    control = `<select name="${name}"${required}><option value="">—</option>${opts}</select>`;
+    control = `<select name="${name}"${required}><option value="">${escapeHtml(field.placeholder || '—')}</option>${opts}</select>`;
   } else if (field.type === 'date' || field.type === 'time' || field.type === 'datetime') {
     // A TEXT input carrying the DateTimePicker marker — deliberately NOT `type="date"`. The component's
     // contract is that the marker belongs on a text input: on a native date/time control the browser

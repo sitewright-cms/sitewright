@@ -102,7 +102,7 @@ describe('consent runtime (CONSENT_JS)', () => {
 
   it('wires the first-layer actions + the re-open trigger', () => {
     expect(CONSENT_JS).toContain('data-sw-consent-open'); // {{sw-consent-settings}} re-open
-    expect(CONSENT_JS).toContain('querySelectorAll(\'[data-sw-consent]\')');
+    expect(CONSENT_JS).toContain('querySelectorAll(\'[data-sw-consent-config]\')');
   });
 
   it('builds the UI with createElement/textContent only — no innerHTML/eval (XSS + CSP safe)', () => {

@@ -16,6 +16,9 @@
  * containing block for its absolutely positioned children; the insets are cleared because on a
  * relative box `top: 6rem` would no longer mean "stick 6rem down" but "move 6rem down".
  *
+ * A fixed box parked wholly OFF the side of the screen (a closed off-canvas drawer) is hidden instead. No
+ * visitor sees it at the top of the page, and as `absolute` it would be painted there and widen the capture.
+ *
  * A computed-style pass, because a selector cannot express "whatever the stylesheet made fixed" and an
  * imported site's header is fixed from its own CSS, not inline.
  *
@@ -26,7 +29,7 @@
 export function unfixChromeForCapture(): { fixed: number; sticky: number } {
   interface Box {
     style: { setProperty(p: string, v: string, prio?: string): void };
-    getBoundingClientRect(): { top: number };
+    getBoundingClientRect(): { top: number; left: number; right: number };
   }
   interface Scroller {
     scrollTop: number;
@@ -41,6 +44,7 @@ export function unfixChromeForCapture(): { fixed: number; sticky: number } {
     getComputedStyle(el: Box): { position: string };
     scrollTo?: (x: number, y: number) => void;
     scrollY?: number;
+    innerWidth?: number;
   };
   // FROM THE TOP, whatever scrolls. Every position below is "where a visitor sees it at the top of the
   // page", and the drift correction compares two readings that must share one scroll offset. A preview
@@ -66,6 +70,8 @@ export function unfixChromeForCapture(): { fixed: number; sticky: number } {
   // box changed earlier in the walk would shift what a later one measures.
   const fixed: Array<{ el: Box; top: number }> = [];
   const sticky: Box[] = [];
+  const parked: Box[] = [];
+  const width = g.innerWidth ?? Infinity;
   for (let i = 0; i < limit; i++) {
     const el = all[i];
     if (!el) continue;
@@ -75,13 +81,17 @@ export function unfixChromeForCapture(): { fixed: number; sticky: number } {
     } catch {
       continue;
     }
-    if (pos === 'fixed') fixed.push({ el, top: Math.round(el.getBoundingClientRect().top + offset) });
-    else if (pos === 'sticky') sticky.push(el);
+    if (pos === 'fixed') {
+      const r = el.getBoundingClientRect();
+      if (r.right > r.left && (r.right <= 0 || r.left >= width)) parked.push(el);
+      else fixed.push({ el, top: Math.round(r.top + offset) });
+    } else if (pos === 'sticky') sticky.push(el);
   }
   for (const el of sticky) {
     el.style.setProperty('position', 'relative', 'important');
     for (const side of ['top', 'right', 'bottom', 'left']) el.style.setProperty(side, 'auto', 'important');
   }
+  for (const el of parked) el.style.setProperty('display', 'none', 'important');
   for (const { el, top } of fixed) {
     el.style.setProperty('position', 'absolute', 'important');
     el.style.setProperty('top', `${top}px`, 'important');
@@ -95,5 +105,5 @@ export function unfixChromeForCapture(): { fixed: number; sticky: number } {
     const d = drift[i] ?? 0;
     if (d !== 0) el.style.setProperty('top', `${top - d}px`, 'important');
   });
-  return { fixed: fixed.length, sticky: sticky.length };
+  return { fixed: fixed.length + parked.length, sticky: sticky.length };
 }

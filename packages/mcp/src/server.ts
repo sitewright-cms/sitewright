@@ -244,7 +244,7 @@ const NESTED_OBJECT_FIELDS: Readonly<Record<string, readonly string[]>> = {
  * came back as "expected object, received string", which sent the caller hunting through JSON that was
  * fine. Anything else that isn't an object is returned untouched for the normal validation error.
  */
-export function normalizePutData(kind: string, id: string, dataset: string | undefined, data: unknown): unknown {
+export function normalizePutData(kind: string, id: string, dataset: string | undefined, data: unknown, merge = false): unknown {
   let obj: unknown = data;
   if (typeof obj === 'string') {
     const trimmed = obj.trim();
@@ -277,8 +277,9 @@ export function normalizePutData(kind: string, id: string, dataset: string | und
   // PUBLISHED build (the preview still shows draft ENTRIES; draft PAGES it does not), so an agent that omits status silently
   // authors an empty {{#each}} loop that renders fine in preview then vanishes once the site is published.
   // Agents write content meant to go live: default an OMITTED entry status to 'published'. An explicit
-  // 'draft' is untouched (the field is present), so intentional staging still works.
-  if (kind === 'entry' && obj.status === undefined) patch.status = 'published';
+  // 'draft' is untouched (the field is present), so intentional staging still works. A MERGE keeps the stored
+  // status: defaulting it there would publish a draft row because someone corrected its price.
+  if (kind === 'entry' && obj.status === undefined && !merge) patch.status = 'published';
   return Object.keys(patch).length > 0 ? { ...obj, ...patch } : obj;
 }
 
@@ -2406,7 +2407,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
         id: z.string(),
         dataset: z.string().optional(),
         data: z.unknown(),
-        merge: z.boolean().optional().describe('SETTINGS only: deep-merge `data` into the existing settings (patch just the fields you pass) instead of replacing the whole object.'),
+        merge: z.boolean().optional().describe('Settings, page and entry: deep-merge `data` into the stored item (send only the fields you change; a list is replaced whole, and an entry keeps its status) instead of replacing it.'),
       },
     },
     gate('content:write', async ({ kind, id, dataset, data, merge }) => {
@@ -2415,7 +2416,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
       try {
         let normalized: unknown;
         try {
-          normalized = normalizePutData(kind, id, dataset, data);
+          normalized = normalizePutData(kind, id, dataset, data, merge === true);
         } catch (err) {
           // An unparseable stringified payload: a 400 like the API's own, so the catch below appends the
           // expected shape for this kind.

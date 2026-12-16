@@ -362,6 +362,17 @@ describe('content API — settings patch/merge (?merge=1)', () => {
     expect((bad.json() as { error: string }).error).toMatch(/Main Navigation/i);
   });
 
+  it('★ a merge naming a reserved text the old flat way replaces the stored text instead of being dropped', async () => {
+    const { t, projectId } = await setup('owner@acme.test', 'legacykeys');
+    const translations = async () => (await getSettings(t, projectId)).item.website!.translations as Record<string, unknown>;
+    expect(
+      (await put(t, projectId, 'settings', { identity: { name: 'Acme', colors: {} }, settings: {}, website: { translations: { 'consent.title': { en: 'Old title' } } } })).statusCode,
+    ).toBe(200);
+    expect(await translations()).toEqual({ 'consent.title': { en: 'Old title' } });
+    expect((await put(t, projectId, 'settings', { website: { translations: { consent_title: { en: 'New title' } } } }, true)).statusCode).toBe(200);
+    expect(await translations()).toEqual({ 'consent.title': { en: 'New title' } });
+  });
+
   it('accepts the ?merge=true spelling as well as ?merge=1', async () => {
     const { t, projectId } = await setup('owner@acme.test', 'mergetrue');
     expect(

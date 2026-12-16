@@ -1032,11 +1032,19 @@ function createInstance(): typeof Handlebars {
   /** A row's readable shape: a dataset ENTRY exposes its fields under `values`, a plain object is itself. */
   const rowOf = (row: unknown): Record<string, unknown> =>
     isEntry(row) ? (row.values as Record<string, unknown>) : typeof row === 'object' && row !== null ? (row as Record<string, unknown>) : {};
-  /** Own-property field read — a field name can never reach `__proto__`/`constructor`. */
+  /**
+   * Own-property field read — a field name can never reach `__proto__`/`constructor`. A dotted name with no
+   * field of its own is a PATH (`data.date` on a page row, `address.city` in an object field), walked one own
+   * property at a time.
+   */
   const fieldOf = (row: unknown, field: unknown): unknown => {
     if (typeof field !== 'string' || field === '') return undefined;
+    const own = (o: unknown, key: string): unknown =>
+      typeof o === 'object' && o !== null && Object.prototype.hasOwnProperty.call(o, key) ? (o as Record<string, unknown>)[key] : undefined;
     const o = rowOf(row);
-    return Object.prototype.hasOwnProperty.call(o, field) ? o[field] : undefined;
+    const direct = own(o, field);
+    if (direct !== undefined || !field.includes('.')) return direct;
+    return field.split('.').reduce<unknown>(own, o);
   };
   /** ONE definition of "missing", shared by the comparator and by sw-sort's ordering guarantee. A blank
    *  dataset field arrives as '' and a JSON default as null; treating only `undefined` as absent put
@@ -2184,7 +2192,9 @@ export function findUnknownHelpers(source: string): UnknownHelperUse[] {
       if (close === -1) break; // unclosed — validateTemplate reports it properly
       const inner = source.slice(i + 2, close).replace(/^\{/, '').trim();
       if (!/^[#/!>^]|^else\b/.test(inner)) {
-        const names = [CALL.exec(inner)?.[1], ...[...inner.matchAll(SUBEXPR)].map((m) => m[1])];
+        // Parentheses INSIDE a string literal are text, not a call: sizes="(max-width: 768px) 100vw, 50vw".
+        const code = inner.replace(/"[^"]*"|'[^']*'/g, '""');
+        const names = [CALL.exec(inner)?.[1], ...[...code.matchAll(SUBEXPR)].map((m) => m[1])];
         for (const name of names) {
           if (name === undefined || known.has(name)) continue;
           const key = `${name}@${i}`;

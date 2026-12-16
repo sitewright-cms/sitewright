@@ -259,9 +259,9 @@ export const CONSENT_JS = `(function(){
     once.addEventListener('click',function(){loadGatedIframe(fr);});
     row.appendChild(once);
     // "Always allow" grants the whole category — only meaningful when a consent banner is mounted (so the
-    // grant persists + re-broadcasts). Without a [data-sw-consent] mount it would silently degrade to a
+    // grant persists + re-broadcasts). Without a [data-sw-consent-config] mount it would silently degrade to a
     // one-shot load, so we hide it rather than show a button that doesn't do what it says.
-    if(window.swConsent&&document.querySelector('[data-sw-consent]')){
+    if(window.swConsent&&document.querySelector('[data-sw-consent-config]')){
       var always=el('button',{cls:'btn btn-sm btn-ghost',text:labels.always||'Always allow',attrs:{type:'button'}});
       always.addEventListener('click',function(){try{var c=window.swConsent.get();c[cat]=true;window.swConsent.set(c);}catch(e){loadGatedIframe(fr);}});
       row.appendChild(always);
@@ -421,7 +421,9 @@ export const CONSENT_JS = `(function(){
   }
 
   function init(){
-    var roots=document.querySelectorAll('[data-sw-consent]');
+    // The MOUNT is the element carrying the config. A held <script data-sw-consent="analytics"> (in
+    // website.head, so BEFORE the mount) carries the same marker and is not a banner.
+    var roots=document.querySelectorAll('[data-sw-consent-config]');
     var mountCfg=roots[0]?cfgOf(roots[0]):{};
     if(roots[0])enhance(roots[0]); // one consent manager per site — sets current + window.swConsent
     initGates(mountCfg); // hydrate held author iframes/scripts AFTER enhance has applied current/grantAll

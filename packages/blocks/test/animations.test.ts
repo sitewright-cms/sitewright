@@ -336,6 +336,12 @@ describe('★ an animation must not feed its own trigger', () => {
     expect(ANIMATION_JS).toMatch(/function swLayoutInRoot\(el\)\{[\s\S]*?b\.bottom>0&&b\.top</);
   });
 
+  it('★ leaves content inside a <dialog> to the observer: its offset chain does not move with the page', () => {
+    // swLayoutBox subtracts the page scroll. In an open modal on a scrolled page that put every element far
+    // above the viewport, so nothing in the dialog was ever revealed.
+    expect(ANIMATION_JS).toMatch(/function swLayoutBox\(el\)\{\s*if\(el\.closest&&el\.closest\('dialog'\)\)return null;/);
+  });
+
   it('measures with layout properties, which transforms do not move', () => {
     // offsetTop/offsetHeight are layout values — the whole point. getBoundingClientRect would carry
     // the transform straight back in and reinstate the loop.

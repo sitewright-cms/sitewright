@@ -23,6 +23,18 @@ describe('matchChrome', () => {
     expect(pairs.find((p) => p.o.text === 'Web Design')?.c.x).toBe(705);
   });
 
+  it('★ compares the LINK of a menu item, not the bare <li> around it', () => {
+    // Both are extracted with the same text at the same spot. On that tie the <li> used to win, and its
+    // missing weight and fill were reported against a link that was styled correctly.
+    const item = (o: Partial<ChromeEl> = {}) => [el({ tag: 'li', text: 'Services', x: 300, weight: '400' }), el({ tag: 'a', text: 'Services', x: 300, ...o })];
+    const { pairs, unmatched } = matchChrome([el({ tag: 'a', text: 'Services', x: 300 })], item());
+    expect(pairs.map((p) => p.c.tag)).toEqual(['a']);
+    expect(unmatched).toHaveLength(0);
+    expect(matchChrome(item(), item()).pairs.map((p) => p.o.tag)).toEqual(['a']);
+    // An <li> that is not just a wrapper around a link still counts.
+    expect(matchChrome([el({ tag: 'li', text: 'Mon–Fri 8–17', x: 10 })], [el({ tag: 'li', text: 'Mon–Fri 8–17', x: 12 })]).pairs).toHaveLength(1);
+  });
+
   it('reports an original chrome element with no clone counterpart as unmatched', () => {
     const { unmatched } = matchChrome([el({ text: 'REQUEST QUOTE', x: 1678 }), el({ text: 'Contact', x: 1600 })], [el({ text: 'REQUEST QUOTE', x: 1684 })]);
     expect(unmatched.map((u) => u.text)).toContain('Contact');

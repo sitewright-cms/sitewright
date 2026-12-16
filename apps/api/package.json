@@ -17,7 +17,7 @@
     "@fastify/cookie": "^11",
     "@fastify/multipart": "^10",
     "@fastify/rate-limit": "^11",
-    "@fastify/static": "^10.1.12",
+    "@fastify/static": "^11.0.0",
     "@ip-location-db/dbip-country-mmdb": "2.3.2026060120",
     "@libsql/client": "^0.18",
     "@modelcontextprotocol/sdk": "^1.32.2",

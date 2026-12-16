@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSitewrightMcpServer, normalizePutData, parseJsonText, absolutizeInstanceUrls, revisionPage } from '../src/server.js';
 import { SitewrightApiError, type Scope, type SitewrightClient } from '../src/client.js';
 import type { BridgeAuth } from '../src/auth.js';
-import { MCP_TOOL_CATALOG, DEFAULT_AGENT_INSTRUCTIONS, GUIDE_TOPICS, AGENT_GUIDES, COMPONENT_CATALOG } from '@sitewright/schema';
+import { MCP_TOOL_CATALOG, DEFAULT_AGENT_INSTRUCTIONS, GUIDE_TOPICS, AGENT_GUIDES, COMPONENT_CATALOG, RENAMED_TOOLS } from '@sitewright/schema';
 
 const page = { id: 'home', path: '', title: 'Home' };
 
@@ -736,28 +736,28 @@ describe('createSitewrightMcpServer — the global snippet/template library', ()
 });
 
 describe('createSitewrightMcpServer — media tools', () => {
-  it('list_media is content:read; import_image is gated on content:write', async () => {
+  it('list_media is content:read; import_media is gated on content:write', async () => {
     const reader = fakeClient();
     const r = await connect(reader, readScope);
     const list = await r.callTool({ name: 'list_media', arguments: {} });
     expect(list.isError).toBeFalsy();
     expect(callsOf(reader).listMedia).toHaveBeenCalled();
-    // import_image needs content:write — a read token gets a clear capability error + no client call.
-    const imp = await r.callTool({ name: 'import_image', arguments: { url: 'https://example.com/a.jpg' } });
+    // import_media needs content:write — a read token gets a clear capability error + no client call.
+    const imp = await r.callTool({ name: 'import_media', arguments: { url: 'https://example.com/a.jpg' } });
     expect(imp.isError).toBe(true);
     expect(text(imp)).toMatch(/content:write/);
     expect(callsOf(reader).importMediaUrl).not.toHaveBeenCalled();
   });
 
-  it('import_image imports a public URL (folder forwarded) with a write token', async () => {
+  it('import_media imports a public URL (folder forwarded) with a write token', async () => {
     const writer = fakeClient();
     const w = await connect(writer, writeScope);
-    const res = await w.callTool({ name: 'import_image', arguments: { url: 'https://example.com/a.jpg', folder: 'team' } });
+    const res = await w.callTool({ name: 'import_media', arguments: { url: 'https://example.com/a.jpg', folder: 'team' } });
     expect(res.isError).toBeFalsy();
     expect(callsOf(writer).importMediaUrl).toHaveBeenCalledWith('https://example.com/a.jpg', { folder: 'team' });
   });
 
-  it('import_media takes any file by URL — with the font metadata a font needs — and import_image is the same tool', async () => {
+  it('import_media takes any file by URL — with the font metadata a font needs', async () => {
     const writer = fakeClient();
     const w = await connect(writer, writeScope);
     const res = await w.callTool({
@@ -766,31 +766,30 @@ describe('createSitewrightMcpServer — media tools', () => {
     });
     expect(res.isError).toBeFalsy();
     expect(callsOf(writer).importMediaUrl).toHaveBeenCalledWith('https://example.com/inter-700.woff2', { folder: 'Fonts', family: 'Inter', weight: 700 });
-    await w.callTool({ name: 'import_image', arguments: { url: 'https://example.com/brochure.pdf' } });
+    await w.callTool({ name: 'import_media', arguments: { url: 'https://example.com/brochure.pdf' } });
     expect(callsOf(writer).importMediaUrl).toHaveBeenLastCalledWith('https://example.com/brochure.pdf', {});
     const tools = (await w.listTools()).tools;
     expect(tools.find((t) => t.name === 'import_media')?.description).toMatch(/PDF/);
-    expect(tools.find((t) => t.name === 'import_image')?.description).toMatch(/Same tool as import_media/);
   });
 
-  it('import_image carries the alt the asset is born with — held to the stored bound', async () => {
+  it('import_media carries the alt the asset is born with — held to the stored bound', async () => {
     const writer = fakeClient();
     const w = await connect(writer, writeScope);
-    const res = await w.callTool({ name: 'import_image', arguments: { url: 'https://example.com/a.jpg', alt: 'Fishing boats at dusk' } });
+    const res = await w.callTool({ name: 'import_media', arguments: { url: 'https://example.com/a.jpg', alt: 'Fishing boats at dusk' } });
     expect(res.isError).toBeFalsy();
     expect(callsOf(writer).importMediaUrl).toHaveBeenCalledWith('https://example.com/a.jpg', { alt: 'Fishing boats at dusk' });
-    const tooLong = await w.callTool({ name: 'import_image', arguments: { url: 'https://example.com/b.jpg', alt: 'x'.repeat(501) } });
+    const tooLong = await w.callTool({ name: 'import_media', arguments: { url: 'https://example.com/b.jpg', alt: 'x'.repeat(501) } });
     expect(tooLong.isError).toBe(true);
     expect(callsOf(writer).importMediaUrl).toHaveBeenCalledTimes(1);
   });
 
-  it('create_media_upload mints a one-shot URL for a LOCAL file, gated on content:write', async () => {
-    // The gap it fills: import_image takes a PUBLIC url the SERVER fetches, so a file on the agent's
+  it('upload_media mints a one-shot URL for a LOCAL file, gated on content:write', async () => {
+    // The gap it fills: import_media takes a PUBLIC url the SERVER fetches, so a file on the agent's
     // own disk had no way in. The bytes deliberately do NOT travel through the tool call — as base64 a
     // 1MB image is ~370k tokens — so the tool hands back a URL the agent sends the file to itself.
     const writer = fakeClient();
     const w = await connect(writer, writeScope);
-    const res = await w.callTool({ name: 'create_media_upload', arguments: { folder: 'Logos' } });
+    const res = await w.callTool({ name: 'upload_media', arguments: { folder: 'Logos' } });
     expect(res.isError).toBeFalsy();
     expect(callsOf(writer).createMediaUpload).toHaveBeenCalledWith('Logos', {});
     // The agent needs the URL back to be able to do anything with it.
@@ -799,24 +798,24 @@ describe('createSitewrightMcpServer — media tools', () => {
     // A read token gets a capability error and the client is never called.
     const reader = fakeClient();
     const r = await connect(reader, readScope);
-    const denied = await r.callTool({ name: 'create_media_upload', arguments: {} });
+    const denied = await r.callTool({ name: 'upload_media', arguments: {} });
     expect(denied.isError).toBe(true);
     expect(text(denied)).toMatch(/content:write/);
     expect(callsOf(reader).createMediaUpload).not.toHaveBeenCalled();
   });
 
-  it('create_media_upload mints a BATCH with per-ticket alts and font metadata in one call', async () => {
+  it('upload_media mints a BATCH with per-ticket alts and font metadata in one call', async () => {
     // 78 photos used to be 78 mint calls, and none of them could carry an alt.
     const writer = fakeClient();
     const w = await connect(writer, writeScope);
     const res = await w.callTool({
-      name: 'create_media_upload',
+      name: 'upload_media',
       arguments: { folder: 'Gallery', count: 2, alts: ['Front door', 'Garden'] },
     });
     expect(res.isError).toBeFalsy();
     expect(callsOf(writer).createMediaUpload).toHaveBeenCalledWith('Gallery', { count: 2, alts: ['Front door', 'Garden'] });
 
-    await w.callTool({ name: 'create_media_upload', arguments: { alt: 'Logo', family: 'Inter', weight: 700, style: 'italic', fallback: 'serif' } });
+    await w.callTool({ name: 'upload_media', arguments: { alt: 'Logo', family: 'Inter', weight: 700, style: 'italic', fallback: 'serif' } });
     expect(callsOf(writer).createMediaUpload).toHaveBeenLastCalledWith(undefined, {
       alt: 'Logo',
       family: 'Inter',
@@ -826,8 +825,8 @@ describe('createSitewrightMcpServer — media tools', () => {
     });
 
     // The bounds hold at the schema, before the API is asked.
-    expect((await w.callTool({ name: 'create_media_upload', arguments: { count: 51 } })).isError).toBe(true);
-    expect((await w.callTool({ name: 'create_media_upload', arguments: { weight: 450 } })).isError).toBe(true);
+    expect((await w.callTool({ name: 'upload_media', arguments: { count: 51 } })).isError).toBe(true);
+    expect((await w.callTool({ name: 'upload_media', arguments: { weight: 450 } })).isError).toBe(true);
     expect(callsOf(writer).createMediaUpload).toHaveBeenCalledTimes(2);
   });
 
@@ -879,17 +878,17 @@ describe('createSitewrightMcpServer — media tools', () => {
     expect(callsOf(reader).replaceMediaBase64).not.toHaveBeenCalled();
   });
 
-  it('create_media_replace mints a ticket pinned to ONE asset, gated on content:write', async () => {
+  it('replace_media mints a ticket pinned to ONE asset, gated on content:write', async () => {
     const writer = fakeClient();
     const w = await connect(writer, writeScope);
-    const res = await w.callTool({ name: 'create_media_replace', arguments: { id: 'm1' } });
+    const res = await w.callTool({ name: 'replace_media', arguments: { id: 'm1' } });
     expect(res.isError).toBeFalsy();
     expect(callsOf(writer).createMediaReplace).toHaveBeenCalledWith('m1');
     expect(text(res)).toContain('https://sw.test/media-upload/tok-2');
 
     const reader = fakeClient();
     const r = await connect(reader, readScope);
-    const denied = await r.callTool({ name: 'create_media_replace', arguments: { id: 'm1' } });
+    const denied = await r.callTool({ name: 'replace_media', arguments: { id: 'm1' } });
     expect(denied.isError).toBe(true);
     expect(callsOf(reader).createMediaReplace).not.toHaveBeenCalled();
   });
@@ -905,17 +904,31 @@ describe('createSitewrightMcpServer — media tools', () => {
     expect(callsOf(writer).uploadMediaBase64).not.toHaveBeenCalled();
   });
 
-  it('the two upload tools TELL the agent which to reach for', async () => {
-    // Two tools for one job only works if each says when it is the wrong one.
+  it('upload_media TELLS the agent which lane to use', async () => {
+    const w = await connect(fakeClient(), writeScope);
+    const { description } = (await w.listTools()).tools.find((t) => t.name === 'upload_media')!;
+    expect(description).toMatch(/curl -T/); // how to actually send the bytes
+    expect(description).toMatch(/filename=/); // the part that is easy to forget
+    expect(description).toMatch(/256 KB/); // where the inline line is
+    // The cheap lane is what a plain call gets: inline has to be asked for.
+    expect(description!.indexOf('uploadUrl')).toBeLessThan(description!.indexOf('content_base64'));
+  });
+
+  it('upload_media and replace_media need a filename with inline bytes, and inline takes one file', async () => {
     const c = fakeClient();
     const w = await connect(c, writeScope);
-    const tools = await w.listTools();
-    const inline = tools.tools.find((t) => t.name === 'upload_media')!;
-    const ticket = tools.tools.find((t) => t.name === 'create_media_upload')!;
-    expect(inline.description).toMatch(/create_media_upload/);   // "bigger than this? use that one"
-    expect(inline.description).toMatch(/256 KB/);                 // …and where the line is
-    expect(ticket.description).toMatch(/curl -T/);                // how to actually send the bytes
-    expect(ticket.description).toMatch(/filename=/);              // the part that is easy to forget
+    const b64 = Buffer.from('<svg/>').toString('base64');
+    for (const [name, args, why] of [
+      ['upload_media', { content_base64: b64 }, /needs `filename`/],
+      ['upload_media', { content_base64: b64, filename: 'a.svg', count: 2 }, /ONE file/],
+      ['upload_media', { content_base64: b64, filename: 'a.svg', alts: ['a'] }, /ONE file/],
+      ['replace_media', { id: 'm1', content_base64: b64 }, /needs `filename`/],
+    ] as const) {
+      const res = await w.callTool({ name, arguments: args });
+      expect(res.isError, name).toBe(true);
+      expect(text(res)).toMatch(why);
+    }
+    for (const m of ['uploadMediaBase64', 'createMediaUpload', 'replaceMediaBase64', 'createMediaReplace'] as const) expect(callsOf(c)[m]).not.toHaveBeenCalled();
   });
 
   it('compare_to_source returns BUILD + SOURCE image blocks (content:read) + notes the cached source', async () => {
@@ -1180,9 +1193,9 @@ describe('createSitewrightMcpServer — media tools', () => {
     expect(callsOf(deleter).deleteMedia).toHaveBeenCalledWith('m1');
   });
 
-  it('delete_media_bulk needs content:delete and forwards the whole id list, returning the per-id result', async () => {
+  it('delete_media with ids needs content:delete and forwards the whole id list, returning the per-id result', async () => {
     const writer = fakeClient();
-    const refused = await (await connect(writer, writeScope)).callTool({ name: 'delete_media_bulk', arguments: { ids: ['m1', 'm2'] } });
+    const refused = await (await connect(writer, writeScope)).callTool({ name: 'delete_media', arguments: { ids: ['m1', 'm2'] } });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toMatch(/content:delete/);
     expect(callsOf(writer).deleteMediaBulk).not.toHaveBeenCalled();
@@ -1190,7 +1203,7 @@ describe('createSitewrightMcpServer — media tools', () => {
     const deleter = fakeClient({
       deleteMediaBulk: vi.fn(async () => ({ deleted: ['m1'], failed: [{ id: 'm2', error: 'media not found' }], requested: 2 })),
     });
-    const res = await (await connect(deleter, deleteScope)).callTool({ name: 'delete_media_bulk', arguments: { ids: ['m1', 'm2'] } });
+    const res = await (await connect(deleter, deleteScope)).callTool({ name: 'delete_media', arguments: { ids: ['m1', 'm2'] } });
     expect(res.isError).toBeFalsy();
     expect(callsOf(deleter).deleteMediaBulk).toHaveBeenCalledWith(['m1', 'm2']);
     // The id that did NOT go reaches the agent — a partial result is never reported as a clean sweep.
@@ -1198,17 +1211,17 @@ describe('createSitewrightMcpServer — media tools', () => {
     expect(text(res)).toContain('media not found');
   });
 
-  it('delete_media_bulk takes at most 200 non-empty ids, the server cap, and refuses more before any request', async () => {
+  it('delete_media with ids takes at most 200 non-empty ids, the server cap, and refuses more before any request', async () => {
     const deleter = fakeClient();
     const d = await connect(deleter, deleteScope);
     const ids = Array.from({ length: 201 }, (_, i) => `m${i}`);
-    const res = await d.callTool({ name: 'delete_media_bulk', arguments: { ids } });
+    const res = await d.callTool({ name: 'delete_media', arguments: { ids } });
     expect(res.isError).toBe(true);
     expect(callsOf(deleter).deleteMediaBulk).not.toHaveBeenCalled();
     // An empty id is refused here too, rather than reaching the route and failing the whole batch.
-    expect((await d.callTool({ name: 'delete_media_bulk', arguments: { ids: ['m1', ''] } })).isError).toBe(true);
+    expect((await d.callTool({ name: 'delete_media', arguments: { ids: ['m1', ''] } })).isError).toBe(true);
     expect(callsOf(deleter).deleteMediaBulk).not.toHaveBeenCalled();
-    expect((await d.callTool({ name: 'delete_media_bulk', arguments: { ids: ids.slice(0, 200) } })).isError).toBeFalsy();
+    expect((await d.callTool({ name: 'delete_media', arguments: { ids: ids.slice(0, 200) } })).isError).toBeFalsy();
   });
 
   it('rename_dataset forwards (id, slug, name, cascade=true) with a write token', async () => {
@@ -2305,7 +2318,7 @@ describe('createSitewrightMcpServer — agent guidance', () => {
     const { tools } = await (await connect(fakeClient(), writeScope)).listTools();
     const sizes = tools.map((t) => ({ name: t.name, size: (t.description ?? '').length }));
     expect(sizes.length).toBeGreaterThan(80); // the whole surface, not a filtered list
-    expect(sizes.reduce((n, t) => n + t.size, 0)).toBeLessThan(46_000);
+    expect(sizes.reduce((n, t) => n + t.size, 0)).toBeLessThan(44_000);
     expect(sizes.filter((t) => t.size > 1_400)).toEqual([]);
   });
 
@@ -2651,15 +2664,15 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     expect(calls(client).deleteContent).toHaveBeenCalledWith('entry', 'row_1', 'team');
   });
 
-  it('delete_content_bulk forwards the whole id list (+ dataset for entries) and returns the per-id result', async () => {
+  it('delete_content with ids forwards the whole id list (+ dataset for entries) and returns the per-id result', async () => {
     const client = fakeClient();
     const mcp = await connect(client, deleteScope);
-    const res = await mcp.callTool({ name: 'delete_content_bulk', arguments: { kind: 'dataset', ids: ['x', 'y'] } });
+    const res = await mcp.callTool({ name: 'delete_content', arguments: { kind: 'dataset', ids: ['x', 'y'] } });
     expect(calls(client).deleteContentBulk).toHaveBeenCalledWith('dataset', ['x', 'y'], undefined);
     // The partial-success report reaches the agent, so it can see what did NOT go.
     expect(text(res)).toContain('"requested":2');
     expect(text(res)).toContain('"failed":[]');
-    await mcp.callTool({ name: 'delete_content_bulk', arguments: { kind: 'entry', ids: ['row_1'], dataset: 'team' } });
+    await mcp.callTool({ name: 'delete_content', arguments: { kind: 'entry', ids: ['row_1'], dataset: 'team' } });
     expect(calls(client).deleteContentBulk).toHaveBeenCalledWith('entry', ['row_1'], 'team');
   });
 
@@ -2768,9 +2781,9 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     for (const tool of [
       { name: 'delete_page', arguments: { id: 'home' } },
       { name: 'delete_content', arguments: { kind: 'dataset', id: 'x' } },
-      { name: 'delete_content_bulk', arguments: { kind: 'dataset', ids: ['x'] } },
+      { name: 'delete_content', arguments: { kind: 'dataset', ids: ['x'] } },
       { name: 'delete_media', arguments: { id: 'm1' } },
-      { name: 'delete_media_bulk', arguments: { ids: ['m1'] } },
+      { name: 'delete_media', arguments: { ids: ['m1'] } },
     ]) {
       const client = fakeClient();
       const res = await (await connect(client, writeScope)).callTool(tool);
@@ -2780,6 +2793,76 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
       expect(calls(client).deleteContentBulk).not.toHaveBeenCalled();
       expect(calls(client).deleteMedia).not.toHaveBeenCalled();
       expect(calls(client).deleteMediaBulk).not.toHaveBeenCalled();
+    }
+  });
+
+  it('★ a tool folded into another one is no longer listed, but a call to its old name still works and says so', async () => {
+    const scope: Scope = { ...ALL_CAPS, capabilities: ['content:read', 'content:write', 'content:delete'] };
+    const b64 = Buffer.from('<svg/>').toString('base64');
+    // Exactly the arguments the old tools took → the client method each of them has always ended in.
+    const old: Record<string, { args: Record<string, unknown>; method: keyof SitewrightClient; with: unknown[] }> = {
+      delete_content_bulk: { args: { kind: 'entry', ids: ['a', 'b'], dataset: 'team' }, method: 'deleteContentBulk', with: ['entry', ['a', 'b'], 'team'] },
+      delete_media_bulk: { args: { ids: ['m1', 'm2'] }, method: 'deleteMediaBulk', with: [['m1', 'm2']] },
+      move_media_bulk: { args: { ids: ['m1', 'm2'], folder: 'Main' }, method: 'moveMediaBulk', with: [['m1', 'm2'], 'Main'] },
+      import_image: { args: { url: 'https://example.com/a.jpg', alt: 'A' }, method: 'importMediaUrl', with: ['https://example.com/a.jpg', { alt: 'A' }] },
+      create_media_upload: { args: { folder: 'Logos', count: 2, alts: ['a', 'b'] }, method: 'createMediaUpload', with: ['Logos', { count: 2, alts: ['a', 'b'] }] },
+      create_media_replace: { args: { id: 'm1' }, method: 'createMediaReplace', with: ['m1'] },
+    };
+    expect(Object.keys(old).sort()).toEqual([...RENAMED_TOOLS.keys()].sort());
+
+    const client = fakeClient({ moveMediaBulk: vi.fn(async (ids: string[], folder: string) => ({ moved: ids, failed: [], requested: ids.length, folder })) });
+    const mcp = await connect(client, scope);
+    const listed = await toolNames(mcp);
+    for (const [name, now] of RENAMED_TOOLS) {
+      expect(listed, name).not.toContain(name);
+      expect(listed).toContain(now);
+      const res = await mcp.callTool({ name, arguments: old[name]!.args });
+      expect(res.isError, `${name}: ${text(res)}`).toBeFalsy();
+      expect(calls(client)[old[name]!.method]).toHaveBeenLastCalledWith(...old[name]!.with);
+      const blocks = res.content as Array<{ text?: string }>;
+      expect(() => JSON.parse(blocks[0]!.text!)).not.toThrow(); // the result itself is untouched…
+      expect(blocks.at(-1)!.text).toContain(`Call ${now} next time`); // …and the new name follows it
+      // The same call under its new name carries no such note.
+      const plain = await mcp.callTool({ name: now, arguments: old[name]!.args });
+      expect(plain.content).toEqual(blocks.slice(0, -1));
+    }
+    // The old inline upload was `upload_media` already: unchanged.
+    await mcp.callTool({ name: 'upload_media', arguments: { filename: 'a.svg', content_base64: b64 } });
+    expect(calls(client).uploadMediaBase64).toHaveBeenCalledWith('a.svg', b64, undefined, {});
+    // And an old name is gated like the new one.
+    const reader = fakeClient();
+    const refused = await (await connect(reader, readScope)).callTool({ name: 'delete_media_bulk', arguments: { ids: ['m1'] } });
+    expect(refused.isError).toBe(true);
+    expect(calls(reader).deleteMediaBulk).not.toHaveBeenCalled();
+  });
+
+  it('`id` or `ids`: one entity keeps its short answer, many are reported per id, neither or both is refused', async () => {
+    const scope: Scope = { ...ALL_CAPS, capabilities: ['content:read', 'content:write', 'content:delete'] };
+    const client = fakeClient({ moveMediaBulk: vi.fn(async () => ({ moved: [], failed: [], requested: 2, folder: 'Main' })) });
+    const mcp = await connect(client, scope);
+    const one = await mcp.callTool({ name: 'delete_content', arguments: { kind: 'dataset', id: 'x' } });
+    expect(JSON.parse(text(one))).toEqual({ deleted: 'dataset/x' });
+    expect(calls(client).deleteContentBulk).not.toHaveBeenCalled();
+    calls(client).deleteContent!.mockClear();
+
+    for (const [name, args] of [
+      ['delete_content', { kind: 'dataset' }],
+      ['delete_content', { kind: 'dataset', id: 'x', ids: ['y'] }],
+      ['delete_media', {}],
+      ['delete_media', { id: 'm1', ids: ['m2'] }],
+      ['move_media', { folder: 'Main' }],
+      ['move_media', { id: 'm1', ids: ['m2'], folder: 'Main' }],
+    ] as const) {
+      const res = await mcp.callTool({ name, arguments: args });
+      expect(res.isError, JSON.stringify(args)).toBe(true);
+      expect(text(res)).toMatch(new RegExp(`${name} needs \`id\` for one or \`ids\` for many`));
+    }
+    // Many assets share a folder, never a file name or an alt text.
+    for (const args of [{ ids: ['m1', 'm2'] }, { ids: ['m1', 'm2'], folder: 'Main', alt: 'x' }, { ids: ['m1', 'm2'], folder: 'Main', filename: 'x.jpg' }]) {
+      expect((await mcp.callTool({ name: 'move_media', arguments: args })).isError, JSON.stringify(args)).toBe(true);
+    }
+    for (const m of ['deleteContent', 'deleteContentBulk', 'deleteMedia', 'deleteMediaBulk', 'updateMedia', 'moveMediaBulk'] as const) {
+      expect(calls(client)[m], m).not.toHaveBeenCalled();
     }
   });
 

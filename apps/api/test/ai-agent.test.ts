@@ -953,22 +953,36 @@ describe('POST /projects/:id/agent/messages (end-to-end)', () => {
   });
 });
 
-describe('the in-editor assistant is offered delete_media but not delete_media_bulk', () => {
+describe('the in-editor assistant deletes media one file at a time', () => {
   // The assistant reads page and imported content, so text planted there can steer it, and its token is
   // exempt from rate limiting. One file per call bounds a 60-iteration turn to ~60 binned files; 200 per
   // call would put a whole library in reach. Pruning in bulk is for an external agent cleaning up an import.
   class CapturingProvider implements AgentProvider {
     readonly model = 'test-model';
     offered: string[] = [];
+    deleteMediaArgs: string[] = [];
+    results: string[] = [];
     async *runTurn(req: AgentTurnRequest): AsyncIterable<AgentStreamEvent> {
       this.offered = req.tools.map((t) => t.name);
+      this.deleteMediaArgs = Object.keys((req.tools.find((t) => t.name === 'delete_media')?.parameters.properties ?? {}) as object);
+      const last = req.messages.filter((m) => m.role === 'tool');
+      if (last.length === 0) {
+        // A steered model asks for what it was never offered: the argument, the tool, and a retired name of it.
+        yield { type: 'tool_call', id: '1', name: 'delete_media', input: { ids: ['a', 'b'] } };
+        yield { type: 'tool_call', id: '2', name: 'delete_media_bulk', input: { ids: ['a', 'b'] } };
+        yield { type: 'tool_call', id: '3', name: 'ai_clone', input: {} };
+        yield { type: 'tool_call', id: '4', name: 'delete_media', input: { id: 'nosuchid' } };
+        yield { type: 'stop', reason: 'tool_use' };
+        return;
+      }
+      this.results = last.map((m) => (m.content as Array<{ text?: string }>)[0]?.text ?? '');
       yield { type: 'text_delta', text: 'ok' };
       yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } };
       yield { type: 'stop', reason: 'end_turn' };
     }
   }
 
-  it('withholds the bulk delete even with content:delete granted', async () => {
+  it('★ neither offers nor runs a bulk delete, even with content:delete granted', async () => {
     const publishRoot = await mkdtemp(join(tmpdir(), 'sw-agent-tools-'));
     const db = await makeTestDb();
     const provider = new CapturingProvider();
@@ -992,8 +1006,16 @@ describe('the in-editor assistant is offered delete_media but not delete_media_b
       // Presence guard: with content:delete granted the single delete IS offered, so the absence below
       // means the tool was withheld, not that no delete tool could have been.
       expect(provider.offered).toContain('delete_media');
+      expect(provider.deleteMediaArgs).toEqual(['id']);
       expect(provider.offered).not.toContain('delete_media_bulk');
       expect(provider.offered).not.toContain('ai_clone');
+      // …and what was not offered does not run either. The fourth call is the presence guard: a single delete
+      // gets through to the API, which answers 404 here (this app has no media store).
+      expect(provider.results).toHaveLength(4);
+      expect(provider.results[0]).toMatch(/delete_media cannot take `ids` here/);
+      expect(provider.results[1]).toMatch(/delete_media_bulk is not available here/);
+      expect(provider.results[2]).toMatch(/ai_clone is not available here/);
+      expect(provider.results[3]).toMatch(/^Error 404/);
       // With `publish` granted the assistant deploys through deploy_project; the deprecated alias,
       // kept for stored prompts, is not offered alongside it.
       expect(provider.offered).toContain('deploy_project');
@@ -1596,8 +1618,14 @@ describe('McpToolBridge', () => {
     }));
     const { McpToolBridge } = await import('../src/ai/tool-bridge.js');
     const bridge = new McpToolBridge(app, 'swk_x');
-    const tools = await bridge.listTools(new Set(['content:read', 'content:write']), new Set(['delete_media']));
+    const tools = await bridge.listTools(new Set(['content:read', 'content:write']), { tools: new Set(['delete_media']), args: new Map() });
     expect(tools.map((t) => t.name).sort()).toEqual(['get_guide', 'put_page']);
+    // …and only those can be called from then on, whatever name the model comes up with.
+    for (const name of ['delete_media', 'delete_page', 'not_in_catalog', 'get_scope', 'made_up']) {
+      const res = await bridge.callTool(name, {});
+      expect(res, name).toEqual({ isError: true, content: [{ type: 'text', text: expect.stringContaining(`${name} is not available here`) }] });
+    }
+    expect((await bridge.callTool('put_page', {})).isError).toBe(false);
   });
 
   it('maps text + image tool-result content and surfaces isError', async () => {

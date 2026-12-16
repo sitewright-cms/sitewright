@@ -25,7 +25,7 @@ const BUDGETS: Record<string, number> = {
   'get_guide {topic:"import"}': 1_300,
   'patch_page {id, description}': 80,
   'list_revisions page home (13 edits)': 300,
-  'create_media_upload {}': 250,
+  'upload_media {}': 250,
   'generate_image {prompt, aspect:16:9}': 600,
   // Two images (desktop, and the phone page tiled into columns) at ~1,500 tokens each, plus the summary.
   // Both are cut to fixed dimensions (a long page fills its segment), so host fonts do not move this.
@@ -112,8 +112,8 @@ describe('MCP tool result sizes (one test per tool, so one regression does not h
     await within('list_revisions page home (13 edits)', 'list_revisions', { kind: 'page', id: 'home' });
   });
 
-  it('create_media_upload and generate_image', async () => {
-    await within('create_media_upload {}', 'create_media_upload');
+  it('upload_media and generate_image', async () => {
+    await within('upload_media {}', 'upload_media');
     await within('generate_image {prompt, aspect:16:9}', 'generate_image', { prompt: 'A lighthouse at dusk, flat illustration', aspect: '16:9' });
   });
 

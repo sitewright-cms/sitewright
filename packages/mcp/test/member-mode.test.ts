@@ -88,6 +88,14 @@ describe('member-token mode — the tool surface', () => {
     expect(instructions).toContain(DEFAULT_AGENT_INSTRUCTIONS);
   });
 
+  it('an old tool name keeps working here too, with its `project`', async () => {
+    const { mcp, calls } = await connect(FULL);
+    await mcp.callTool({ name: 'move_media_bulk', arguments: { project: 'p2', ids: ['m1'], folder: 'Main' } });
+    expect(calls.at(-1)?.url).toBe('/projects/p2/media/bulk-move');
+    const none = await mcp.callTool({ name: 'move_media_bulk', arguments: { ids: ['m1'], folder: 'Main' } });
+    expect(none.isError).toBe(true);
+  });
+
   it('★ leaves a PROJECT key exactly as it was — no account tools, no `project` argument, no preface', async () => {
     const { mcp, calls } = await connect(projectScope);
     const tools = (await mcp.listTools()).tools;

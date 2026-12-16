@@ -1,0 +1,8 @@
+{
+  "create_media_replace": "replace_media",
+  "create_media_upload": "upload_media",
+  "delete_content_bulk": "delete_content",
+  "delete_media_bulk": "delete_media",
+  "import_image": "import_media",
+  "move_media_bulk": "move_media"
+}

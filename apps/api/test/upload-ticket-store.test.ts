@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { UploadTicketStore, type UploadTicketScope } from '../src/http/upload-ticket-store.js';
 
 /**
- * The store behind `create_media_upload`. What changed with BATCH minting is what a ticket can carry
+ * The store behind `upload_media`. What changed with BATCH minting is what a ticket can carry
  * (an alt text and a font's metadata, pinned at mint time like the folder) and that a project's live
  * tickets can now be COUNTED — so one tenant minting fifty at a time cannot flush another's.
  */

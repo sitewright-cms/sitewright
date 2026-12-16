@@ -70,19 +70,6 @@
     ]
   },
   {
-    "name": "create_media_replace",
-    "required": [
-      "id",
-      "project"
-    ]
-  },
-  {
-    "name": "create_media_upload",
-    "required": [
-      "project"
-    ]
-  },
-  {
     "name": "create_preview_share",
     "required": [
       "label",
@@ -99,15 +86,6 @@
   {
     "name": "delete_content",
     "required": [
-      "id",
-      "kind",
-      "project"
-    ]
-  },
-  {
-    "name": "delete_content_bulk",
-    "required": [
-      "ids",
       "kind",
       "project"
     ]
@@ -121,14 +99,6 @@
   {
     "name": "delete_media",
     "required": [
-      "id",
-      "project"
-    ]
-  },
-  {
-    "name": "delete_media_bulk",
-    "required": [
-      "ids",
       "project"
     ]
   },
@@ -261,13 +231,6 @@
     "name": "get_social_feeds",
     "required": [
       "project"
-    ]
-  },
-  {
-    "name": "import_image",
-    "required": [
-      "project",
-      "url"
     ]
   },
   {
@@ -410,15 +373,6 @@
   {
     "name": "move_media",
     "required": [
-      "id",
-      "project"
-    ]
-  },
-  {
-    "name": "move_media_bulk",
-    "required": [
-      "folder",
-      "ids",
       "project"
     ]
   },
@@ -522,8 +476,6 @@
   {
     "name": "replace_media",
     "required": [
-      "content_base64",
-      "filename",
       "id",
       "project"
     ]
@@ -620,8 +572,6 @@
   {
     "name": "upload_media",
     "required": [
-      "content_base64",
-      "filename",
       "project"
     ]
   },

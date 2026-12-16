@@ -9,6 +9,15 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Deprecated
+
+- **Six MCP tool names.** Each tool was folded into the one that does the same job, so agents no longer pay for both
+  descriptions in every session: `delete_content_bulk` → `delete_content` (`ids`), `delete_media_bulk` → `delete_media`
+  (`ids`), `move_media_bulk` → `move_media` (`ids`), `import_image` → `import_media`, `create_media_upload` →
+  `upload_media` and `create_media_replace` → `replace_media` (both return an upload URL unless the bytes are sent
+  along). The arguments are the same. The old names are no longer listed, but a call to one still works and says which
+  name to use.
+
 ## [0.92.0] — 2026-12-16
 
 ### Added

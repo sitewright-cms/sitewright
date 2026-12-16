@@ -656,7 +656,7 @@ export interface ImportWebsiteResult {
  *
  * The limit is the CONVERSATION, not the server: the model has to emit this base64 itself, and base64
  * is ~1.37x the file plus roughly a token per 4 characters — so 256 KB already costs ~95k tokens. Past
- * that the honest answer is not a bigger cap, it is `create_media_upload`, where the bytes never enter
+ * that the honest answer is not a bigger cap, it is the upload TICKET (`upload_media` without bytes), where the bytes never enter
  * the conversation at all.
  */
 export const MCP_INLINE_UPLOAD_MAX_BYTES = 256 * 1024;
@@ -1472,10 +1472,10 @@ export class SitewrightClient {
     const kb = Math.round(MCP_INLINE_UPLOAD_MAX_BYTES / 1024);
     const ask =
       o.replaceFilename !== undefined
-        ? `A replacement up to ${kb} KB can go inline with replace_media instead. For a bigger one, ask the user to open the ` +
+        ? `A replacement up to ${kb} KB can go inline instead (replace_media with content_base64). For a bigger one, ask the user to open the ` +
           `File Manager of ${project} in the SiteWright editor and use "Replace file" on "${clean(o.replaceFilename)}", and to tell ` +
           'you when it is done.'
-        : `A file up to ${kb} KB can go inline with upload_media instead. For anything bigger, ask the user to upload ` +
+        : `A file up to ${kb} KB can go inline instead (upload_media with content_base64). For anything bigger, ask the user to upload ` +
           `${o.files !== undefined && o.files > 1 ? 'the files' : 'the file'} in the File Manager of ${project} in the ` +
           `SiteWright editor${o.folder && clean(o.folder) ? ` (into the folder "${clean(o.folder)}")` : ''}, and to tell you when it is done; then ` +
           'find them with list_media.';
@@ -1525,10 +1525,10 @@ export class SitewrightClient {
    * Reuses the upload-ticket flow rather than adding an endpoint: mint a one-shot ticket, then PUT the
    * decoded bytes to it. The redeem route needs no credential (the ticket IS one), so this is a plain
    * fetch — and the whole path, including the per-kind media dispatch, is the one already proven by
-   * `create_media_upload`. A second server route would have been a second thing to keep in step.
+   * the ticket lane. A second server route would have been a second thing to keep in step.
    */
   async uploadMediaBase64(filename: string, contentBase64: string, folder?: string, describe: UploadDescription = {}): Promise<unknown> {
-    const bytes = this.decodeInline(contentBase64, 'upload_media', 'create_media_upload');
+    const bytes = this.decodeInline(contentBase64, 'upload_media');
     const ticket = await this.mintOneTicket({ ...(folder ? { folder } : {}), ...describe });
     const sent = await this.redeemTicket(ticket.uploadUrl, filename, bytes, 'upload');
     return (sent as { item?: unknown } | undefined)?.item ?? sent;
@@ -1540,19 +1540,19 @@ export class SitewrightClient {
    * for a square one needs to see that the pages referencing it will reflow.
    */
   async replaceMediaBase64(assetId: string, filename: string, contentBase64: string): Promise<unknown> {
-    const bytes = this.decodeInline(contentBase64, 'replace_media', 'create_media_replace');
+    const bytes = this.decodeInline(contentBase64, 'replace_media');
     const ticket = await this.createMediaReplace(assetId);
     return this.redeemTicket(ticket.uploadUrl, filename, bytes, 'replace');
   }
 
-  /** Decode inline base64 and hold it to the inline cap, naming the ticket tool to use instead. */
-  private decodeInline(contentBase64: string, tool: string, ticketTool: string): Buffer {
+  /** Decode inline base64 and hold it to the inline cap, pointing at the same tool's ticket lane instead. */
+  private decodeInline(contentBase64: string, tool: string): Buffer {
     const bytes = decodeBase64(contentBase64);
     if (bytes.length === 0) throw new SitewrightApiError(400, 'content_base64 decoded to no bytes — is it valid base64?');
     if (bytes.length > MCP_INLINE_UPLOAD_MAX_BYTES) {
       throw new SitewrightApiError(
         413,
-        `file is ${bytes.length} bytes; ${tool} is capped at ${MCP_INLINE_UPLOAD_MAX_BYTES}. Use ${ticketTool} for anything larger — it does not send the bytes through the conversation.`,
+        `file is ${bytes.length} bytes; inline is capped at ${MCP_INLINE_UPLOAD_MAX_BYTES}. Call ${tool} without \`content_base64\` for anything larger: it returns an uploadUrl, so the bytes do not go through the conversation.`,
       );
     }
     return bytes;

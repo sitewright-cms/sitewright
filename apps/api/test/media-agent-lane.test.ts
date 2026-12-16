@@ -80,7 +80,7 @@ const INGRESS = [
   // one upload in flight and the per-minute counter caps throughput without capping concurrency. A human
   // dropping 60 files used to store 30 and never attempt the other 29.
   { what: 'multipart upload', method: 'POST' as const, path: '/media', browser: 500 },
-  { what: 'import_image (import-url)', method: 'POST' as const, path: '/media/import-url', browser: 20 },
+  { what: 'import_media (import-url)', method: 'POST' as const, path: '/media/import-url', browser: 20 },
   { what: 'upload ticket', method: 'POST' as const, path: '/media/upload-ticket', browser: 30 },
 ];
 

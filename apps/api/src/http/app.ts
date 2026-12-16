@@ -7630,7 +7630,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     /**
      * Mint an UPLOAD TICKET so an agent can put a LOCAL file into the media library.
      *
-     * An MCP agent has files on its own disk and, until this, no way to hand one over: `import_image`
+     * An MCP agent has files on its own disk and, until this, no way to hand one over: `import_media`
      * takes a PUBLIC url the SERVER fetches, and the multipart route above needs the bearer token —
      * which the MCP client holds and the model never sees. Base64 in a tool argument is the obvious
      * alternative and it fails on arithmetic: the MODEL would have to emit the bytes, and a 1MB image
@@ -7870,7 +7870,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // precise message, without a DNS round-trip) but it is NOT the boundary: it cannot see where a hostname
     // actually resolves, so on its own it let any name with a private A record through. That mattered here
     // more than on a blind fetch — this route STORES the response as a retrievable media asset, and it is
-    // reachable by the `import_image` MCP tool, i.e. by an agent loop reading untrusted third-party content.
+    // reachable by the `import_media` MCP tool, i.e. by an agent loop reading untrusted third-party content.
     // `alt`: what the asset is born described as, held to the stored bound (MediaAltSchema); '' leaves it
     // undescribed — exactly as on the multipart upload and the upload tickets. Every kind stored here
     // (image, SVG, video, file) carries it.
@@ -7884,7 +7884,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       style: z.enum(['normal', 'italic']).optional(),
       fallback: FontFallbackSchema.optional(),
     });
-    // ★ On the AGENT LANE — this is the route `import_image` calls, i.e. the one a clone runs thousands
+    // ★ On the AGENT LANE — this is the route `import_media` calls, i.e. the one a clone runs thousands
     // of times. The AMPLIFIER concern that shaped `rl(20)` is real (a few hundred bytes of request makes
     // the server fetch and buffer up to MAX_UPLOAD_BYTES from a third party) — and it is answered by the
     // largeImportGate below, which bounds CONCURRENCY rather than a per-minute count. The comment on
@@ -7993,7 +7993,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
                 error:
                   `file exceeds the ${Math.round(allowedBytes / (1024 * 1024))}MB limit for URL import` +
                   ` — download it and use a one-shot upload ticket (POST /projects/:id/media/upload-ticket,` +
-                  ` MCP create_media_upload), which accepts up to ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))}MB`,
+                  ` MCP upload_media), which accepts up to ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))}MB`,
               });
             case 'status':
               return reply.code(400).send({ error: `download failed (${fetched.status})` });
@@ -8023,7 +8023,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
             error:
               `file exceeds the ${Math.round(settledCap / (1024 * 1024))}MB limit for a ${contentType || 'unknown'} URL import` +
               ` — download it and use a one-shot upload ticket (POST /projects/:id/media/upload-ticket,` +
-              ` MCP create_media_upload), which accepts up to ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))}MB`,
+              ` MCP upload_media), which accepts up to ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))}MB`,
           });
         }
 
@@ -8370,7 +8370,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // into a 429 partway through and left the rest of the selection behind. One statement per call; an
     // id that is unknown, already binned or another project's is reported back, not fatal.
     const BulkMediaDeleteBody = z.object({ ids: z.array(z.string().min(1).max(200)).min(1).max(BULK_DELETE_MAX) });
-    // `rl(30)`, not `rlAgent`, although agents call it too (delete_media_bulk): each call writes up to 200
+    // `rl(30)`, not `rlAgent`, although agents call it too (delete_media with `ids`): each call writes up to 200
     // rows on the one shared SQLite writer, and 30 calls is 6,000 assets a minute — more than any clean-up
     // needs. The agent lane would lift a key to 600 calls, which only a runaway loop would use.
     app.post<{ Params: { projectId: string } }>('/projects/:projectId/media/bulk-delete', { config: rl(30) }, async (req, reply) => {
@@ -8738,7 +8738,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     };
     // BULK re-file. The single-asset PATCH below is one round-trip per asset, so reorganising an
     // imported library meant 96 calls for one site — and it hit a 429 partway through, leaving the
-    // library half-filed. Partial success is normal and reported per id, like delete_content_bulk.
+    // library half-filed. Partial success is normal and reported per id, like a bulk delete.
     const BulkMoveBody = z.object({
       ids: z.array(z.string().min(1)).min(1).max(200),
       folder: MediaFolderSchema.optional(),

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { newId } from '../id.js';
 import { sanitizeImageMapConfig } from '@sitewright/blocks';
-import { and, count, desc, eq, inArray, isNull, isNotNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   CaptchaStoredSchema,
@@ -72,6 +72,7 @@ const SOCIAL_DATASET_MANAGED =
 import type { ProjectEventBus } from '../events/bus.js';
 import type { RevisionsRepository, RevisionOp } from './revisions.js';
 import { GLOBAL_SCOPE_ID } from './global-library.js';
+import { libraryRowsInUse } from './library-use.js';
 import { escapeLike } from './sql-like.js';
 
 /**
@@ -111,7 +112,7 @@ export class VersionConflictError extends ConflictError {
     );
   }
 }
-import { planDatasetRename, plannedSlugChanges, type SettingsRow } from './dataset-rename-plan.js';
+import { defaultLocaleOf, planDatasetRename, plannedSlugChanges, type SettingsRow } from './dataset-rename-plan.js';
 
 /** What {@link ContentRepository.renameDataset} did, per kind. */
 export interface DatasetRenameResult {
@@ -616,6 +617,9 @@ export class ContentRepository {
    * publishable content yet. Powers the publish "dirty" signal (has the site changed since the last
    * release?). Filters by the indexed `project_id`, then order-by/limit so the column mapper
    * returns a real Date (there is no index on `updated_at` — fine at these row counts).
+   *
+   * An edit to the instance library counts too, but only for a project that RENDERS the edited snippet
+   * or template — see {@link latestLibraryUpdateInUse}.
    */
   async latestContentUpdate(ctx: ProjectContext): Promise<Date | null> {
     const [row] = await this.db
@@ -639,9 +643,63 @@ export class ContentRepository {
       .limit(1);
     const updated = row?.updatedAt ?? null;
     const removed = proj?.deletedAt ?? null;
-    if (updated === null) return removed;
-    if (removed === null) return updated;
-    return removed.getTime() > updated.getTime() ? removed : updated;
+    const own = updated === null || (removed !== null && removed.getTime() > updated.getTime()) ? removed : updated;
+    // A project with no content of its own has nothing to publish, whatever the library did.
+    return own === null ? null : ((await this.latestLibraryUpdateInUse(ctx, own)) ?? own);
+  }
+
+  /**
+   * The newest edit AFTER `since` to a library snippet or template this project renders, or null.
+   *
+   * Reading what a project renders takes all its sources, so it happens only when the library holds
+   * something newer than the project's own last change, and ONCE for that state: an edit this project does
+   * not use stays newer until the project itself changes, and the editor polls this.
+   *
+   * A library row that was DELETED is not counted: the live site keeps working as it is, and publishing
+   * would fail on the missing snippet, so "publish this" would be the wrong thing to ask for.
+   */
+  private async latestLibraryUpdateInUse(ctx: ProjectContext, since: Date): Promise<Date | null> {
+    const inLibrary = and(eq(content.projectId, GLOBAL_SCOPE_ID), inArray(content.kind, ['snippet', 'template']));
+    const newer = await this.db
+      .select({ kind: content.kind, id: content.entityId, updatedAt: content.updatedAt })
+      .from(content)
+      .where(and(inLibrary, gt(content.updatedAt, since)))
+      .orderBy(desc(content.updatedAt));
+    if (newer.length === 0) return null;
+    // Deleting a library row changes what a site reaches without leaving a newer row, so the count is in the key.
+    const [total] = await this.db.select({ n: count() }).from(content).where(inLibrary);
+    const state = `${since.getTime()}:${newer[0]!.updatedAt.getTime()}:${newer.length}:${total?.n ?? 0}`;
+    const known = this.libraryUseByProject.get(ctx.projectId);
+    if (known?.state === state) return known.latest;
+    const latest = newer.find(await this.usedByProject(ctx))?.updatedAt ?? null;
+    this.libraryUseByProject.set(ctx.projectId, { state, latest });
+    return latest;
+  }
+
+  /** The last answer of {@link latestLibraryUpdateInUse} per project, and the state it was given for. */
+  private readonly libraryUseByProject = new Map<string, { state: string; latest: Date | null }>();
+
+  /** Whether a library row is one this project renders. Reads all the project's sources. */
+  private async usedByProject(ctx: ProjectContext): Promise<(row: { kind: string; id: string }) => boolean> {
+    const library: ProjectContext = { ...ctx, projectId: GLOBAL_SCOPE_ID };
+    const [pages, templates, snippets, libraryTemplates, librarySnippets, settingsRow] = await Promise.all([
+      this.list(ctx, 'page') as Promise<Page[]>,
+      this.list(ctx, 'template') as Promise<Template[]>,
+      this.list(ctx, 'snippet') as Promise<Snippet[]>,
+      this.list(library, 'template') as Promise<Template[]>,
+      this.list(library, 'snippet') as Promise<Snippet[]>,
+      this.row(this.db, ctx, 'settings', SETTINGS_ENTITY_ID),
+    ]);
+    const settings = settingsRow?.data as SettingsRow | undefined;
+    const used = libraryRowsInUse({
+      pages,
+      templates,
+      snippets,
+      ...(settings ? { website: settings.website } : {}),
+      defaultLocale: defaultLocaleOf(settings),
+      library: { templates: libraryTemplates, snippets: librarySnippets },
+    });
+    return (row) => (row.kind === 'template' ? used.templates : used.snippets).has(row.id);
   }
 
   /**

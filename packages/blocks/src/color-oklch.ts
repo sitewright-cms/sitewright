@@ -121,6 +121,8 @@ export interface DarkBrandShade {
   fill: string;
   /** The text-on-fill colour ({@link TEXT_ON_LIGHT}/{@link TEXT_ON_DARK}) for the `*-content` token. */
   content: string;
+  /** Whether the fill is lighter than the brand colour it came from (it was below the floor). */
+  lifted: boolean;
 }
 
 /**
@@ -135,7 +137,7 @@ export function darkBrandShade(input: string, floor: number = DARK_BRAND_L_FLOOR
   const oklch = hexToOklch(input);
   if (!oklch) return null;
   const l = Math.max(oklch.l, floor);
-  return { fill: formatOklch({ l, c: oklch.c, h: oklch.h }), content: contrastTextForOklch(l) };
+  return { fill: formatOklch({ l, c: oklch.c, h: oklch.h }), content: contrastTextForOklch(l), lifted: l > oklch.l };
 }
 
 /**

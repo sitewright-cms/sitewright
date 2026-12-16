@@ -368,11 +368,23 @@ export const ANIMATION_JS = `(function(){
       // appeared on four separate classes in that one site.
       // So: if opacity/transform are no longer being transitioned, put them back INLINE (which beats
       // any stylesheet rule) while KEEPING whatever the author was transitioning. An author who names
-      // opacity or transform themselves is left completely alone — that is a deliberate retune.
-      var tp=(getComputedStyle(el).transitionProperty||'');
-      if(tp.indexOf('opacity')<0&&tp.indexOf('transform')<0&&tp.indexOf('all')<0){
-        el.style.transitionProperty=(tp&&tp!=='none'?tp+',':'')+'opacity,transform';
-        if(!el.style.transitionDuration)el.style.transitionDuration=${SW_DURATION_DEFAULT}+'ms';
+      // opacity themselves is left completely alone — that is a deliberate retune.
+      // Naming only \`transform\` is not one: it is the commonest hover effect there is (a card that lifts),
+      // and it left the entrance travelling but already opaque. The fade is added at the entrance's own
+      // pace, and the hover keeps the duration its author gave it.
+      var cs=getComputedStyle(el),tp=cs.transitionProperty||'';
+      // Whole names: \`transform-origin\` is not \`transform\`, and \`fill-opacity\` is not \`opacity\`.
+      var named=','+tp.replace(/ /g,'')+',';
+      if(named.indexOf(',opacity,')<0&&named.indexOf(',all,')<0){
+        if(named.indexOf(',transform,')<0){
+          el.style.transitionProperty=(tp&&tp!=='none'?tp+',':'')+'opacity,transform';
+          if(!el.style.transitionDuration)el.style.transitionDuration=${SW_DURATION_DEFAULT}+'ms';
+        }else{
+          // One duration per named property first: a shorter list repeats, and would hand its first to the fade.
+          var td=(cs.transitionDuration||'0s').split(',');
+          el.style.transitionProperty=tp+',opacity';
+          el.style.transitionDuration=tp.split(',').map(function(p,i){return td[i%td.length];}).concat('${SW_DURATION_DEFAULT}ms').join(',');
+        }
       }
       var delay=swMs(el,'${SW_TIMING_ATTRS.delay}',0);
       if(delay>0)el.style.transitionDelay=delay+'ms';

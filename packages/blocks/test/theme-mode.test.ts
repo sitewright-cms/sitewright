@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  lightContentTokensCss,
   themeCss,
   themeHtmlAttr,
   usesThemeToggle,
@@ -61,6 +62,25 @@ describe('themeCss(brandColors) — dark-tuned brand shades + content tokens', (
     expect(css).toMatch(/^:root\{[^}]*--sw-color-primary-content:/);
     // the dark block also carries a (possibly different) content token
     expect(css).toMatch(/data-sw-theme="dark"\]\{[^}]*--sw-color-primary-content:/);
+  });
+
+  it.each(['#f5c542', 'rgb(245 197 66)', 'gold'])('uses a text colour the brand sets itself: %s', (own) => {
+    const light = lightContentTokensCss({ ...colors, 'primary-content': own });
+    expect(light).toContain(`--sw-color-primary-content:${own};`);
+    expect(light).toMatch(/--sw-color-secondary-content:#/); // not set → still derived
+  });
+
+  it('keeps that text colour in dark mode where the fill stays as it is, and derives one where dark mode lightens the fill', () => {
+    const dark = themeCss({ ...colors, 'primary-content': '#f5c542', 'accent-content': '#12262c' }).split(':root[data-sw-theme="dark"]')[1]!;
+    // accent is light enough already: same fill, so the author's text colour still fits it.
+    expect(dark).toContain('--sw-color-accent-content:#12262c');
+    // primary is lifted to a lighter fill the author never saw: a pale text colour would vanish on it.
+    expect(dark).not.toContain('--sw-color-primary-content:#f5c542');
+    expect(dark).toMatch(/--sw-color-primary-content:#/);
+  });
+
+  it('derives the text colour when the one set is not a colour', () => {
+    expect(lightContentTokensCss({ ...colors, 'primary-content': 'url(x)' })).toMatch(/--sw-color-primary-content:#/);
   });
 
   it('does NOT touch the DaisyUI --color-* brand namespace (it is a static default palette)', () => {

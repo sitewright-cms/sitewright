@@ -72,7 +72,7 @@ function localesOf(settings: SettingsRow | undefined): string[] {
   return Array.isArray(raw) ? raw.filter((l): l is string => typeof l === 'string') : [];
 }
 
-function defaultLocaleOf(settings: SettingsRow | undefined): string {
+export function defaultLocaleOf(settings: SettingsRow | undefined): string {
   const raw = settings?.settings?.defaultLocale;
   return typeof raw === 'string' ? raw : 'en';
 }

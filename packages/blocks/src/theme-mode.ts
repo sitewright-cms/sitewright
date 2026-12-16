@@ -12,6 +12,7 @@
 // brand shades — so a low-contrast brand colour stays legible on dark — are derived in
 // {@link themeCss} from the tenant's brand colours (see ./color-oklch).
 
+import { CssColorSchema } from '@sitewright/schema';
 import { darkBrandShade, contrastText } from './color-oklch.js';
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
@@ -68,12 +69,19 @@ export function themeCss(brandColors?: BrandColorMap): string {
 /** Brand roles we dark-tune (the tenant brand identity colours). */
 const TUNED_BRAND_ROLES = ['primary', 'secondary', 'accent'] as const;
 
+/** The text colour the brand sets for a role itself (`primary-content`), if it is a colour. */
+function ownContent(colors: BrandColorMap, role: (typeof TUNED_BRAND_ROLES)[number]): string | undefined {
+  const own = colors[`${role}-content`];
+  return own && CssColorSchema.safeParse(own).success ? own : undefined;
+}
+
 /**
  * Dark-tuned brand declarations for the dark token block. For each parseable brand role,
  * {@link darkBrandShade} lifts its OKLCH lightness to the floor so a low-contrast / dark brand colour
  * stays legible on the dark base (hue + chroma preserved, alpha dropped), and pairs it with a
- * text-on-brand `*-content` token. Absent or non-hex roles are skipped, so the untuned light value
- * carries over. Returns a `;`-joined declaration list (no leading/trailing separator) for inlining.
+ * text-on-brand `*-content` token. A text colour the brand sets itself is kept where the fill stays as it
+ * is; on a LIFTED fill it is derived, because it was chosen for the darker one and could vanish on this.
+ * Absent or non-hex roles are skipped, so the untuned light value carries over. Returns a `;`-joined declaration list (no leading/trailing separator) for inlining.
  */
 function darkBrandDeclarations(colors: BrandColorMap): string {
   const decls: string[] = [];
@@ -82,7 +90,7 @@ function darkBrandDeclarations(colors: BrandColorMap): string {
     const shade = darkBrandShade(colors[role] ?? '');
     if (!shade) continue; // absent / non-hex → keep the untuned light value
     decls.push(`--sw-color-${role}:${shade.fill}`);
-    decls.push(`--sw-color-${role}-content:${shade.content}`);
+    decls.push(`--sw-color-${role}-content:${(shade.lifted ? undefined : ownContent(colors, role)) ?? shade.content}`);
   }
   return decls.join(';');
 }
@@ -90,7 +98,9 @@ function darkBrandDeclarations(colors: BrandColorMap): string {
 /**
  * The LIGHT-mode text-on-brand (`--sw-color-*-content`) tokens, derived from each brand colour's
  * lightness. The platform historically hard-coded white labels on brand fills, which is illegible on a
- * light brand colour; deriving `*-content` fixes that. Emitted as an unlayered `:root{…}` when schemes
+ * light brand colour; deriving `*-content` fixes that. A text colour the brand sets itself
+ * (`colors['primary-content']`) is used as it is. It is emitted here too, not left to brandToCss, which drops
+ * a value with parentheses (`rgb(…)`) that the stylesheet's `--color-primary-content` keeps. Emitted as an unlayered `:root{…}` when schemes
  * are enabled OR when a site uses custom effect code (which references these tokens) — so non-scheme,
  * non-custom sites stay byte-for-byte unchanged; the dark block overrides these for dark mode. Returns
  * '' when no role parses.
@@ -99,7 +109,7 @@ export function lightContentTokensCss(colors: BrandColorMap): string {
   const decls: string[] = [];
   for (const role of TUNED_BRAND_ROLES) {
     // eslint-disable-next-line security/detect-object-injection -- `role` is a fixed TUNED_BRAND_ROLES literal, not user input
-    const content = contrastText(colors[role] ?? '');
+    const content = ownContent(colors, role) ?? contrastText(colors[role] ?? '');
     if (content) decls.push(`--sw-color-${role}-content:${content}`);
   }
   return decls.length ? `:root{${decls.join(';')}}\n` : '';

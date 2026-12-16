@@ -19,6 +19,28 @@ The running version of an instance is reported at `GET /version` (baked into the
   never a reason to publish. API addition: the content kind `agent_notes` (one entity, id `agent_notes`, `{ text }`),
   and an optional `agentNotes` in the export bundle.
 
+### Changed
+
+- **A text colour you set on a brand colour is used.** `primary-content`, `secondary-content`, `accent-content` and
+  `neutral-content` under Custom colors (`identity.colors`) were accepted and then overridden by the automatic choice.
+  They now win, on buttons and in `text-primary-content` alike. ★ A site that sets one changes at its next publish:
+  text on that colour takes the colour you chose. Dark mode still picks the text colour by itself where it
+  lightens the brand colour. Nothing changes for a site that sets none.
+- **Agents write a `<script>` only when you ask for one.** The instructions forbade it outright, although the
+  platform allows it. `on*` handlers and `{{{triple-stache}}}` stay refused.
+
+### Fixed
+
+- **Editing a shared snippet or template marks the sites that use it.** The "changes to deploy" hint looked only at the
+  project's own content, so a site kept showing as up to date while a changed library snippet waited to be published.
+  Only sites that render the edited item are marked. The daily rebuild asks the same question, so it waits for a
+  deploy on those sites, as it does after any other unpublished change.
+- **An entrance keeps its fade next to a hover effect.** An element with `data-sw-animation` whose own CSS said
+  `transition: transform …` slid in without fading. It now fades at the entrance's pace, and the hover keeps its own.
+- **The menu button of the built-in navigation is three lines again**, not a dark square with lines cut out. New
+  projects and the library copy get it; a site that already has the navigation keeps its own source (change
+  `{{sw-icon "list"` to `{{sw-icon "list:bold"` there).
+
 ### Deprecated
 
 - **Six MCP tool names.** Each tool was folded into the one that does the same job, so agents no longer pay for both

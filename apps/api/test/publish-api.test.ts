@@ -1,12 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { makeTestDb } from './helpers.js';
 import { createApp } from '../src/http/app.js';
 import { registerAccount } from '../src/repo/accounts.js';
+import { ContentRepository } from '../src/repo/content.js';
 
 let app: FastifyInstance;
 let db: Awaited<ReturnType<typeof makeTestDb>>;
@@ -105,6 +106,70 @@ describe('publish API', () => {
     // Publishing clears it again, so the marker cannot latch the site dirty forever.
     await app.inject({ method: 'POST', url: `${base}/publish`, cookies });
     expect((await statusDirty()).dirty).toBe(false);
+  });
+
+  it('★ an edit to a SHARED snippet makes the sites that use it dirty, and no others', async () => {
+    const user = await setup('uses@acme.test', 'uses');
+    const other = await setup('other@acme.test', 'other');
+    await registerAccount(db, 'admin@acme.test', 'Pw-secret-1', { platformRole: 'admin' });
+    const admin = token(await app.inject({ method: 'POST', url: '/auth/login', payload: { email: 'admin@acme.test', password: 'Pw-secret-1' } }));
+    const shared = async (name: string, source: string) => {
+      const res = await app.inject({ method: 'PUT', url: `/admin/global/snippet/${name}`, cookies: { sw_session: admin }, payload: { id: name, name, source } });
+      expect(res.statusCode).toBe(200);
+    };
+    const status = async (p: { t: string; projectId: string }) =>
+      (await app.inject({ method: 'GET', url: `/projects/${p.projectId}/publish`, cookies: { sw_session: p.t } })).json() as { dirty: boolean; latestContentAt: string };
+
+    await shared('promo', '<p>Old offer</p>');
+    for (const [p, source] of [[user, '<div>{{> promo}}</div>'], [other, '<div>No offer here</div>']] as const) {
+      const base = `/projects/${p.projectId}`;
+      const cookies = { sw_session: p.t };
+      expect((await app.inject({ method: 'PUT', url: `${base}/content/page/home`, cookies, payload: { ...homePage, source } })).statusCode).toBe(200);
+      expect((await app.inject({ method: 'POST', url: `${base}/publish`, cookies })).statusCode).toBe(200);
+      expect((await status(p)).dirty).toBe(false);
+    }
+    const before = await status(user);
+
+    await shared('unrelated', '<p>Nobody includes this</p>');
+    expect((await status(user)).dirty).toBe(false);
+
+    // That unused edit stays newer than the site's own content, and the editor polls: the site's sources are
+    // read once for it, not on every poll.
+    const reads = vi.spyOn(ContentRepository.prototype, 'list');
+    await status(user);
+    expect(reads.mock.calls.filter(([, kind]) => kind === 'page' || kind === 'snippet')).toEqual([]);
+    reads.mockRestore();
+
+    await shared('promo', '<p>New offer</p>');
+    const after = await status(user);
+    expect(after.dirty).toBe(true);
+    // The per-target "changes to deploy" hint compares this timestamp, so it has to move as well.
+    expect(Date.parse(after.latestContentAt)).toBeGreaterThan(Date.parse(before.latestContentAt));
+    expect((await status(other)).dirty).toBe(false);
+
+    await app.inject({ method: 'POST', url: `/projects/${user.projectId}/publish`, cookies: { sw_session: user.t } });
+    expect((await status(user)).dirty).toBe(false);
+  });
+
+  it('★ publishes the text colour a project sets on a brand colour, in the page and in the stylesheet', async () => {
+    const { t, projectId, slug } = await setup('textcolour@acme.test', 'textcolour');
+    const base = `/projects/${projectId}`;
+    const cookies = { sw_session: t };
+    const settings = (await app.inject({ method: 'GET', url: `${base}/content/settings/settings`, cookies })).json() as { item: { identity: { colors: Record<string, string> } } };
+    const colors = { ...settings.item.identity.colors, primary: '#12262c', 'primary-content': '#f5c542', secondary: '#1f4e8c' };
+    const put = await app.inject({ method: 'PUT', url: `${base}/content/settings/settings`, cookies, payload: { ...settings.item, identity: { ...settings.item.identity, colors } } });
+    expect(put.statusCode).toBe(200);
+    const source = '<div class="p-4"><a class="btn btn-primary">Go</a><p class="bg-primary text-primary-content">On brand</p><p class="bg-secondary text-secondary-content">x</p></div>';
+    await app.inject({ method: 'PUT', url: `${base}/content/page/home`, cookies, payload: { ...homePage, source } });
+    expect((await app.inject({ method: 'POST', url: `${base}/publish`, cookies })).statusCode).toBe(200);
+
+    const files = (await readdir(publishRoot, { recursive: true })).filter((f) => f.includes(slug));
+    const read = async (end: string) => readFile(join(publishRoot, files.find((f) => f.endsWith(end) && !f.includes('404'))!), 'utf8');
+    // The inline tokens: whichever declaration comes last is the one that applies.
+    const inline = [...(await read('index.html')).matchAll(/--sw-color-(primary|secondary)-content:\s*([^;}]+)/g)];
+    expect(inline.filter((m) => m[1] === 'primary').at(-1)?.[2]).toBe('#f5c542');
+    expect(inline.filter((m) => m[1] === 'secondary').at(-1)?.[2]).toBe('#ffffff'); // not set → still derived
+    expect(await read('styles.css')).toMatch(/--color-primary-content:\s*#f5c542/);
   });
 
   it('deleting a NON-publishable kind leaves the site clean', async () => {

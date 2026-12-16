@@ -45,6 +45,18 @@ describe('daisyThemeVars', () => {
     expect(vars['--color-neutral-content']).toBe('#1f2937'); // light neutral → dark text
   });
 
+  it('keeps a text colour the brand sets itself, and derives only the missing ones', () => {
+    const vars = daisyThemeVars({ colors: { primary: '#111827', 'primary-content': '#f5c542', secondary: '#fde047', neutral: '#12262c', 'neutral-content': '#e6edee' } });
+    expect(vars['--color-primary-content']).toBe('#f5c542');
+    expect(vars['--color-neutral-content']).toBe('#e6edee');
+    expect(vars['--color-secondary-content']).toBe('#1f2937'); // not set → derived
+  });
+
+  it('derives the text colour when the one set cannot be used in a theme block', () => {
+    const vars = daisyThemeVars({ colors: { primary: '#111827', 'primary-content': 'red;} body{display:none' } });
+    expect(vars['--color-primary-content']).toBe('#ffffff');
+  });
+
   it('expands 3-digit hex when computing contrast', () => {
     const vars = daisyThemeVars({ colors: { primary: '#fff' } });
     expect(vars['--color-primary-content']).toBe('#1f2937'); // #fff is light → dark text

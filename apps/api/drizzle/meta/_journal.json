@@ -435,6 +435,13 @@
       "when": 1797369963152,
       "tag": "0061_scheduling_stage_2_3",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "6",
+      "when": 1797412800000,
+      "tag": "0062_nav_header_burger_icon",
+      "breakpoints": true
     }
   ]
 }

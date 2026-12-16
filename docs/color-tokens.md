@@ -34,11 +34,18 @@ WCAG relative luminance, so an overridden brand color never produces unreadable 
 colored surface with the derived token: `class="bg-primary text-primary-content"`. (`base-content`
 is itself the page text color; `base-100` needs no foreground.)
 
+To choose one yourself, add a color with that name (`primary-content`, `secondary-content`,
+`accent-content`, `neutral-content`) under Custom colors: it is used as it is, and its contrast is
+then yours to check. One exception: in dark mode a brand color that is too dark for the dark page is
+lightened, and on that lighter fill the text color is derived again, because yours was chosen for the
+darker one.
+
 ## Custom colors
 
 Add any number of extra named colors in the settings page. They become utilities too
 (`bg-<name>` / `text-<name>` / `border-<name>`). Keys may use letters, digits, `_`, and internal
-hyphens (e.g. `brand-teal`). Custom colors do **not** get an auto-derived `-content`.
+hyphens (e.g. `brand-teal`). Custom colors do **not** get an auto-derived `-content`, but you can add one
+(`brand-teal-content`).
 
 ## Using tokens in custom CSS — the `--sw-*` variables
 

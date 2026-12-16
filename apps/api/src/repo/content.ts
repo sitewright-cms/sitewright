@@ -42,7 +42,10 @@ import {
   type Template,
   PaymentGatewayStoredSchema,
   PaymentBindingStoredSchema,
+  AGENT_NOTES_ID,
+  AgentNotesSchema,
   BookingConfigSchema,
+  type AgentNotes,
   type BookingConfig,
 } from '@sitewright/schema';
 import {
@@ -236,6 +239,9 @@ const SCHEMAS = new Map<ContentKind, z.ZodTypeAny>([
   // The project's booking set-up (resources and offerings). A singleton, id `booking`, with no `id` field of its
   // own; no secrets (calendar credentials will live apart), so it is exported and revisioned like settings.
   ['booking', BookingConfigSchema],
+  // What this project's people want every agent to know. A singleton like `booking`, exported and revisioned, but
+  // not part of the site (see NON_PUBLISHABLE_KINDS).
+  ['agent_notes', AgentNotesSchema],
 ]);
 
 /** The content kinds, derived from the schema map (single source of truth). */
@@ -372,12 +378,12 @@ function searchClause(q: string) {
  * validate the payload against the content schema for its kind.
  */
 /**
- * Kinds that are NOT publishable site content — credentials and machine config. Excluded from every
+ * Kinds that are NOT publishable site content — credentials, machine config and the notes for agents. Excluded from every
  * "has the site changed?" question. ★ One constant because there are now three call sites
  * (`latestContentUpdate`, `previewContentVersion`, and the delete marker) and they must agree: a kind
  * counted by one and not the others is a signal that fires or misses at random.
  */
-const NON_PUBLISHABLE_KINDS: ContentKind[] = ['deploy_target', 'project_smtp', 'project_captcha', 'ai_config'];
+const NON_PUBLISHABLE_KINDS: ContentKind[] = ['deploy_target', 'project_smtp', 'project_captcha', 'ai_config', 'agent_notes'];
 
 export class ContentRepository {
   /**
@@ -1431,7 +1437,7 @@ export class ContentRepository {
     // parallel (alongside the base bundle) rather than serially. NOTE: `form` rows are exported
     // whole, so `form.recipient`/`subject`/`mode` travel too — already readable by any member via
     // the content API (form is not a DEDICATED_KIND) and required to restore a working form.
-    const [base, snippets, translations, forms, imageMaps, media, mediaFolders, booking] = await Promise.all([
+    const [base, snippets, translations, forms, imageMaps, media, mediaFolders, booking, agentNotes] = await Promise.all([
       this.exportBundle(ctx, project),
       this.list(ctx, 'snippet') as Promise<Snippet[]>,
       this.list(ctx, 'translation') as Promise<PageTranslation[]>,
@@ -1441,8 +1447,9 @@ export class ContentRepository {
       this.list(ctx, 'mediafolder') as Promise<MediaFolderRecord[]>,
       // A project without a booking set-up exports no `booking` key at all.
       (this.list(ctx, 'booking') as Promise<BookingConfig[]>).then((rows) => rows[0]),
+      (this.list(ctx, 'agent_notes') as Promise<AgentNotes[]>).then((rows) => rows[0]),
     ]);
-    return { ...base, snippets, translations, forms, imageMaps, media, mediaFolders, ...(booking ? { booking } : {}) };
+    return { ...base, snippets, translations, forms, imageMaps, media, mediaFolders, ...(booking ? { booking } : {}), ...(agentNotes ? { agentNotes } : {}) };
   }
 
   /**
@@ -1489,6 +1496,7 @@ export class ContentRepository {
         media: z.array(MediaAssetSchema).max(EXPORT_BUNDLE_CAPS.media).default([]),
         mediaFolders: z.array(MediaFolderRecordSchema).max(EXPORT_BUNDLE_CAPS.mediaFolders).default([]),
         booking: BookingConfigSchema.optional(),
+        agentNotes: AgentNotesSchema.optional(),
       })
       .parse(raw);
 
@@ -1594,6 +1602,12 @@ export class ContentRepository {
       }
       if (input.booking) {
         await this.writeRow(exec, ctx, 'booking', BOOKING_ENTITY_ID, input.booking);
+        imported += 1;
+      }
+      // Only where there are none: every agent follows them, so a bundle from elsewhere must not swap them out unseen
+      // (an import records no history).
+      if (input.agentNotes && !(await this.row(exec, ctx, 'agent_notes', AGENT_NOTES_ID))) {
+        await this.writeRow(exec, ctx, 'agent_notes', AGENT_NOTES_ID, input.agentNotes);
         imported += 1;
       }
     });
@@ -1879,6 +1893,10 @@ export class ContentRepository {
     if (kind === 'booking') {
       if (entityId !== BOOKING_ENTITY_ID) throw new ConflictError(`the booking set-up is one entity, id "${BOOKING_ENTITY_ID}"`);
       return BOOKING_ENTITY_ID;
+    }
+    if (kind === 'agent_notes') {
+      if (entityId !== AGENT_NOTES_ID) throw new ConflictError(`a project's notes for agents are one entity, id "${AGENT_NOTES_ID}"`);
+      return AGENT_NOTES_ID;
     }
     // project_smtp / project_captcha / project_payment are per-project singletons with no `id` field
     // (keyed by path). `payment_gateway` is NOT one of these: it carries its own id, which must match

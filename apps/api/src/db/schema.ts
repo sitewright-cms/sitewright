@@ -69,6 +69,8 @@ export const CONTENT_KIND_VALUES = [
   'project_payment',
   /** The project's booking set-up: resources and offerings. A singleton, id `booking`; no secrets, so exported. */
   'booking',
+  /** The project's notes for agents (its conventions). A singleton, id `agent_notes`; not part of the site. */
+  'agent_notes',
 ] as const;
 
 export const projects = sqliteTable(

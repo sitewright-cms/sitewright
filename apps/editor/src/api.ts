@@ -76,6 +76,7 @@ import type {
   AiConfigView,
   AiConfigInput,
   AiProviderKind,
+  AgentNotes,
   BookingConfig,
 } from '@sitewright/schema';
 import type {
@@ -1857,6 +1858,12 @@ export const api = {
   // --- the booking set-up singleton (resources + offerings); absent until first written ---
   getBooking: (projectId: string) =>
     request<{ item: BookingConfig; version?: string }>('GET', `/projects/${projectId}/content/booking/booking`),
+  // --- the project's notes for agents (a singleton; absent until first written) ---
+  getAgentNotes: (projectId: string) =>
+    request<{ item: AgentNotes; version?: string }>('GET', `/projects/${projectId}/content/agent_notes/agent_notes`),
+  /** A full replace. `baseVersion` is the version the text was read at, so a note an agent wrote meanwhile is refused, not lost. */
+  putAgentNotes: (projectId: string, notes: AgentNotes, baseVersion?: string | null) =>
+    request<{ item: AgentNotes; version?: string }>('PUT', `/projects/${projectId}/content/agent_notes/agent_notes`, notes, { version: baseVersion }),
   /** The Bookings tab: upcoming bookings and requests, the requests alone, or the past ones still kept. */
   listBookings: (projectId: string, view: 'upcoming' | 'requests' | 'past' = 'upcoming') =>
     request<BookingList>('GET', `/projects/${projectId}/bookings?view=${view}`),

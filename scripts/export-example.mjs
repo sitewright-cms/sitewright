@@ -91,6 +91,9 @@ async function unpackExportZip(buf) {
   };
   const manifest = ExportManifestSchema.parse(JSON.parse(await document('manifest.json')));
   const bundle = ProjectExportBundleSchema.parse(JSON.parse(await document('bundle.json')));
+  // The notes for agents are the authors' working conventions, not part of the example: this file is public, and
+  // every new installation would hand them to its agents.
+  delete bundle.agentNotes;
   const mediaFiles = [];
   zip.forEach((path, entry) => {
     const m = /^media\/([^/]+)\/(.+)$/.exec(path);

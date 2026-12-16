@@ -3,6 +3,7 @@ import { Bot } from 'lucide-react';
 import type { AiConfigView } from '@sitewright/schema';
 import { api } from '../../api';
 import { AiConfig } from '../AiConfig';
+import { AgentNotesRow } from './AgentNotesRow';
 import { Modal } from '../ui/Modal';
 import { PartRow, Row, RowBlock, SwitchRow, Tile } from './board/Tile';
 import type { TileStatus } from './board/summaries';
@@ -16,10 +17,12 @@ import type { TileStatus } from './board/summaries';
  *   - "Use Built-In Agent": the platform's own assistant on this project, even where the instance would not
  *     otherwise offer it. Agency staff switch it (the server says whether this viewer may), and it answers
  *     staff first.
+ *   - "Notes for agents": what every agent on this project is told first. There even when the AI settings are
+ *     not, because an agent the user connects reads them too.
  */
 
 const HELP =
-  "The on-page AI assistant. A project's own agent (its own provider and API key, billed to the project) answers its members first. Agency staff can also switch on the platform's built-in agent for this project, which answers staff first — and members whenever the project has no agent of its own.";
+  "The on-page AI assistant. A project's own agent (its own provider and API key, billed to the project) answers its members first. Agency staff can also switch on the platform's built-in agent for this project, which answers staff first — and members whenever the project has no agent of its own. The notes are what every agent is told about this project first.";
 
 const PROVIDER_LABEL: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI-compatible', openrouter: 'OpenRouter' };
 
@@ -81,7 +84,8 @@ export function AiAgentTile({ projectId }: { projectId: string }) {
             <Row label="Unavailable" value={unavailable} />
           ) : (
             <>
-              <Row label="Own agent" value={own} />
+              {/* A failed switch takes this row's place: the tile's height is fixed, and a fifth row would be cut off. */}
+              {error ? <Row label="Not saved" value={error} tip={error} /> : <Row label="Own agent" value={own} />}
               <SwitchRow
                 label="Use Built-In Agent"
                 ariaLabel="Use the platform's built-in agent on this project"
@@ -89,10 +93,10 @@ export function AiAgentTile({ projectId }: { projectId: string }) {
                 onChange={(on) => void setBuiltIn(on)}
                 disabledReason={!canSetBuiltIn ? "Your agency (an admin or a developer) decides whether this project uses the platform's agent." : busy ? 'Saving…' : undefined}
               />
-              {error && <Row label="Not saved" value={error} />}
               <PartRow label="Own agent settings" ariaLabel="Edit this project's own AI agent" onClick={() => setOpen(true)} />
             </>
           )}
+          <AgentNotesRow projectId={projectId} />
         </RowBlock>
       </Tile>
       {open && (

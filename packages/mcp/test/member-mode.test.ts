@@ -74,9 +74,12 @@ describe('member-token mode — the tool surface', () => {
     expect(required('list_pages')).toEqual(['project']);
     expect(required('deploy_project')).toContain('project');
     // Not about one project → no `project` argument at all.
-    for (const free of ['get_scope', 'login', 'switch_project', 'get_guide', 'get_reference', 'get_components', 'get_capabilities', 'search_icons', 'search_textures', 'search_google_fonts', 'list_projects', 'create_project']) {
+    for (const free of ['login', 'switch_project', 'get_guide', 'get_reference', 'get_components', 'get_capabilities', 'search_icons', 'search_textures', 'search_google_fonts', 'list_projects', 'create_project']) {
       expect(properties(free), free).not.toContain('project');
     }
+    // get_scope describes the CONNECTION; naming a project only adds that project's notes.
+    expect(properties('get_scope')).toEqual(['project']);
+    expect(required('get_scope')).toEqual([]);
     // Choosing a Google family is static; SELF-HOSTING it writes into one project's library.
     expect(required('select_google_font')).toEqual(expect.arrayContaining(['family', 'weights', 'project']));
     // duplicate_project names its SOURCE project itself.
@@ -113,6 +116,22 @@ describe('member-token mode — the tool surface', () => {
     expect(scope).toMatchObject({ authenticated: true, kind: 'member', capabilities: ['content:read', 'content:write', 'projects:create'] });
     expect(scope).not.toHaveProperty('projectId');
     expect(scope.hint).toMatch(/list_projects/);
+  });
+
+  it('get_scope reads the notes of the project it is given, and of none when it is given none', async () => {
+    const { mcp, calls } = await connect(FULL, (call) =>
+      call.url === '/projects/alpha/content/agent_notes/agent_notes' ? { body: { item: { text: 'Alpha says "guests".' }, version: 'v1' } } : { status: 404, body: { error: call.url.startsWith('/projects/beta/') ? 'agent_notes not found' : 'project not found' } },
+    );
+    const scopeOf = async (args: Record<string, unknown>) => JSON.parse(text(await mcp.callTool({ name: 'get_scope', arguments: args }))) as Record<string, unknown>;
+    expect(await scopeOf({})).not.toHaveProperty('projectNotes');
+    expect(calls).toHaveLength(0);
+    expect(await scopeOf({ project: 'alpha' })).toMatchObject({ projectNotes: { text: 'Alpha says "guests".' } });
+    const beta = await scopeOf({ project: 'beta' });
+    expect(beta).toMatchObject({ authenticated: true });
+    expect(beta).not.toHaveProperty('projectNotes');
+    expect(beta).not.toHaveProperty('projectNotesError');
+    // A project that is not there is not a project without notes.
+    expect(await scopeOf({ project: 'gamma' })).toMatchObject({ projectNotesError: expect.stringContaining('project not found') as unknown });
   });
 });
 

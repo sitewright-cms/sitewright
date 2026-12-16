@@ -2,6 +2,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, type CallToolRequest, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
+  AGENT_NOTES_ABOUT,
+  AGENT_NOTES_ID,
+  AGENT_NOTES_MAX,
+  agentNotesText,
   PageSchema,
   IdSchema,
   BookingIdSchema,
@@ -90,6 +94,7 @@ const GENERIC_KIND = z.enum([
   'form',
   'imagemap',
   'booking',
+  'agent_notes',
 ]);
 
 // --- put_content "teach on error" -------------------------------------------------------------
@@ -181,6 +186,7 @@ const KIND_SHAPES = new Map<string, string>([
     'booking',
     'the booking set-up, id "booking": { resources: [{ id, name, timeZone (IANA, e.g. "Europe/Berlin"), capacity?, hours?: [{ days: ["mon",…], from: "09:00", to: "17:00" }], blocks?: [{ kind: "dates", from, to } | { kind: "once", start: "YYYY-MM-DDTHH:MM", end } | { kind: "weekly", days, from, to }] }], offerings: [{ id, name, resourceIds: [...], mode: "duration" (durationMin, stepMin?, bufferBeforeMin?, bufferAfterMin?) | "slots" (slots: [{ days, at, durationMin, capacity? }]) | "range" (minMin, maxMin, stepMin dividing the day) | "days" (unit "night"|"day", minUnits, maxUnits, checkIn, checkOut), confirmation?: "instant"|"request", minNoticeMin?, maxAdvanceDays?, maxQuantity?, chooseResource? (the visitor picks the resource), price?: { amountMinor (cents of the payment currency), per?: "booking"|"unit"|"night" (night: a "days" offering, per night or day) } (paid before it is confirmed: when booked, or for an offering on request once the business accepts it, on the customer\u2019s booking page — so statusPath is needed), payWindowMin? (an accepted paid request is paid within this many minutes, never past its start; default 2880), refundUntilMin? (a paid booking the customer cancels is refunded in full until this many minutes before its start, nothing after; default 1440; the business cancelling always refunds in full) }], payment?: { gatewayId (a gateway id from list_payment_providers whose keys are complete), currency: "EUR" } (needed once any offering has a price), pow?: boolean (proof of work on booking requests), captcha?: boolean (the project captcha), statusPath?: "/booking/" (the site page carrying {{sw-booking-status}}; booking emails link there), notifyEmail?: the business\u2019s address (told of every booking, request and cancellation, with a calendar invitation), remindBeforeMin?: minutes before a booking starts that its customer is emailed a reminder (60\u201310080; unset: no reminders) }. A resource may carry email: its own calendar address, invited to its bookings. Put {{sw-booking "<offering id>"}} on a page to let visitors book; its bookings are list_bookings / answer_booking, its free times booking_availability. Unknown keys are refused. A full REPLACE: read it first, change it, write the whole thing back.',
   ],
+  [AGENT_NOTES_ID, `{ text } — the project's notes for agents, id "${AGENT_NOTES_ID}": plain text, at most ${AGENT_NOTES_MAX} characters. A full REPLACE: read them first and send the whole text back with your change in it.`],
 ]);
 
 /** A JSON object (not an array, not null) we can safely spread. */
@@ -189,9 +195,9 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /** put_content kinds that are path-keyed SINGLETONS with no own `id` field — never inject an id into
- *  their body: `settings` and `booking`. A set (not a `!== 'settings'` literal) so any future singleton
+ *  their body: `settings`, `booking` and `agent_notes`. A set (not a `!== 'settings'` literal) so any future singleton
  *  kind added to GENERIC_KIND doesn't silently acquire an injected id. */
-const ID_LESS_PUT_KINDS = new Set<string>(['settings', 'booking']);
+const ID_LESS_PUT_KINDS = new Set<string>(['settings', 'booking', 'agent_notes']);
 
 /**
  * Parse a JSON text an agent sent where an object/array belonged. Strict first; then once more with raw
@@ -604,7 +610,7 @@ const MEMBER_TOKEN_PREFACE =
   'Call `list_projects` first, then pass the chosen project\'s `id` as the `project` argument of EVERY project tool — ' +
   'each call names its project, and nothing is remembered between calls. `create_project` and `duplicate_project` make a new one ' +
   '(if the token allows it) and return its id. `list_members`, `invite_member` and `approve_invite` manage who has access to a project, ' +
-  'again only if the token allows it. Never guess an id, and never act on a project the user did not ask for.';
+  'again only if the token allows it. Before you work in a project, call `get_scope` with its id once: it returns that project\'s own notes. Never guess an id, and never act on a project the user did not ask for.';
 
 type AnyRegister = (
   name: string,
@@ -892,24 +898,25 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     );
   }
 
-  server.registerTool(
-    'get_scope',
-    { description: 'Show whether this agent is connected and, if so, the project, role, and capabilities. Call this first.' },
-    async () => {
-      if (holder.scope) {
-        // Don't echo the (large) agent instructions — they're delivered via the MCP `instructions` field.
-        const rest = { ...holder.scope };
-        delete rest.agentInstructions;
-        return ok({
-          authenticated: true,
-          ...rest,
-          // Where this instance is reached — the base of every previewUrl / upload address it hands out.
-          ...(client.publicOrigin ? { origin: client.publicOrigin } : {}),
-          ...(isMemberScope(holder.scope)
-            ? { hint: 'Member token: call list_projects, then pass a project id as `project` to every project tool.' }
-            : {}),
-        });
-      }
+  /**
+   * The project's notes for agents, read fresh: the scope is cached, and a note written a moment ago must count.
+   * A project without any answers nothing, and so does a server older than the kind: both are a 404 that names the
+   * kind. Any other failure is SAID (a 404 for the PROJECT too), because "there are no conventions" and "they could
+   * not be read" lead to different work.
+   */
+  const projectNotes = async (): Promise<Record<string, unknown>> => {
+    try {
+      const text = agentNotesText(await client.getContent(AGENT_NOTES_ID, AGENT_NOTES_ID));
+      return text === null ? {} : { projectNotes: { about: AGENT_NOTES_ABOUT, text } };
+    } catch (err) {
+      if (err instanceof SitewrightApiError && err.status === 404 && err.message.includes(AGENT_NOTES_ID)) return {};
+      return { projectNotesError: `The project's notes for agents could not be read (${err instanceof Error ? err.message : 'unknown error'}). Call get_scope again before you change anything.` };
+    }
+  };
+
+  const describeScope = async (project?: string): Promise<ToolResult> => {
+    const scope = holder.scope;
+    if (!scope) {
       return ok({
         authenticated: false,
         login_status: loginInFlight ? 'awaiting_approval' : lastLoginError ? 'failed' : 'not_started',
@@ -918,8 +925,39 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
           ? 'A login is pending — ask the user to finish approving in their browser, then call get_scope again.'
           : 'Use the `login` tool to connect this agent to a project.',
       });
-    },
-  );
+    }
+    const member = isMemberScope(scope);
+    const readable = (scope.capabilities as string[]).includes('content:read');
+    // Don't echo the (large) agent instructions — they're delivered via the MCP `instructions` field.
+    const rest = { ...scope };
+    delete rest.agentInstructions;
+    return ok({
+      authenticated: true,
+      ...rest,
+      // Where this instance is reached — the base of every previewUrl / upload address it hands out.
+      ...(client.publicOrigin ? { origin: client.publicOrigin } : {}),
+      ...(member
+        ? {
+            hint: 'Member token: call list_projects, then pass a project id as `project` to every project tool. Before you work in a project, call get_scope with its id once: that returns the project\'s own notes, if it has any.',
+          }
+        : {}),
+      ...(!readable ? {} : !member ? await projectNotes() : project !== undefined ? await client.withProject(project, projectNotes) : {}),
+    });
+  };
+  const SCOPE_DESCRIPTION =
+    "Show whether this agent is connected and, if so, the project, role, capabilities and `projectNotes`: the conventions this project's people wrote down for every agent. Call this first.";
+  if (memberMode) {
+    server.registerTool(
+      'get_scope',
+      {
+        description: SCOPE_DESCRIPTION,
+        inputSchema: { project: IdSchema.optional().describe('A project id from list_projects, to read that project\'s notes.') },
+      },
+      ({ project }) => describeScope(project),
+    );
+  } else {
+    server.registerTool('get_scope', { description: SCOPE_DESCRIPTION }, () => describeScope());
+  }
 
   // Kick off a device-flow login: returns the verification URL + code to show the user NOW, and
   // resolves the project scope in the background once they approve. Re-introspects on success so

@@ -277,7 +277,7 @@ import { mergeCatalogStock, reconcileStock } from '../publish/shop-catalog.js';
 import { fetchProviderStatus, type FetchLike } from '../payments/executor.js';
 import { makeProviderFetch, providerFetch } from '../payments/provider-fetch.js';
 import { makeOrderChannelResolver, runOrderMail, type OrderChannelSettings } from '../payments/notify-runner.js';
-import { BookingConfigSchema, type BookingConfig, fromMinorUnits, DEFAULT_MEMBER_TOKEN_DAILY_PROJECTS, MAX_MEMBER_TOKEN_DAILY_PROJECTS, type Shop as ShopSettings } from '@sitewright/schema';
+import { agentNotesText, BookingConfigSchema, type BookingConfig, fromMinorUnits, DEFAULT_MEMBER_TOKEN_DAILY_PROJECTS, MAX_MEMBER_TOKEN_DAILY_PROJECTS, type Shop as ShopSettings } from '@sitewright/schema';
 import { DatasetSchema as SocialDatasetSchema, SOCIAL_CHANNEL_DATASETS, SOCIAL_CHANNEL_LABELS, SOCIAL_DATASET_FIELDS, SOCIAL_VIDEO_MAX_BYTES } from '@sitewright/schema';
 import type { ShopCatalog } from '@sitewright/blocks';
 import { runDueDeliveries } from '../mail/delivery-runner.js';
@@ -5656,7 +5656,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         // guard is untouched; the two path-keyed singletons have no `id` field at all and are skipped.
         // Singletons keyed by the path have no `id` of their own (the booking set-up is a STRICT schema, so an
         // added `id` would be refused outright).
-        if (!wantMerge && kind !== 'settings' && kind !== 'project_smtp' && kind !== 'project_captcha' && kind !== 'booking') {
+        if (!wantMerge && kind !== 'settings' && kind !== 'project_smtp' && kind !== 'project_captcha' && kind !== 'booking' && kind !== 'agent_notes') {
           const b = body as Record<string, unknown> | null;
           if (b && typeof b === 'object' && !Array.isArray(b) && b.id === undefined) {
             body = { ...b, id: req.params.entityId };
@@ -13034,6 +13034,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     isWriter: (ctx) => WRITE_ROLES.has(ctx.role),
     isAdmin: isInstanceAdmin,
     getAgentInstructions: () => instanceSettingsRepo.getEffectiveAgentInstructions(),
+    getProjectNotes: async (ctx) => agentNotesText((await contentRepo.list(ctx, 'agent_notes'))[0]),
     rl,
     onShutdown: shutdown.onShutdown,
     cloneOrchestration: {

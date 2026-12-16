@@ -48,6 +48,7 @@ describe('the seeded example project (the SiteWright website bundle)', () => {
     expect(manifest.source.slug).toBe('sitewright');
     expect(bundle.project).toMatchObject({ name: 'SiteWright', slug: 'sitewright' });
     expect(bundle.project.settings).toMatchObject({ defaultLocale: 'en', locales: ['en'] });
+    expect(bundle, "the authors' own notes for agents stay out of a public bundle").not.toHaveProperty('agentNotes');
     expect(pages.length).toBeGreaterThan(50);
     for (const page of pages) expect(page.status, page.id).toBe('published');
   });

@@ -19,7 +19,7 @@ import {
 // what this writes. Re-exported so build-side callers and tests have one import site.
 export { decodeDeltas, encodeDeltas } from '@sitewright/blocks';
 export type { SearchIndexFile, SearchIndexPage, SearchTextFile } from '@sitewright/blocks';
-import { extractHeadings, decodeEntities } from '../render/heading-outline.js';
+import { extractHeadings, decodeEntities, tagEnd } from '../render/heading-outline.js';
 
 /** What the build knows about one indexable page. `bodyHtml` is the page's OWN body — never chrome. */
 export interface SearchPageInput {
@@ -175,12 +175,16 @@ export function extractIndexBlocks(html: string): string[] {
       continue;
     }
     const tag = tagAt(html, lt);
-    const gt = html.indexOf('>', lt);
-    if (!tag || gt === -1) {
+    if (!tag) {
       // Not a tag (a bare `<` in text) — consume the character and carry on.
       i = lt + 1;
       continue;
     }
+    // ★ The tag's OWN `>`: one inside a quoted value (a `[&>p]:mt-2` class) does not end it — see tagEnd.
+    const gt = tagEnd(html, lt);
+    // A tag that never ends holds the rest of the input, as a browser reads it. Stopping here also keeps the scan
+    // linear: carrying on would rescan to the end from every later `<`.
+    if (gt === -1) break;
     if (!tag.closing && SKIP_TAGS.has(tag.name)) {
       // Skip to this element's close tag; an unclosed one swallows the remainder, which is the
       // correct read of malformed markup and stays linear either way.

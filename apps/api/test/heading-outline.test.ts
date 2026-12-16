@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractHeadings, analyzeHeadingOutline } from '../src/render/heading-outline.js';
+import { extractHeadings, analyzeHeadingOutline, tagEnd } from '../src/render/heading-outline.js';
 
 /** Pure parse + analysis of a page's h1–h6 structure for the SEO audit. */
 
@@ -74,6 +74,67 @@ describe('extractHeadings', () => {
       { level: 1, text: 'Hello' },
       { level: 2, text: '' },
     ]);
+  });
+
+  it('reads past a `>` inside a quoted attribute, on the heading and on the tags in it', () => {
+    // A Tailwind child variant (`[&>span]:text-primary`) puts a `>` in a class: the heading's text read as
+    // `span]:text-primary">Our work` when the tag was taken to end there.
+    expect(
+      extractHeadings('<h2 class="[&>span]:text-primary">Our <span title=\'a > b\' class="[&>b]:x">work</span></h2>'),
+    ).toEqual([{ level: 2, text: 'Our work' }]);
+  });
+
+  it('reads an unquoted value to its end: an `=` or a quote in it opens nothing', () => {
+    expect(extractHeadings('<h2 data-x=a"b>Title</h2><h3>Next <a href=x?y="z>link</a></h3><h4>Last</h4>')).toEqual([
+      { level: 2, text: 'Title' },
+      { level: 3, text: 'Next link' },
+      { level: 4, text: 'Last' },
+    ]);
+  });
+
+  it('strips a comment, `<!…>` and `<?…>` inside a heading, and keeps a `<` that opens nothing', () => {
+    expect(extractHeadings('<h2>Hi <!-- a="b --> there <b>x</b><? pi ?><!x></h2><h3>1 < 2</h3>')).toEqual([
+      { level: 2, text: 'Hi there x' },
+      { level: 3, text: '1 < 2' },
+    ]);
+    expect(extractHeadings('<h2>a<!-->b<!--->c</h2>')).toEqual([{ level: 2, text: 'a b c' }]); // empty comments
+  });
+
+  it('reads a self-closing heading with a quoted attribute as empty, and goes on', () => {
+    expect(extractHeadings('<h2 class="a/b"/><h3>Next</h3>')).toEqual([
+      { level: 2, text: '' },
+      { level: 3, text: 'Next' },
+    ]);
+  });
+
+  it('stays linear when a heading\'s quoted value is never closed', () => {
+    const evil = '<h2 class="'.repeat(50_000);
+    const t0 = performance.now();
+    expect(extractHeadings(evil)).toEqual([]);
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
+
+  it('stays linear over a long heading full of tags, quotes and `=`', () => {
+    // The guard above returns at the first heading; these make the INNER strip do the work.
+    for (const inner of ['<b a="x" c=\'y\' d=e>w</b>'.repeat(50_000), '<b a=x="'.repeat(50_000), '<!--'.repeat(50_000)]) {
+      const t0 = performance.now();
+      expect(extractHeadings(`<h2>${inner}</h2>`)).toHaveLength(1);
+      expect(performance.now() - t0).toBeLessThan(1000);
+    }
+  });
+});
+
+describe('tagEnd', () => {
+  it('finds the `>` that ends the tag, skipping quoted values only where a value can start', () => {
+    expect(tagEnd('<p>', 0)).toBe(2);
+    expect(tagEnd('<a href="x>y" title=\'>\'>', 0)).toBe(23);
+    expect(tagEnd('<a b = "x>y">', 0)).toBe(12); // whitespace around `=`
+    expect(tagEnd('<a b=c"d>', 0)).toBe(8); // a quote inside an unquoted value is just a character
+    expect(tagEnd('<a href=x?y="z>keep', 0)).toBe(14); // and so is a later `=` in it
+    expect(tagEnd('<a b=>', 0)).toBe(5);
+    expect(tagEnd('</b class="x>y">', 0)).toBe(15); // an end tag's attributes are read the same way
+    expect(tagEnd('<a title="never closed>', 0)).toBe(-1);
+    expect(tagEnd('<a', 0)).toBe(-1);
   });
 });
 

@@ -2076,12 +2076,12 @@ function sizeMediaUrls(value: unknown, size: string, depth = 0): unknown {
     return new Handlebars.SafeString(`<span ${attrs}>⚙ ${escapeHtml(label)}: ${escapeHtml(current || '—')}</span>`);
   });
 
-  // {{sw-image url [alt=] [sizes=] [class=] [loading=eager] [fetchpriority=high] [format=avif]
+  // {{sw-image url [alt=] [sizes=] [class=] [loading="eager"] [fetchpriority=high] [format="avif"]
   //            [lightbox=true] [caption=]}}
   // Responsive image for a PROJECT image (a delivery `/media/<slug>/<id>/<name>` url, or a
   // {{#sw-folder}}/dataset item's `url`): emits an <img> with a WebP srcset + intrinsic width/height
-  // (no CLS) + a blur-up LQIP + loading=lazy. `format=avif` (or the project's AVIF delivery setting)
-  // emits a <picture> with an AVIF source above the WebP one. `loading=eager` marks an above-the-fold
+  // (no CLS) + a blur-up LQIP + loading=lazy. `format="avif"` (or the project's AVIF delivery setting)
+  // emits a <picture> with an AVIF source above the WebP one. `loading="eager"` marks an above-the-fold
   // hero — it also gets fetchpriority=high (LCP hint) unless `fetchpriority=` overrides it. An
   // external/unknown url degrades to a plain lazy <img>. The server serves each ?size on demand; publish
   // materializes referenced files.

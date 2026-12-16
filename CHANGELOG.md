@@ -40,6 +40,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 - **The editor is tidier on small phones.** The header shows the project's name instead of its first two letters, the
   "?" icons sit beside their headings instead of pushing the settings tiles out of shape, and the List/Grid switch of
   the File Manager, the buttons of the page editor and the brand colours in System Settings stay on the screen.
+- **The built-in website's docs list today's MCP tools:** the merged tools under their current names, and the tools for
+  schedules, data feeds and image generation.
 
 ### Fixed
 

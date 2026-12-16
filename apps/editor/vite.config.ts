@@ -10,6 +10,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test-setup.ts'],
     include: ['test/**/*.test.{ts,tsx}'],
+    // One temp directory per run, removed when it ends; teardown fails the run if a test leaves a file
+    // loose in the real temp dir. Shared with the api (see that file).
+    globalSetup: ['../api/test/global-setup.ts'],
     // Several UI tests await a lazy `import()` of the (large) icon chunk or an async API render. The
     // default 5s test timeout is tighter than their own waitFor/findBy polls and, under the full
     // parallel `turbo run test` load (many vitest workers oversubscribing CPU), that import can be

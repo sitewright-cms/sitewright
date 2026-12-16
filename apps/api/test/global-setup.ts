@@ -48,6 +48,24 @@ function isAlive(pid: number): boolean {
   }
 }
 
+// The random part of a name a test or the server gives an entry directly in the temp dir: mkdtemp's six
+// characters after a `-` prefix (with at least one digit or capital, so a word never matches), a UUID,
+// or a millisecond timestamp. All literal mkdtemp prefixes in this repo end in `-`.
+const MKDTEMP_SUFFIX = /-(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{6}$/;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+const TIMESTAMP = /-\d{13}(?:\D|$)/;
+
+/**
+ * Whether `name`, an entry directly in the OS temp dir, is one a test or the server made: an `sw-` name
+ * with a random part. Bare `sw-<name>` directories are people's working directories (the `sw` shell
+ * command keeps its sessions in `/tmp/sw-<name>`), and run directories are this setup's own business.
+ */
+export function isTestTempName(name: string): boolean {
+  if (!name.startsWith('sw-')) return false;
+  if ([RUN_DIR_PREFIX, ...LEGACY_RUN_DIR_PREFIXES].some((p) => name.startsWith(p))) return false;
+  return MKDTEMP_SUFFIX.test(name) || UUID.test(name) || TIMESTAMP.test(name);
+}
+
 /**
  * Removes the run directories of vitest processes that died without cleaning up: SIGKILL, the OOM
  * killer, a container stopped mid-run, or a worker that wrote one more file after the exit handler
@@ -85,10 +103,25 @@ export function sweepOrphanedRunDirs(root: string, now = Date.now()): string[] {
  * 44 entries, 42 MB left in the temp dir (built sites, Chrome and Playwright profiles, test fixtures
  * whose afterAll did not run before the worker exited, a route's `finally` still running after its
  * response). Each was a separate leak; this ends all of them, and any new one, in one place.
+ *
+ * ★ And teardown FAILS the run when a test-made entry ({@link isTestTempName}) appeared directly in the
+ * real temp dir while it ran. Only something that escaped the run's TMPDIR can put one there: a
+ * hardcoded `/tmp` path, a path computed before setup ran, or a child started with a scrubbed env. A
+ * leak nothing fails on is one nobody sees: 7,233 test entries (1.9 GB) were counted in a dev /tmp on
+ * 2026-12-15. The entries are reported, never deleted: the temp dir is shared, so judging them is the
+ * reader's call.
+ *
+ * The temp dir is also shared by every package's run under `turbo run test`, so one leak fails each run
+ * that overlapped it. That is deliberate: no name says which process made it, and a check that could
+ * pass the leaking run is worse than one that is red twice. The NAME says which code made it (grep for
+ * its prefix), and the message says so. Watch mode skips the check: its snapshot is hours old by exit.
  */
 export default function setup(project: TestProject): () => void {
   const root = tmpdir();
   sweepOrphanedRunDirs(root);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- the OS temp dir
+  const before = new Set(readdirSync(root));
+  const watching = project.config?.watch === true;
   const dir = mkdtempSync(join(root, `${RUN_DIR_PREFIX}${process.pid}-${basename(process.cwd())}-`));
   project.provide('testDbDir', dir);
   const originalTmpdir = process.env.TMPDIR;
@@ -121,5 +154,17 @@ export default function setup(project: TestProject): () => void {
     if (originalTmpdir === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = originalTmpdir;
     remove();
+    if (watching) return;
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- the OS temp dir
+    const leaked = readdirSync(root).filter((name) => !before.has(name) && isTestTempName(name)).sort();
+    if (leaked.length > 0) {
+      throw new Error(
+        `This test run left ${leaked.length} ${leaked.length === 1 ? 'entry' : 'entries'} in ${root}: ` +
+          `${leaked.slice(0, 10).join(', ')}${leaked.length > 10 ? ', …' : ''}. Something wrote outside its ` +
+          `run's TMPDIR: a hardcoded /tmp path, a path computed before global setup, or a child process ` +
+          `started without the inherited env. It may be another package's run going at the same time; ` +
+          `grep the repo for the name's prefix to find the code that made it.`,
+      );
+    }
   };
 }

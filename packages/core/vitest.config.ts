@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
+    // One temp directory per run, removed when it ends; teardown fails the run if a test leaves a file
+    // loose in the real temp dir. Shared with the api (see that file).
+    globalSetup: ['../../apps/api/test/global-setup.ts'],
     coverage: {
       provider: 'v8',
       include: ['src/**'],

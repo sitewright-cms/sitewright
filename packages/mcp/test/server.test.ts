@@ -699,7 +699,7 @@ describe('createSitewrightMcpServer — the global snippet/template library', ()
       expect(descOf('list_content')).toContain(recipe);
       expect(descOf('get_content')).toContain(recipe);
     }
-    expect(descOf('list_content')).toContain('NOT listed here');
+    expect(descOf('list_content')).toContain("only THIS project's own");
     expect(descOf('list_content')).toContain('get_content(kind, id)');
   });
 });
@@ -2244,7 +2244,7 @@ describe('preview_page — reading the rendered HTML', () => {
 
   it('the description tells the agent drafts render here', async () => {
     const tools = (await (await connect(fakeClient(), writeScope)).listTools()).tools;
-    expect(tools.find((t) => t.name === 'preview_page')?.description).toMatch(/DRAFT pages too/);
+    expect(tools.find((t) => t.name === 'preview_page')?.description).toMatch(/drafts work too/);
   });
 });
 
@@ -2267,6 +2267,36 @@ describe('data feed tools say which switch stops which reads', () => {
 });
 
 describe('createSitewrightMcpServer — agent guidance', () => {
+  // Every session loads every description before it does anything. They had grown to ~67,000 characters, because each
+  // lesson was written where the tool is rather than in the guide. A description says what the tool is for, its key
+  // arguments and the ONE thing that trips people up; the rest belongs in a guide (or an argument's own description).
+  it('★ the tool descriptions stay short: all of them together, and each one', async () => {
+    const { tools } = await (await connect(fakeClient(), writeScope)).listTools();
+    const sizes = tools.map((t) => ({ name: t.name, size: (t.description ?? '').length }));
+    expect(sizes.length).toBeGreaterThan(80); // the whole surface, not a filtered list
+    expect(sizes.reduce((n, t) => n + t.size, 0)).toBeLessThan(46_000);
+    expect(sizes.filter((t) => t.size > 1_400)).toEqual([]);
+  });
+
+  it('★ the descriptions that were cut point at the guide that has the details', async () => {
+    const mcp = await connect(fakeClient(), writeScope);
+    const { tools } = await mcp.listTools();
+    for (const name of ['get_site_stats', 'get_rankings', 'get_search_performance']) {
+      expect(tools.find((t) => t.name === name)?.description, name).toContain('get_guide("reports")');
+    }
+    const reports = text(await mcp.callTool({ name: 'get_guide', arguments: { topic: 'reports' } }));
+    for (const probe of ['breakdown.minCount', 'prorated:true', 'listEnded', 'featured: true', 'configured:false', 'never turn "not measured" into "zero"']) {
+      expect(reports, probe).toContain(probe);
+    }
+  });
+
+  it('★ fidelity_check is advisory in its own description too', async () => {
+    const { tools } = await (await connect(fakeClient(), writeScope)).listTools();
+    const d = tools.find((t) => t.name === 'fidelity_check')?.description ?? '';
+    expect(d).toMatch(/NOT the done-gate/);
+    expect(d).not.toMatch(/TERMINATE/);
+  });
+
   it('instructions teach the code-first model (page.source + DaisyUI + data-sw-text), not the retired block tree', async () => {
     const mcp = await connect(fakeClient(), writeScope);
     const instructions = mcp.getInstructions() ?? '';

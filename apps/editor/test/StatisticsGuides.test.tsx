@@ -59,7 +59,7 @@ const keyword: RankKeywordView = {
   pending: false,
 };
 
-const TRACKING = { domain: 'plumbers.na', includeSubdomains: true, schedule: 'weekly' as const, depth: 100 as const };
+const TRACKING = { domain: 'plumbers.na', includeSubdomains: true, schedule: 'weekly' as const, depth: 30 as const };
 
 /** Rankings as a reader gets them: live (set up, tracked, a keyword) unless told otherwise. */
 function rankings(over: Partial<ProjectRankings> = {}): ProjectRankings {

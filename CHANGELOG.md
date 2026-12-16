@@ -42,6 +42,11 @@ The running version of an instance is reported at `GET /version` (baked into the
   the File Manager, the buttons of the page editor and the brand colours in System Settings stay on the screen.
 - **The built-in website's docs list today's MCP tools:** the merged tools under their current names, and the tools for
   schedules, data feeds and image generation.
+- **Rank tracking reads the top 30 at most.** Since 16 December 2026, Google shows page 4 and later only to people who are
+  signed in, so no provider can read further. The depths are now Top 10, 20 and 30 (the new default), and projects set
+  to Top 50 or 100 are moved to Top 30. With Bright Data and Apify, checks would otherwise have kept asking, and possibly
+  paying, for pages that cannot be read. A keyword that ranked below 30 before now reads "Not in top 30", and the
+  rankings view explains why. Earlier positions are kept. API change: `depth` 50 and 100 are refused.
 
 ### Fixed
 

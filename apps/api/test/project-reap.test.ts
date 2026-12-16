@@ -193,7 +193,7 @@ describe('project reap', () => {
     const projects = new ProjectRepository(db);
     const project = await projects.create({ name: 'Outlived', slug: 'outlived' });
     const rank = new RankRepository(db);
-    await rank.putProject(project.id, { domain: 'plumbers.na', includeSubdomains: true, schedule: 'daily', depth: 100 });
+    await rank.putProject(project.id, { domain: 'plumbers.na', includeSubdomains: true, schedule: 'daily', depth: 30 });
     await rank.addKeywords(project.id, { keywords: ['a'], engine: 'google', device: 'desktop', location: { name: 'Namibia', countryCode: 'NA' }, languageCode: 'en' });
     const [k] = await rank.listKeywords(project.id);
     const now = new Date();

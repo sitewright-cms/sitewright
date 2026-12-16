@@ -59,6 +59,12 @@ const keywordColumns = (domain: string): SortColumns<RankKeywordView, KeywordCol
   page: { value: (k) => (k.latest?.url ? pagePath(k.latest.url, domain) : null), first: 'asc' },
 });
 
+/** The day Google stopped showing results past the 30th to a search that is not signed in. */
+const THIRTY_RESULTS_SINCE = '2026-12-16';
+/** A keyword whose last check could not see it any more: it ranked past the 30th result before that day. */
+const outOfSight = (k: RankKeywordView): boolean =>
+  k.latest !== null && k.latest.position === null && k.latest.depth >= 30 && k.latest.day >= THIRTY_RESULTS_SINCE && k.series.some((p) => p.position !== null && p.position > 30);
+
 function Change({ value }: { value: number | null }) {
   if (value === null || value === 0) return <span className="text-slate-400 dark:text-slate-500">{value === 0 ? '±0' : '—'}</span>;
   const up = value > 0;
@@ -301,7 +307,7 @@ export function RankingsView({
                   key={k.id}
                   k={k}
                   domain={domain}
-                  depth={k.latest?.depth ?? tracking?.depth ?? 100}
+                  depth={k.latest?.depth ?? tracking?.depth ?? 30}
                   open={open === k.id}
                   onToggle={() => setOpen(open === k.id ? null : k.id)}
                   from={from}
@@ -311,6 +317,13 @@ export function RankingsView({
             </tbody>
           </table>
         </div>
+      )}
+
+      {data?.keywords.some(outOfSight) && (
+        <p role="note" className="text-sm text-slate-600 dark:text-slate-300">
+          Since 16 December 2026, Google shows results past the first 30 only to people who are signed in, so checks cannot read further. A
+          keyword that ranked lower than that now reads “Not in top 30”: it may still be where it was.
+        </p>
       )}
 
       <p className="text-xs text-slate-500 dark:text-slate-400">

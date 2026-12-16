@@ -1551,7 +1551,7 @@ describe('project transfer api', () => {
     fetchMock.mockResolvedValue(jsonResponse(200, {}));
     await api.getRankings('p1');
     await api.getRankings('p1', { from: '2026-07-01', to: '2026-10-20' });
-    await api.putRankSettings('p1', { domain: 'plumbers.na', schedule: 'weekly', depth: 100 });
+    await api.putRankSettings('p1', { domain: 'plumbers.na', schedule: 'weekly', depth: 30 });
     await api.addRankKeywords('p1', { keywords: ['a'], location: { name: 'Namibia', countryCode: 'NA' }, languageCode: 'en' });
     await api.setRankKeywordPaused('p1', 'k/1', true);
     await api.removeRankKeyword('p1', 'k/1');

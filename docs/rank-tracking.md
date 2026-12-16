@@ -7,7 +7,7 @@ per keyword per day or week, kept as a history. Agents read the same data with `
   monthly budget (System Settings → Integrations → Keyword rank tracking). Agency staff choose each project's
   domain, depth, schedule and keywords. Everyone with access to the project, clients included, reads the results.
 - **What a check is:** one Google search for one keyword, from one place (a country, or a city), on one device, in
-  one language, looking as far as the project's depth: the top 10, 20, 50 or 100 results.
+  one language, looking as far as the project's depth: the top 10, 20 or 30 results.
 
 ## How far a check reads
 
@@ -17,8 +17,13 @@ A check reads the results a few pages at a time, and asks for more only while th
 |---|---|---|
 | Top 10 | 1 | 1 page |
 | Top 20 | 1, then 2 | 2 pages |
-| Top 50 | 1, then 2, then 3–5 | 5 pages |
-| Top 100 | 1, then 2, then 3–5, then 6–10 | 10 pages |
+| Top 30 | 1, then 2, then 3 | 3 pages |
+
+**Why 30 is the most:** since 16 December 2026, Google shows page 4 and later only to people who are signed in. No
+provider can read further, so SiteWright does not ask, and does not pay, for more. Google has not said whether this
+will stay. Projects set to Top 50 or Top 100 were moved to Top 30. A keyword that ranked below 30 before now reads
+"Not in top 30": it is out of sight, not necessarily lower than it was. Earlier checks keep their positions, and the
+rankings view says this whenever it applies to a keyword in the list.
 
 A site on the first page costs one page whatever the depth; the depth only sets how far a check goes when the site is
 not found. A check also stops where Google stops serving results. Positions on later pages count on from the pages
@@ -30,8 +35,6 @@ is recorded with what it read: "Not in the first 20 results", noted "The check s
 reads every stage in one pass. A provider with a queue (DataForSEO, Apify) sends each next stage when it collects the
 one before, so a check of a deep keyword takes a few passes. After "Check now", SiteWright looks again 1, 3, 6, 10,
 15, 20, 30, 45 and 60 minutes later.
-
-Projects set to Top 30, which is no longer offered, were moved to Top 50.
 
 ## Many keywords
 
@@ -51,7 +54,8 @@ unchecked are taken in search order, so identical searches of different projects
   is recorded. This applies with every provider, and the second reading is paid for like the first. If the budget
   never allows the second reading, the check ends its day as "not found". A keyword that was not found before, has
   no earlier check, or ranked for a domain the project no longer tracks, is not read twice. Nor is one whose second
-  reading would fall after midnight UTC, the same as a retry.
+  reading would fall after midnight UTC, the same as a retry. Neither is one that last ranked below the results a
+  check reads (position 47, say, before the limit of 30): a second reading could not find it either.
 - **One search for identical keywords (Bright Data):** when several projects track the same keyword, from the same
   place, on the same device, in the same language, Bright Data reads it once. Each project's check is booked an
   equal share of what it cost.
@@ -70,13 +74,13 @@ and `SW_RANK_LOAD_TIME_SCALE`) for a measured run; see the file.
 - **Positions count the way Google and Search Console count them.** Position 1 is the first result. A featured
   snippet (the answer box at the top) counts as a result: when the site holds it, its position is 1, marked
   "featured snippet". The ordinary results after someone else's snippet start at 2.
-- **"Not in the top 100"** means Google returned all the results the check asked for, and the site was not among
+- **"Not in the top 30"** means Google returned all the results the check asked for, and the site was not among
   them.
-- **"Not in the 74 results Google returned"** means Google's answers ended before the depth. Since September 2025
+- **"Not in the 18 results Google returned"** means Google's answers ended before the depth. Since September 2025
   Google returns results ten at a time, each page a search of its own, and it answers some searches from a shorter
   list than others: a page that ends the list is asked again before the check believes it, but four short answers in
   a row still happen. Someone searching by hand may see more pages. The site may be just below the results read.
-- **"Not in the first 30 results" noted "The check stopped there"** means the check stopped before Google's answers
+- **"Not in the first 20 results" noted "The check stopped there"** means the check stopped before Google's answers
   ended: the budget ran out before it could read further that day. The site may be just below them.
 - The chart shows both as a dashed mark below the results that were read, not as a fall to the bottom.
 - **"Not in the 30 results read"** is a check recorded before SiteWright noted which of the two it was.

@@ -173,7 +173,7 @@ async function checkedBefore(k: RankKeywordRow, day: string, position: number | 
   await repo.markDone(id, { hit: position === null ? null : { position, absolutePosition: position, url: 'https://plumbers.na/', featured: false }, resultsRead: 50, pagesRead: 5, listEnded: false }, new Date(`${day}T06:00:00Z`));
 }
 
-async function addKeywords(projectId: string, keywords: string[], schedule: 'daily' | 'weekly' = 'daily', depth: 10 | 100 = 100): Promise<void> {
+async function addKeywords(projectId: string, keywords: string[], schedule: 'daily' | 'weekly' = 'daily', depth: 10 | 30 = 30): Promise<void> {
   await repo.putProject(projectId, { domain: 'plumbers.na', includeSubdomains: true, schedule, depth });
   await repo.addKeywords(projectId, { keywords, engine: 'google', device: 'desktop', location: { name: 'Namibia', countryCode: 'NA' }, languageCode: 'en' });
 }
@@ -232,7 +232,7 @@ describe('the tracker sends what is due, once a day', () => {
     const { provider, state } = scriptedProvider();
     const t = tracker(provider);
     await t.tick();
-    await repo.putProject(pid, { domain: 'newname.na', includeSubdomains: true, schedule: 'daily', depth: 100 });
+    await repo.putProject(pid, { domain: 'newname.na', includeSubdomains: true, schedule: 'daily', depth: 30 });
     const [row] = await checks();
     state.results.set(row!.id, [
       { position: 1, url: 'https://newname.na/' },
@@ -297,7 +297,7 @@ describe('money', () => {
     expect(submitted.flat()).toHaveLength(4);
   });
 
-  it('skips a stage the rest of the budget cannot pay for, and still sends a cheaper one after it', async () => {
+  it('with room for one more page, the check under way goes before a new keyword', async () => {
     const deep = await makeProject('deep');
     await addKeywords(deep, ['deep']);
     const { provider, state, submitted } = scriptedProvider();
@@ -305,7 +305,7 @@ describe('money', () => {
     await t.tick(); // page 1 ($0.006)
     await t.tick();
     const [row] = await checks();
-    // Pages 1 and 2 did not hold the site: next come pages 3–5, three pages ($0.018).
+    // Pages 1 and 2 did not hold the site: next comes page 3.
     state.results.set(row!.id, [{ position: 1, url: 'https://competitor.test/' }]);
     await t.tick(); // page 2
     state.results.set(row!.id, [{ position: 1, url: 'https://competitor.test/' }]);
@@ -313,8 +313,8 @@ describe('money', () => {
     await addKeywords(shallow, ['shallow']);
     await repo.putConfig({ monthlyBudgetMicros: (await repo.spentMicrosInMonth(now)) + 7_000 }); // room for one page
     expect(await t.tick()).toMatchObject({ status: 'budget-reached', sent: 1 });
-    expect(submitted.at(-1)!.map((s) => [s.keyword, s.startPage, s.pages])).toEqual([['shallow', 1, 1]]);
-    expect((await checks()).find((r) => r.id === row!.id)).toMatchObject({ status: 'next', pagesRead: 2 });
+    expect(submitted.at(-1)!.map((s) => [s.keyword, s.startPage, s.pages])).toEqual([['deep', 3, 1]]);
+    expect((await checks()).map((r) => [r.id, r.status])).toEqual([[row!.id, 'queued']]); // 'shallow' is not claimed: it waits
   });
 
   it('serves the longest-unchecked keywords first, so a tight budget rotates through projects', async () => {
@@ -657,7 +657,7 @@ describe('what a results page says, counted the way Google counts', () => {
     expect(done.get(theirs!.id)).toMatchObject({ position: 4, featured: false });
   });
 
-  it('keeps how many results pages came back, so a short list is told apart from "not in the top 100"', async () => {
+  it('keeps how many results pages came back, so a short list is told apart from "not in the top 30"', async () => {
     const pid = await makeProject('short');
     await addKeywords(pid, ['deep']);
     const { provider, state } = scriptedProvider();
@@ -667,7 +667,7 @@ describe('what a results page says, counted the way Google counts', () => {
     state.results.set(row!.id, [{ position: 1, url: 'https://competitor.test/' }, { position: 2, url: 'https://other.test/' }]);
     state.ends.add(row!.id); // Google served this page and no more
     await t.tick();
-    expect((await checks())[0]).toMatchObject({ status: 'done', position: null, resultsRead: 2, pagesRead: 1, depth: 100 });
+    expect((await checks())[0]).toMatchObject({ status: 'done', position: null, resultsRead: 2, pagesRead: 1, depth: 30 });
   });
 });
 
@@ -747,7 +747,7 @@ describe('stages: a check reads further pages only while the site has not turned
     const view = await projectRankings(repo, pid, { from: '2026-10-20', to: '2026-10-20' });
     const ends = view.keywords.find((k) => k.keyword === 'ends')!;
     expect(ends.series).toEqual([{ day: '2026-10-20', position: null, resultsRead: 1, listEnded: true }]);
-    expect(ends.latest).toMatchObject({ position: null, depth: 100, resultsRead: 1, listEnded: true });
+    expect(ends.latest).toMatchObject({ position: null, depth: 30, resultsRead: 1, listEnded: true });
     // A check read before this was recorded makes neither claim: "not in those results".
     await db.update(rankChecks).set({ listEnded: null }).where(eq(rankChecks.id, id('ends')));
     const before = (await projectRankings(repo, pid, { from: '2026-10-20', to: '2026-10-20' })).keywords.find((k) => k.keyword === 'ends')!;
@@ -755,33 +755,37 @@ describe('stages: a check reads further pages only while the site has not turned
     expect(before.latest).not.toHaveProperty('listEnded');
   });
 
-  it('a provider that answers at once reads every stage in one pass: 1, 2, 3–5', async () => {
-    await repo.putCredentials('brightdata', { apiKey: 'k', zone: 'z' });
-    await repo.putConfig({ activeProvider: 'brightdata' });
+  it('a provider that answers at once reads every stage in one pass: 1, 2, 3 — and never page 4', async () => {
+    await useLive();
     const pid = await makeProject('live');
-    await addKeywords(pid, ['deep', 'top']);
+    await addKeywords(pid, ['deep', 'nowhere', 'top']);
     const { provider, submitted } = liveProvider((s) => {
       if (s.keyword === 'top') return { urls: ['https://plumbers.na/'] };
-      // 'deep': the site is on page 4, the second result there.
-      if (s.startPage === 3) return { urls: [...others(3), 'https://other4-0.test/', 'https://plumbers.na/services/', ...others(4).slice(2), ...others(5)] };
+      // 'deep': the site is the second result of page 3. Every page says there is another after it.
+      if (s.keyword === 'deep' && s.startPage === 3) return { urls: ['https://other3-0.test/', 'https://plumbers.na/services/', ...others(3).slice(2)] };
       return { urls: others(s.startPage) };
     });
-    expect(await tracker(provider).tick()).toMatchObject({ status: 'ok', sent: 2 });
-    expect(submitted.map((b) => b.map((s) => [s.keyword, s.startPage, s.pages]))).toEqual([
-      [
-        ['deep', 1, 1],
-        ['top', 1, 1],
-      ],
-      [['deep', 2, 1]],
-      [['deep', 3, 3]],
+    expect(await tracker(provider).tick()).toMatchObject({ status: 'ok', sent: 3 });
+    expect(submitted.flat().map((s) => [s.keyword, s.startPage, s.pages]).sort()).toEqual([
+      ['deep', 1, 1],
+      ['deep', 2, 1],
+      ['deep', 3, 1],
+      ['nowhere', 1, 1],
+      ['nowhere', 2, 1],
+      ['nowhere', 3, 1],
+      ['top', 1, 1],
     ]);
     const rows = await checks();
     const byKeyword = new Map((await repo.listKeywords(pid)).map((k) => [k.keyword, k.id]));
-    const deep = rows.find((r) => r.keywordId === byKeyword.get('deep'))!;
-    // 10 + 10 on pages 1–2, then the 12th result of pages 3–5: position 32. Five pages at $0.0015.
-    expect(deep).toMatchObject({ status: 'done', position: 32, pagesRead: 5, costMicros: 7500 });
-    expect(rows.find((r) => r.keywordId === byKeyword.get('top'))).toMatchObject({ status: 'done', position: 1, pagesRead: 1, costMicros: 1500 });
-    expect(await repo.spentMicrosInMonth(now)).toBe(9000);
+    const of = (keyword: string) => rows.find((r) => r.keywordId === byKeyword.get(keyword));
+    // 10 + 10 on pages 1–2, then the second of page 3: position 22. Three pages at $0.0015.
+    expect(of('deep')).toMatchObject({ status: 'done', position: 22, pagesRead: 3, costMicros: 4500 });
+    expect(of('nowhere')).toMatchObject({ status: 'done', position: null, resultsRead: 30, pagesRead: 3, costMicros: 4500 });
+    expect(of('top')).toMatchObject({ status: 'done', position: 1, pagesRead: 1, costMicros: 1500 });
+    expect(await repo.spentMicrosInMonth(now)).toBe(10_500);
+    // Readers see "not in the top 30": all the results that can be read were.
+    const view = await projectRankings(repo, pid, { from: '2026-10-20', to: '2026-10-20' });
+    expect(view.keywords.find((k) => k.keyword === 'nowhere')!.series).toEqual([{ day: '2026-10-20', position: null }]);
   });
 
   it('a stage the budget cannot pay for waits; at the end of its day the check is done with what it read', async () => {
@@ -804,7 +808,7 @@ describe('stages: a check reads further pages only while the site has not turned
     await t.tick();
     expect((await checks()).find((r) => r.id === row!.id)).toMatchObject({ status: 'done', position: null, resultsRead: 2, pagesRead: 1, listEnded: false });
     expect(sentStages(submitted)).toEqual([[1, 1]]);
-    // Readers see how much was read, and that the check stopped short of Google's list: not "not in the top 100".
+    // Readers see how much was read, and that the check stopped short of Google's list: not "not in the top 30".
     const view = await projectRankings(repo, pid, { from: '2026-10-20', to: '2026-10-20' });
     expect(view.keywords[0]!.series).toEqual([{ day: '2026-10-20', position: null, resultsRead: 2, listEnded: false }]);
   });
@@ -960,27 +964,6 @@ describe('stages: a check reads further pages only while the site has not turned
     now = new Date('2026-10-21T06:06:00Z');
     await t.tick();
     expect((await checks()).find((r) => r.id === row!.id)).toMatchObject({ status: 'done', position: null, resultsRead: 2, pagesRead: 2 });
-  });
-
-  it('a stage the provider cut short reads on from where it stopped, not from the next stage', async () => {
-    await repo.putCredentials('brightdata', { apiKey: 'k', zone: 'z' });
-    await repo.putConfig({ activeProvider: 'brightdata' });
-    const pid = await makeProject('cut');
-    await addKeywords(pid, ['k']);
-    const { provider, submitted } = liveProvider((s) => {
-      if (s.startPage === 3) return { urls: others(3), pagesRead: 1, cut: true }; // page 3 read, 4–5 not
-      if (s.startPage === 4) return { urls: [...others(4), 'https://plumbers.na/'] };
-      return { urls: others(s.startPage) };
-    });
-    await tracker(provider).tick();
-    expect(submitted.flat().map((s) => [s.startPage, s.pages])).toEqual([
-      [1, 1],
-      [2, 1],
-      [3, 3],
-      [4, 2],
-    ]);
-    // Pages 1–3 held 30; page 4 onwards puts the site 11th: position 41. Five pages paid.
-    expect((await checks())[0]).toMatchObject({ status: 'done', position: 41, pagesRead: 5, costMicros: 7500 });
   });
 
   it('a pass whose stages only went on to the next still clears the last provider error', async () => {
@@ -1257,6 +1240,21 @@ describe('at scale: passes that end in time, searches read once, same-day retrie
     expect(submitted.flat().filter((s) => s.keyword === 'never ranked')).toHaveLength(1);
   });
 
+  it('★ does not confirm what it can no longer see: a keyword last found past the results a check reads', async () => {
+    await useLive();
+    const pid = await makeProject('out-of-sight');
+    await addKeywords(pid, ['was 47', 'was 30']);
+    const ks = new Map((await repo.listKeywords(pid)).map((k) => [k.keyword, k]));
+    await checkedBefore(ks.get('was 47')!, '2026-10-19', 47);
+    await checkedBefore(ks.get('was 30')!, '2026-10-19', 30);
+    const { provider } = liveProvider((s) => ({ urls: others(s.startPage) }));
+    await tracker(provider).tick();
+    const today = new Map((await checks()).filter((r) => r.day === '2026-10-20').map((r) => [r.keywordId, r]));
+    // Position 47 is not among 30 results, whatever Google answers: a second reading would only cost three pages more.
+    expect(today.get(ks.get('was 47')!.id)).toMatchObject({ status: 'done', position: null, confirming: false, costMicros: 4500 });
+    expect(today.get(ks.get('was 30')!.id)).toMatchObject({ status: 'retry', confirming: true });
+  });
+
   it('neither retries nor confirms past midnight UTC: the next day’s check is due by then', async () => {
     await useLive();
     const pid = await makeProject('late');
@@ -1277,7 +1275,7 @@ describe('at scale: passes that end in time, searches read once, same-day retrie
     await addKeywords(pid, ['k']);
     const [k] = await repo.listKeywords(pid);
     await checkedBefore(k!, '2026-10-19', 2); // for plumbers.na
-    await repo.putProject(pid, { domain: 'new-plumbers.na', includeSubdomains: true, schedule: 'daily', depth: 100 });
+    await repo.putProject(pid, { domain: 'new-plumbers.na', includeSubdomains: true, schedule: 'daily', depth: 30 });
     const { provider, submitted } = liveProvider((s) => ({ urls: ['https://plumbers.na/'], end: s.startPage === 1 }));
     await tracker(provider).tick();
     expect((await checks()).find((r) => r.day === '2026-10-20')).toMatchObject({ status: 'done', position: null, confirming: false });
@@ -1504,7 +1502,7 @@ describe('what readers see', () => {
       { day: '2026-10-20', position: null },
     ]);
     expect(kw!.best).toBe(1);
-    expect(kw!.latest).toMatchObject({ day: '2026-10-20', position: null, depth: 100 });
+    expect(kw!.latest).toMatchObject({ day: '2026-10-20', position: null, depth: 100 }); // the depth it was read at
     expect(kw!.latest).not.toHaveProperty('resultsRead');
   });
 });

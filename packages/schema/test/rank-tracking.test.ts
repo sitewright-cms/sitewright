@@ -7,6 +7,7 @@ import {
   RankTrackingAdminInputSchema,
   ApiProviderInputSchema,
   RANK_DEPTHS,
+  RANK_PAGES_MAX,
   rankNextStage,
   rankPagesFor,
   rankStages,
@@ -56,17 +57,17 @@ describe('keywords', () => {
 });
 
 describe('settings', () => {
-  it('normalizes the domain and defaults to a weekly check of the top 100', () => {
+  it('normalizes the domain and defaults to a weekly check of the top 30', () => {
     expect(RankProjectSettingsInputSchema.parse({ domain: 'https://www.plumbers.na' })).toEqual({
       domain: 'plumbers.na',
       includeSubdomains: true,
       schedule: 'weekly',
-      depth: 100,
+      depth: 30,
     });
     expect(RankProjectSettingsInputSchema.safeParse({ domain: 'plumbers.na', depth: 15 }).success).toBe(false);
-    // Top 30 is gone: existing projects were moved to Top 50.
-    expect(RankProjectSettingsInputSchema.safeParse({ domain: 'plumbers.na', depth: 30 }).success).toBe(false);
-    expect(RANK_DEPTHS).toEqual([10, 20, 50, 100]);
+    // Google shows 30 results to a search that is not signed in: nothing deeper can be promised.
+    for (const depth of [50, 100]) expect(RankProjectSettingsInputSchema.safeParse({ domain: 'plumbers.na', depth }).success).toBe(false);
+    expect(RANK_DEPTHS).toEqual([10, 20, 30]);
   });
 
   it('admin input: a known provider or none, budgets have a ceiling', () => {
@@ -86,42 +87,34 @@ describe('settings', () => {
 });
 
 describe('stages: a check reads further pages only while the site has not turned up', () => {
-  it('reads page 1, then 2, then 3–5, then 6–10 — cut at the depth', () => {
-    expect(rankStages(10)).toEqual([{ startPage: 1, pages: 1 }]);
-    expect(rankStages(20)).toEqual([
-      { startPage: 1, pages: 1 },
-      { startPage: 2, pages: 1 },
-    ]);
-    expect(rankStages(50)).toEqual([
-      { startPage: 1, pages: 1 },
-      { startPage: 2, pages: 1 },
-      { startPage: 3, pages: 3 },
-    ]);
-    expect(rankStages(100)).toEqual([
-      { startPage: 1, pages: 1 },
-      { startPage: 2, pages: 1 },
-      { startPage: 3, pages: 3 },
-      { startPage: 6, pages: 5 },
-    ]);
+  const PAGE_BY_PAGE = [
+    { startPage: 1, pages: 1 },
+    { startPage: 2, pages: 1 },
+    { startPage: 3, pages: 1 },
+  ];
+
+  it('reads page 1, then 2, then 3 — cut at the depth', () => {
+    expect(rankStages(10)).toEqual(PAGE_BY_PAGE.slice(0, 1));
+    expect(rankStages(20)).toEqual(PAGE_BY_PAGE.slice(0, 2));
+    expect(rankStages(30)).toEqual(PAGE_BY_PAGE);
   });
 
-  it('copes with depths that are not tiers: a check sent before the change, or one past the plan', () => {
-    expect(rankStages(30)).toEqual([
-      { startPage: 1, pages: 1 },
-      { startPage: 2, pages: 1 },
-      { startPage: 3, pages: 1 },
-    ]);
-    expect(rankStages(120).at(-1)).toEqual({ startPage: 11, pages: 2 });
-    for (const d of [10, 20, 30, 50, 100, 120]) expect(rankStages(d).reduce((n, s) => n + s.pages, 0)).toBe(rankPagesFor(d));
+  it('★ never asks for page 4, which Google shows only to people signed in: a check sent for a deeper list stops there too', () => {
+    expect(RANK_PAGES_MAX).toBe(3);
+    for (const d of [50, 100, 120]) {
+      expect(rankStages(d)).toEqual(PAGE_BY_PAGE);
+      expect(rankPagesFor(d)).toBe(3);
+      expect(rankNextStage(d, 3)).toBeNull();
+      expect(rankNextStage(d, 5)).toBeNull(); // read before the limit
+    }
+    expect(Math.max(...RANK_DEPTHS)).toBe(RANK_PAGES_MAX * 10);
   });
 
-  it('the next request is the rest of the stage the next unread page falls in', () => {
-    expect(rankNextStage(100, 0)).toEqual({ startPage: 1, pages: 1 });
-    expect(rankNextStage(100, 1)).toEqual({ startPage: 2, pages: 1 });
-    expect(rankNextStage(100, 2)).toEqual({ startPage: 3, pages: 3 });
-    expect(rankNextStage(100, 4)).toEqual({ startPage: 5, pages: 1 }); // a stage cut short: only what is left of it
-    expect(rankNextStage(100, 5)).toEqual({ startPage: 6, pages: 5 });
-    expect(rankNextStage(100, 10)).toBeNull();
+  it('the next request is the next unread page', () => {
+    expect(rankNextStage(30, 0)).toEqual({ startPage: 1, pages: 1 });
+    expect(rankNextStage(30, 1)).toEqual({ startPage: 2, pages: 1 });
+    expect(rankNextStage(30, 2)).toEqual({ startPage: 3, pages: 1 });
+    expect(rankNextStage(30, 3)).toBeNull();
     expect(rankNextStage(20, 2)).toBeNull();
     expect(rankNextStage(10, 1)).toBeNull();
   });

@@ -8,7 +8,7 @@ import { longDay } from './format';
  * A check where the site was not in the results read is a hollow mark on the bottom line, and the line breaks
  * there rather than pretending the site was at the last position. A miss in a check that got back FEWER results
  * than it asked for — Google's answers ended there, or the check stopped short of them — is a dashed hollow mark just
- * below those results: the site is somewhere under them, not necessarily out of the top 100 (Google answers some
+ * below those results: the site is somewhere under them, not necessarily out of the top 30 (Google answers some
  * searches from a shorter list than others). The site's featured snippet is ringed. Hovering a check shows its day
  * and position.
  */
@@ -43,7 +43,7 @@ export function axisBottom(series: readonly RankPoint[], depth: number): number 
 const belowShort = (p: RankPoint): number | undefined => (p.position === null && p.resultsRead !== undefined ? p.resultsRead + 1 : undefined);
 
 /**
- * "Position 4", "Position 1 (featured snippet)", "Not in the top 100" (without a depth: "Not in the results read").
+ * "Position 4", "Position 1 (featured snippet)", "Not in the top 30" (without a depth: "Not in the results read").
  * A miss in fewer results than the depth: "Not in the 29 results Google returned" when Google's answers ended there,
  * "Not in the first 29 results (the check stopped there)" when the check stopped short of them, and "Not in the 29
  * results read" for a check made before the reason was recorded.
@@ -166,11 +166,11 @@ export function RankSparkline({ series, depth }: { series: readonly RankPoint[];
   const ranked = series.filter((p) => p.position !== null).map((p) => p.position as number);
   if (series.length < 2 || ranked.length === 0) return <span className="text-xs text-slate-400 dark:text-slate-500" aria-hidden>—</span>;
   // Where each check sits: its position; a miss in a short list just below the results that came back (as on the
-  // chart); a real miss at the depth read.
+  // chart); a real miss at the depth read, or at the lowest position when an older check read deeper.
   const level = (p: RankPoint): number | null => p.position ?? belowShort(p) ?? null;
   const top = Math.min(...ranked);
   const levels = series.map(level);
-  const bottom = levels.includes(null) ? depth : Math.max(...levels.filter((l): l is number => l !== null));
+  const bottom = Math.max(...levels.map((l) => l ?? depth));
   const range = Math.max(1, bottom - top);
   const span = Math.max(1, series.length - 1);
   const pts = levels.map((l, i) => `${((i / span) * (w - 4) + 2).toFixed(1)},${(2 + ((Math.min(l ?? bottom, bottom) - top) / range) * (h - 4)).toFixed(1)}`);

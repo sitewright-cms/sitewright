@@ -267,7 +267,7 @@ describe('one full run', () => {
     expect(loc.json()).toEqual({ locations: [{ name: 'Windhoek,Khomas Region,Namibia', type: 'City', countryCode: 'NA' }] });
     expect((await app.inject({ method: 'GET', url: '/rank-tracking/locations?country=NA&q=wind', ...as(client.t) })).statusCode).toBe(403);
 
-    await app.inject({ method: 'PUT', url: `/projects/${pid}/rankings/settings`, ...as(dev.t), payload: { domain: 'plumbers.na', schedule: 'weekly', depth: 100 } });
+    await app.inject({ method: 'PUT', url: `/projects/${pid}/rankings/settings`, ...as(dev.t), payload: { domain: 'plumbers.na', schedule: 'weekly', depth: 30 } });
     await app.inject({
       method: 'POST',
       url: `/projects/${pid}/rankings/keywords`,
@@ -307,12 +307,12 @@ describe('one full run', () => {
     // The provider is set up: the client is told it is, and still nothing about why checks may not run.
     expect(read).toMatchObject({ canManage: false, configured: true });
     expect(read).not.toHaveProperty('status');
-    expect(read.tracking).toEqual({ domain: 'plumbers.na', includeSubdomains: true, schedule: 'weekly', depth: 100 });
+    expect(read.tracking).toEqual({ domain: 'plumbers.na', includeSubdomains: true, schedule: 'weekly', depth: 30 });
     expect(read.keywords[0]).toMatchObject({
       keyword: 'plumber windhoek',
       device: 'mobile',
       pending: false,
-      latest: { position: 2, url: 'https://www.plumbers.na/emergency/', depth: 100, checkedAt: '2026-10-20T06:00:00.000Z' },
+      latest: { position: 2, url: 'https://www.plumbers.na/emergency/', depth: 30, checkedAt: '2026-10-20T06:00:00.000Z' },
       best: 2,
       change: null,
     });
@@ -342,7 +342,7 @@ describe('one full run', () => {
     expect(adminView).toMatchObject({ spentThisMonthUsd: 0.006, projectsTracked: 1, keywordsTracked: 1 });
 
     // A new domain is another site: its history starts empty rather than comparing against the old one.
-    await app.inject({ method: 'PUT', url: `/projects/${pid}/rankings/settings`, ...as(dev.t), payload: { domain: 'plumbers-windhoek.na', schedule: 'weekly', depth: 100 } });
+    await app.inject({ method: 'PUT', url: `/projects/${pid}/rankings/settings`, ...as(dev.t), payload: { domain: 'plumbers-windhoek.na', schedule: 'weekly', depth: 30 } });
     const moved = (await app.inject({ method: 'GET', url: `/projects/${pid}/rankings`, ...as(client.t) })).json() as ProjectRankings;
     expect(moved.keywords[0]).toMatchObject({ latest: null, series: [], best: null });
   });

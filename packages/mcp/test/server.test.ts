@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSitewrightMcpServer, normalizePutData, parseJsonText, absolutizeInstanceUrls, revisionPage } from '../src/server.js';
 import { SitewrightApiError, type Scope, type SitewrightClient } from '../src/client.js';
 import type { BridgeAuth } from '../src/auth.js';
-import { MCP_TOOL_CATALOG, DEFAULT_AGENT_INSTRUCTIONS, GUIDE_TOPICS, AGENT_GUIDES } from '@sitewright/schema';
+import { MCP_TOOL_CATALOG, DEFAULT_AGENT_INSTRUCTIONS, GUIDE_TOPICS, AGENT_GUIDES, COMPONENT_CATALOG } from '@sitewright/schema';
 
 const page = { id: 'home', path: '', title: 'Home' };
 
@@ -524,6 +524,32 @@ describe('createSitewrightMcpServer — on-demand guides', () => {
     expect(inSection.notFound).toEqual(['sw-icon']);
   });
 
+  it('★ get_components answers with an INDEX by default: every component, what it is for, and how to get one', async () => {
+    const mcp = await connect(fakeClient(), null);
+    const raw = text(await mcp.callTool({ name: 'get_components', arguments: {} }));
+    const index = JSON.parse(raw) as { components: Array<Record<string, string>>; next: string };
+    expect(index.components.map((c) => c.type)).toEqual(COMPONENT_CATALOG.map((c) => c.type));
+    for (const c of index.components) expect(Object.keys(c).sort()).toEqual(['marker', 'summary', 'type']);
+    expect(index.next).toMatch(/type:"all"/);
+    expect(raw.length).toBeLessThan(6_000);
+    // What the index prints is what `type` takes, by either spelling.
+    for (const c of index.components) {
+      for (const spelling of [c.type!, c.marker!]) {
+        const entry = JSON.parse(text(await mcp.callTool({ name: 'get_components', arguments: { type: spelling } }))) as Record<string, unknown>;
+        expect(entry.type).toBe(c.type);
+        expect(entry.skeleton).toBeTruthy();
+      }
+    }
+  });
+
+  it('get_components type:"all" is the whole catalog, as a plain call used to be', async () => {
+    const mcp = await connect(fakeClient(), null);
+    for (const type of ['all', 'ALL', 'tabs, all']) {
+      const all = JSON.parse(text(await mcp.callTool({ name: 'get_components', arguments: { type } }))) as unknown;
+      expect(all).toEqual({ components: JSON.parse(JSON.stringify(COMPONENT_CATALOG)) });
+    }
+  });
+
   it('get_components: one type is that entry; several are a list; `fields` trims each entry to what is asked', async () => {
     const mcp = await connect(fakeClient(), null);
     const one = JSON.parse(text(await mcp.callTool({ name: 'get_components', arguments: { type: 'tabs' } }))) as { type: string };
@@ -548,12 +574,17 @@ describe('createSitewrightMcpServer — on-demand guides', () => {
     expect(unknown.isError).toBe(true);
     expect(text(unknown)).toMatch(/Unknown component "nope"/);
 
-    // No type: the whole catalog, as before (trimmed by `fields` when given).
+    // `fields` without a type asks for those fields of EVERY component, as before.
     const all = JSON.parse(text(await mcp.callTool({ name: 'get_components', arguments: { fields: ['summary'] } }))) as {
       components: Array<Record<string, unknown>>;
     };
     expect(all.components.length).toBeGreaterThan(5);
     expect(Object.keys(all.components[0]!).sort()).toEqual(['marker', 'summary', 'type']);
+    const skeletons = JSON.parse(text(await mcp.callTool({ name: 'get_components', arguments: { fields: ['skeleton'] } }))) as {
+      components: Array<Record<string, unknown>>;
+    };
+    expect(skeletons.components).toHaveLength(COMPONENT_CATALOG.length);
+    expect(Object.keys(skeletons.components[0]!).sort()).toEqual(['marker', 'skeleton', 'type']);
   });
 
   it('search_icons finds Phosphor names for one OR MANY terms (no auth); empty query errors', async () => {

@@ -239,7 +239,7 @@ describe('DEFAULT_AGENT_INSTRUCTIONS', () => {
   });
 
   it('every guide has a title, summary, and non-trivial body', () => {
-    expect(GUIDE_TOPICS).toEqual(['design', 'authoring', 'components', 'images', 'effects', 'i18n', 'shop', 'payments', 'consent', 'templates', 'icons', 'nav', 'import', 'datasets']);
+    expect(GUIDE_TOPICS).toEqual(['design', 'authoring', 'components', 'images', 'effects', 'i18n', 'shop', 'payments', 'consent', 'templates', 'icons', 'nav', 'import', 'datasets', 'reports']);
     for (const t of GUIDE_TOPICS) {
       const g = AGENT_GUIDES[t];
       expect(g.title).toBeTruthy();

@@ -2224,6 +2224,56 @@ dataset is rejected with 409). To see a real shape before writing, get_content t
 dataset and one of its entries and MIRROR them.
 `,
   },
+  reports: {
+    title: "Reading statistics, rankings & search performance",
+    summary: "what the fields of get_site_stats, get_rankings and get_search_performance mean and what they leave out — READ before you report a number",
+    body: `
+READING THE SITE'S NUMBERS — what each field of get_site_stats, get_rankings and get_search_performance means, and
+what it leaves out. Report a number with its period, and never turn "not measured" into "zero".
+
+STATISTICS (get_site_stats) — the platform's own cookieless visit counter, in UTC days.
+- \`human\` (views + visitors) and \`botViews\`; \`daily\` totals; human visitors by \`devices\` (desktop/mobile/tablet) and
+  \`countries\` (ISO codes, ZZ = unknown); \`bots\` by kind (search, ai, seo, monitor, social, bot); top \`pages\` (human +
+  bot views); \`sources\` (direct/search/social/ai/referral/campaign + host); \`goals\` (form submissions, by form name).
+- A visitor is counted once per DAY (a daily-rotating hash, no cookies), so visitors over a range are the sum of
+  daily visitors, not unique people.
+- \`previous\` holds the same headline totals for as many days just before, filtered alike. A day that is not over yet
+  is matched by the same share of its day before (\`prorated:true\`: partly an estimate). null = the site was not
+  counting for all of those days: make no comparison.
+- \`device\` / \`country\` narrow everything counted with them: the human figures, \`pages\` (then human views only),
+  \`sources\` and \`goals\`; bots by country only. Under a filter, rows counted fewer than \`breakdown.minCount\` (3) times
+  are left out, and the lists are empty when \`breakdown.thin\` (fewer than 3 visitors match) — for privacy; a filtered
+  goal total below 3 is 'few', never the exact number.
+- \`breakdown\` says what the lists do NOT show (those small rows, days before \`breakdown.since\`, a busy day's tail): say
+  so rather than reading a short filtered list as all of the traffic.
+- Only daily totals exist: no per-visit records, and nothing older than 25 months.
+
+KEYWORD RANKINGS (get_rankings) — the provider's check on that day for that place and device, not what any one
+searcher saw.
+- \`tracking\`: the domain checked, whether its subdomains count, \`schedule\` (daily|weekly) and \`depth\`, how far each check
+  looks (it reads further pages only while the site has not turned up).
+- \`latest\` is the newest check, whatever the range. \`position\` 1 = the first result, counted as Google counts: a featured
+  snippet is position 1 and the ordinary results after it start at 2; \`featured: true\` = the position IS the site's
+  snippet. \`url\` = the page that ranked.
+- \`position: null\` = not in the top \`depth\`, NOT "not on Google". With \`resultsRead\` the check read only that many
+  results, so the site may be just below them: \`listEnded: true\` = Google's own list ended there (it answers some
+  searches from a shorter list than others), \`false\` = the check stopped short (the day's budget ran out), absent =
+  an older check, either of the two.
+- \`change\` = places gained since the check before (positive = moved UP; null when either check found no position).
+  \`best\` covers every check in the range; \`series\` is oldest first, thinned to one point a week over 120 days, so \`best\`
+  can be a day the series skips. \`pending\` = a check is running.
+- \`configured:false\` = no rank provider on this instance (an instance admin adds one in System Settings → Integrations).
+
+SEARCH PERFORMANCE (get_search_performance) — from Google Search Console and Bing Webmaster.
+- \`clicks\`; \`impressions\` = how often the site was shown; \`ctr\` = clicks ÷ impressions, 0–1, null with no impressions;
+  \`position\` = average place, 1 = first, null when the search engine gives none. \`previous\` is null at Bing, which keeps
+  no data that old.
+- Search engines report a day or two late, so the period ends on the newest day they have. Answers are kept for an
+  hour; asking again within it costs nothing.
+- Without \`service\` the reply has \`services\` + one result each; one with no data yet, or that could not be reached,
+  carries \`error\` instead. After the site is verified, numbers follow a few days later.
+`,
+  },
 } as const;
 export type GuideTopic = keyof typeof AGENT_GUIDES;
 export const GUIDE_TOPICS = Object.keys(AGENT_GUIDES) as GuideTopic[];

@@ -18,6 +18,11 @@ The running version of an instance is reported at `GET /version` (baked into the
   with version history, copied and exported with the project (an import never replaces notes that are there), and
   never a reason to publish. API addition: the content kind `agent_notes` (one entity, id `agent_notes`, `{ text }`),
   and an optional `agentNotes` in the export bundle.
+- **Google fonts come with their italics.** Each weight you pick is downloaded upright and, where the family has one, in
+  italics. Until now `<em>` text in a Google font was the upright face slanted by the browser. A visitor's browser loads
+  the italic file only on a page that shows italic text. A font already in the library gets its italics when you pick
+  the same weight again. `search_google_fonts` lists them as `italics`. The catalogue gained 27 families. Fonts brought in
+  by a site import are still upright only: pick the family and set it as the heading or body font to get its italics.
 
 ### Changed
 

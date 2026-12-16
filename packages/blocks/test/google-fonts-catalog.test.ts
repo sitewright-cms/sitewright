@@ -13,6 +13,14 @@ describe('google-fonts-catalog', () => {
     }
   });
 
+  it('lists the italics a family has, each a weight it also has upright', () => {
+    expect(googleFont('Playfair Display')!.italics).toContain(400);
+    expect(googleFont('Oswald')!.italics).toBeUndefined();
+    const withItalics = GOOGLE_FONTS.filter((f) => f.italics);
+    expect(withItalics.length).toBeGreaterThan(200);
+    for (const f of withItalics) expect(f.italics!.every((w) => f.weights.includes(w))).toBe(true);
+  });
+
   it('googleFont() returns a known family and undefined for an unknown one', () => {
     const pf = googleFont('Playfair Display');
     expect(pf).toMatchObject({ family: 'Playfair Display', fallback: 'serif' });

@@ -46,7 +46,10 @@ const IMPORT_UPLOAD_MAX_BYTES = 50 * 1024 * 1024; // compressed upload cap (unco
 async function fetchWebfontFaces(family: string, weights: number[]): Promise<Array<{ weight: number; bytes: Uint8Array }>> {
   if (!isGoogleFamily(family)) return [];
   try {
-    const dl = await downloadGoogleFont(family, weights.length ? weights : [400]);
+    // Upright only: the engine stores every face as a font of its own with its own named slot, so italics
+    // would double both. Selecting the family afterwards (select_google_font) adds it as ONE font with its
+    // italics, beside the imported ones; the typography slots then have to be pointed at it.
+    const dl = await downloadGoogleFont(family, (weights.length ? weights : [400]).map((weight) => ({ weight, style: 'normal' })));
     return dl.faces.map((f) => ({ weight: f.weight, bytes: f.bytes }));
   } catch {
     return [];

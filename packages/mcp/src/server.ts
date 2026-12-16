@@ -1121,7 +1121,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'search_google_fonts',
     {
       description:
-        'Find Google font families by name and/or generic category, from the catalog the platform bundles (no request is made). Returns each family with its fallback category and the weights it offers. Pass a family to select_google_font to SELF-HOST it — never link fonts.googleapis.com.',
+        'Find Google font families by name and/or generic category, from the catalog the platform bundles (no request is made). Returns each family with its fallback category, the weights it offers and, as `italics`, those it also has in italics. Pass a family to select_google_font to SELF-HOST it — never link fonts.googleapis.com.',
       inputSchema: {
         query: z.string().max(100).optional().describe('Part of a family name, e.g. "playfair" or "sans".'),
         category: z.enum(['serif', 'sans-serif', 'monospace', 'cursive']).optional(),
@@ -2830,7 +2830,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'select_google_font',
     {
       description:
-        'SELF-HOST a Google font family: the server downloads the requested weights once and stores them as a `kind:"font"` media asset (re-selecting a family merges in new weights). Returns the asset — then point a typography slot at it: identity.typography.heading/body = { source:"asset", assetId:<its id>, family:<its family>, weight:<one you selected> } via put_content("settings","settings",{ identity:{ typography:{…} } }, merge:true). Never add a fonts.googleapis.com <link> or @import. Find a family\'s exact name and weights with search_google_fonts.',
+        'SELF-HOST a Google font family: the server downloads the requested weights once, each with its italic where the family has one, and stores them as a `kind:"font"` media asset (re-selecting a family merges in what is missing). Returns the asset — then point a typography slot at it: identity.typography.heading/body = { source:"asset", assetId:<its id>, family:<its family>, weight:<one you selected> } via put_content("settings","settings",{ identity:{ typography:{…} } }, merge:true). Never add a fonts.googleapis.com <link> or @import. Find a family\'s exact name and weights with search_google_fonts.',
       inputSchema: {
         family: FontFamilyNameSchema.describe('The exact Google family name, e.g. "Playfair Display".'),
         weights: z.array(FontWeightSchema).min(1).max(FONT_WEIGHTS.length).describe('Weights to self-host, e.g. [400, 700] — only ones the family offers.'),

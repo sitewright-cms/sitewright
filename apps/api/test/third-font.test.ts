@@ -26,12 +26,11 @@ beforeEach(async () => {
   db = await makeTestDb();
   app = await createApp({ db, mediaRoot, renderPool: new RenderPool({ size: 1, workerPath }) });
   await app.ready();
-  // Google's css2 + font bytes, so select_google_font runs offline. One @font-face per requested weight.
+  // Google's css2 + font bytes, so select_google_font runs offline. One @font-face per requested face.
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url.includes('css2')) {
-      const weights = (url.match(/wght@([\d;]+)/)?.[1] ?? '400').split(';');
-      const css = weights
-        .map((w) => `@font-face{font-family:'JetBrains Mono';font-weight:${w};src:url(https://fonts.gstatic.com/s/jbm/${w}.woff2) format('woff2');}`)
+      const css = [...url.matchAll(/([01]),(\d+)/g)]
+        .map(([, ital, w]) => `@font-face{font-family:'JetBrains Mono';font-style:${ital === '1' ? 'italic' : 'normal'};font-weight:${w};src:url(https://fonts.gstatic.com/s/jbm/${ital}-${w}.woff2) format('woff2');}`)
         .join('\n');
       return new Response(css, { headers: { 'content-type': 'text/css' } });
     }
@@ -84,6 +83,8 @@ describe('a third self-hosted font', () => {
     const html = ((await app.inject({ method: 'POST', url: `/projects/${projectId}/preview`, headers: auth, payload: page })).json() as { html: string }).html;
     // The face is DECLARED, from the self-hosted file (never Google)…
     expect(html).toContain(`@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400;font-display:swap;src:url(/media/${slug}/${font.id}-${font.files[0]!.file}) format("woff2")}`);
+    // …and so is its italic, from its own file: <em> on the page is the designed italic, not a slanted upright…
+    expect(html).toContain(`@font-face{font-family:"JetBrains Mono";font-style:italic;font-weight:400;font-display:swap;src:url(/media/${slug}/${font.id}-jetbrains-mono-400-italic.woff2) format("woff2")}`);
     // …the slot var carries it with its category fallback…
     expect(html).toMatch(/--sw-font-code:\s*"JetBrains Mono",\s*monospace/);
     // …and the utility the page uses resolves to that var.

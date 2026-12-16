@@ -235,7 +235,7 @@
 }
 body {
   margin: 0;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans);
   /* Morph-glass shell: a vivid indigo→sky→fuchsia gradient behind the frosted views.
      `fixed` keeps it stable while content scrolls. */
   background: linear-gradient(to bottom right, #e0e7ff 0%, #f0f9ff 45%, #fdf2ff 100%) fixed;

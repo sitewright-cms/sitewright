@@ -524,6 +524,10 @@ describe('App shell on a phone', () => {
     const pill = screen.getByRole('button', { name: 'Switch project' });
     expect(pill.className).toContain('@max-[94px]:hidden');
     expect(pill.parentElement?.className).toContain('@container');
+    // And the other way round: where there is room for one of the two, the NAME stays. The two ranges meet at 94px
+    // without overlapping, so one of the openers is always on screen.
+    const mark = screen.getByRole('button', { name: /— switch project$/ });
+    expect(mark.closest('[data-tip]')?.className).toContain('@min-[94px]:@max-[168px]:hidden');
     fireEvent.click(screen.getByRole('button', { name: /— switch project$/ }));
     expect(await screen.findByRole('dialog', { name: 'SiteWright' })).toBeInTheDocument();
   });

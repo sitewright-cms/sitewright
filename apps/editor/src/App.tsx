@@ -431,8 +431,8 @@ function MainApp({
     <div
       role="tablist"
       aria-label="Project sections"
-      className={`flex gap-1 rounded-2xl border border-white/50 bg-white/50 p-1 shadow-sm dark:border-white/10 dark:bg-white/5 ${
-        isMobile ? 'mx-auto w-max flex-nowrap snap-x snap-mandatory' : 'flex-wrap justify-center'
+      className={`flex rounded-2xl border border-white/50 bg-white/50 p-1 shadow-sm dark:border-white/10 dark:bg-white/5 ${
+        isMobile ? 'mx-auto w-max flex-nowrap snap-x snap-mandatory gap-0.5' : 'flex-wrap justify-center gap-1'
       }`}
     >
       {MANAGE_TABS.filter((t) => (t !== 'orders' || paymentsActive) && (t !== 'bookings' || bookingActive) && (t !== 'statistics' || statisticsVisible)).map((t) => (
@@ -441,9 +441,9 @@ function MainApp({
           role="tab"
           aria-selected={tab === t}
           onClick={() => setTab(t)}
-          // Tighter on a phone: six short labels then still fit a 412px strip without scrolling (the mobile
-          // E2E pins it), which `px-3` stopped doing when Statistics became the sixth tab.
-          className={`waves-effect shrink-0 snap-start rounded-xl ${isMobile ? 'px-2' : 'px-3'} py-1.5 text-sm font-medium transition ${
+          // On a phone the text follows the screen's width, below the editor's usual 14px where it must: six short
+          // labels then fit without scrolling from 360px up (the mobile E2E pins it). The height stays 44px.
+          className={`waves-effect shrink-0 snap-start rounded-xl ${isMobile ? 'px-1.5 text-[clamp(0.75rem,3.4vw,0.875rem)]' : 'px-3 text-sm'} py-1.5 font-medium transition ${
             tab === t ? gradientSurface : `text-slate-500 dark:text-slate-400 ${gradientHover}`
           }`}
         >
@@ -475,7 +475,13 @@ function MainApp({
           On a phone the column is also a size CONTAINER, so the project pill can step aside when the
           column gets too narrow to hold it (see the pill). */}
       <div className={`flex w-[285px] min-w-0 items-center ${isMobile ? '@container gap-1' : 'gap-3'}`}>
-        <Tooltip tip="Switch project" className="shrink-0">
+        <Tooltip
+          tip="Switch project"
+          // PHONE: between "too narrow for the pill" (94px, see there) and "room for both" the mark gives its 48px to
+          // the project's NAME. On a 360px screen the name was down to two letters, beside a mark that opens the
+          // very same selector.
+          className={`shrink-0${isMobile && inProject ? ' @min-[94px]:@max-[168px]:hidden' : ''}`}
+        >
           <button
             className={`flex shrink-0 items-center text-slate-900 transition hover:text-indigo-700 dark:text-slate-100 dark:hover:text-indigo-300 ${
               // The mark is scaled 1.7×, so it overhangs its 22px box by ~7.7px per side. On desktop the

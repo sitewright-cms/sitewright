@@ -842,7 +842,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
             onChange={(e) => setPlatformName(e.target.value)}
           />
         </label>
-        <div className="mb-3 flex items-center gap-4">
+        <div className="mb-3 flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
             <ColorField value={brandPrimary} onChange={setBrandPrimary} label="Primary color" />
             <span className="text-xs text-slate-600 dark:text-slate-300">Primary</span>
@@ -854,7 +854,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
           {/* Live gradient preview (the same `.sw-brand-gradient` surface used across the chrome). */}
           <span
             aria-hidden
-            className="h-7 flex-1 rounded-lg shadow-inner"
+            className="h-7 min-w-24 flex-1 rounded-lg shadow-inner"
             style={{ backgroundImage: `linear-gradient(to bottom right, ${brandPrimary}, ${brandSecondary})` }}
           />
         </div>
@@ -862,7 +862,7 @@ export function InstanceSettings({ initialTab = 'general', focusSection }: { ini
           {logoPreview ? (
             <img src={logoPreview} alt="Current logo" className="sw-zoom-thumb h-9 w-9 rounded-md bg-white object-contain ring-1 ring-slate-200 dark:ring-white/10" />
           ) : (
-            <span className="flex h-9 w-9 items-center justify-center rounded-md text-[10px] text-slate-500 dark:text-slate-400 ring-1 ring-slate-200 dark:ring-white/10">none</span>
+            <span className="flex h-9 w-12 shrink-0 items-center justify-center rounded-md text-[10px] text-slate-500 dark:text-slate-400 ring-1 ring-slate-200 dark:ring-white/10">none</span>
           )}
           <label className="cursor-pointer text-xs font-medium text-indigo-700 dark:text-indigo-400 hover:underline">
             {/* "Replace" only when a logo is actually present (a pending remove → logoDraft===null → "Upload"). */}

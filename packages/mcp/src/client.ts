@@ -939,11 +939,21 @@ export class SitewrightClient {
   }
 
   async getContent(kind: string, entityId: string, dataset?: string): Promise<unknown> {
-    const res = await this.request<{ item: unknown }>(
+    return (await this.getContentVersioned(kind, entityId, dataset)).item;
+  }
+
+  /**
+   * One entity plus the version THIS response reported (the token a write sends as `If-Match`), or no
+   * version when the server sends none. Read from the response itself, never from the remembered
+   * versions, which a concurrent write or an older read could have left behind. get_page hands it out so
+   * an agent can skip re-reading a page that has not changed.
+   */
+  async getContentVersioned(kind: string, entityId: string, dataset?: string): Promise<{ item: unknown; version?: string }> {
+    const res = await this.request<{ item: unknown; version?: unknown }>(
       'GET',
       this.projectPath(`/content/${encodeURIComponent(kind)}/${encodeURIComponent(entityId)}${datasetQuery(dataset)}`),
     );
-    return res.item;
+    return typeof res.version === 'string' ? { item: res.item, version: res.version } : { item: res.item };
   }
 
   /**
@@ -1051,7 +1061,7 @@ export class SitewrightClient {
    */
   async preview(
     page: unknown,
-    opts?: { screenshot?: boolean; viewports?: string; segment?: number; selector?: string },
+    opts?: { screenshot?: boolean; viewports?: string; segment?: number; selector?: string; images?: number },
   ): Promise<PreviewResult> {
     let path = this.projectPath('/preview');
     if (opts?.screenshot) {
@@ -1060,6 +1070,7 @@ export class SitewrightClient {
       if (opts.viewports) qs.push(`viewports=${encodeURIComponent(opts.viewports)}`);
       if (opts.segment !== undefined) qs.push(`segment=${encodeURIComponent(String(opts.segment))}`);
       if (opts.selector !== undefined) qs.push(`shotSelector=${encodeURIComponent(opts.selector)}`);
+      if (opts.images !== undefined) qs.push(`images=${encodeURIComponent(String(opts.images))}`);
       path += `?${qs.join('&')}`;
     }
     return this.request('POST', path, page);

@@ -121,4 +121,12 @@ describe('previewCaptureRequest', () => {
     for (const bad of ['0', '-1', 'abc', '1.5', '']) expect(previewCaptureRequest({ segment: bad }), bad).toEqual({ segment: 1 });
     expect(previewCaptureRequest({ segment: '99999' })).toEqual({ segment: 1000 });
   });
+
+  it('reads `images` (per viewport) as 1 or 2, and only alongside a segmented request', () => {
+    expect(previewCaptureRequest({ segment: '1', images: '1' })).toEqual({ segment: 1, images: 1 });
+    expect(previewCaptureRequest({ segment: '1', images: '2' })).toEqual({ segment: 1, images: 2 });
+    for (const bad of ['0', '3', 'x', '1.5', '']) expect(previewCaptureRequest({ segment: '1', images: bad }), bad).toEqual({ segment: 1 });
+    // An older client's whole-page request is not opted into segments by this alone.
+    expect(previewCaptureRequest({ images: '1' })).toBeUndefined();
+  });
 });

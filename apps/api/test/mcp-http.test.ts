@@ -155,12 +155,12 @@ describe('remote MCP transport (/mcp)', () => {
     const res = await mcp(token, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_scope', arguments: {} } });
     expect(res.statusCode).toBe(200);
     const text = (res.json() as { result: { content: Array<{ text: string }> } }).result.content[0]!.text;
-    expect(text).toContain('"authenticated": true');
+    expect(text).toContain('"authenticated":true');
     expect(text).toContain(projectId);
     expect(text).toContain('content:write');
     // The origin this instance is reached at — the base of every address it hands out (the same
     // `publicOrigin` the result rewrite uses; that rewrite is unit-tested in packages/mcp).
-    expect(text).toMatch(/"origin": "https?:\/\/[^"]+"/);
+    expect(text).toMatch(/"origin":"https?:\/\/[^"]+"/);
   });
 
   // ---- MEMBER tokens: one connection, several projects ----
@@ -195,7 +195,7 @@ describe('remote MCP transport (/mcp)', () => {
       expect(names).toEqual(expect.arrayContaining(['list_projects', 'create_project', 'duplicate_project', 'put_page']));
 
       const scope = await call(token, 'get_scope');
-      expect(scope.text).toContain('"kind": "member"');
+      expect(scope.text).toContain('"kind":"member"');
       expect(scope.text).not.toContain('projectId');
 
       const stamp = Date.now();

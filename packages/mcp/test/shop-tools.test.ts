@@ -115,7 +115,7 @@ describe('orders', () => {
     const { mcp, calls } = await connect(project(['content:read']));
     const res = await mcp.callTool({ name: 'get_order', arguments: { orderId: 'txn_1' } });
     expect(calls.at(-1)).toMatchObject({ method: 'GET', url: '/projects/shop/transactions/txn_1' });
-    expect(text(res)).toContain('"shipCountry": "CH"');
+    expect(text(res)).toContain('"shipCountry":"CH"');
     expect(text(res)).not.toContain('tok_BUYER_BEARER');
   });
 

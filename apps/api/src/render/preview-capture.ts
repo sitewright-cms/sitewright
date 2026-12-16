@@ -16,10 +16,14 @@ import { elementScale, planLegacy, planSegments, type CaptureRegion, type Planne
  * hero stays one screen tall).
  */
 
-/** What a call asks for. `segment` is 1-based; `selector` captures one element instead of the page. */
+/**
+ * What a call asks for. `segment` is 1-based; `selector` captures one element instead of the page;
+ * `images` caps the images per viewport (default and ceiling: MAX_IMAGES_PER_VIEWPORT).
+ */
 export interface CaptureRequest {
   segment: number;
   selector?: string;
+  images?: number;
 }
 
 /** One image of a page (or element), with where on the page it came from. */
@@ -117,7 +121,7 @@ export async function capturePreviewViewport(
     scale = pageScale;
   }
 
-  const plan = planSegments(region, { scale, capHeight: vp.capHeight, start: request.segment });
+  const plan = planSegments(region, { scale, capHeight: vp.capHeight, start: request.segment, images: request.images });
   const what = element ? `the element "${element.selector}"` : 'the page';
   if (plan.outOfRange) {
     return note(

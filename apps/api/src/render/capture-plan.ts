@@ -92,9 +92,19 @@ function columnsPerImage(colWidth: number, colHeight: number): number {
   return cols;
 }
 
-/** Plan the segments of `region` at `scale`, returning at most {@link MAX_IMAGES_PER_VIEWPORT} images from `start` (1-based). */
-export function planSegments(region: CaptureRegion, opts: { scale: number; capHeight: number; start: number }): CapturePlan {
+/**
+ * Plan the segments of `region` at `scale`, returning at most `images` (default and ceiling
+ * {@link MAX_IMAGES_PER_VIEWPORT}) images from `start` (1-based). Each image is ~1,500 tokens to the model
+ * reading it, so a caller that only needs the top of the page asks for one.
+ */
+export function planSegments(
+  region: CaptureRegion,
+  opts: { scale: number; capHeight: number; start: number; images?: number },
+): CapturePlan {
   const { scale } = opts;
+  const asked = opts.images;
+  const maxImages =
+    asked !== undefined && Number.isFinite(asked) ? Math.min(MAX_IMAGES_PER_VIEWPORT, Math.max(1, Math.floor(asked))) : MAX_IMAGES_PER_VIEWPORT;
   const colWidth = Math.max(1, Math.round(region.width * scale));
   const segOut = Math.max(1, Math.min(MODEL_READ_EDGE, Math.floor(MAX_IMAGE_PIXELS / colWidth)));
   const segmentHeight = Math.max(1, Math.floor(segOut / scale));
@@ -107,7 +117,7 @@ export function planSegments(region: CaptureRegion, opts: { scale: number; capHe
   const cols = columnsPerImage(colWidth, segOut);
   const images: PlannedImage[] = [];
   let index = start;
-  while (index <= segmentCount && images.length < MAX_IMAGES_PER_VIEWPORT) {
+  while (index <= segmentCount && images.length < maxImages) {
     const segments: PlannedSegment[] = [];
     for (let c = 0; c < cols && index <= segmentCount; c++, index++) {
       const top = region.top + (index - 1) * segmentHeight;

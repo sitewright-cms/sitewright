@@ -41,6 +41,8 @@ const TICK_MS = 10 * 60_000;
 const CONTINUE_MS = 30_000;
 const MEASURED = process.env.SW_RANK_LOAD_KEYWORDS !== undefined;
 const KEYWORDS_PER_PROJECT = 50;
+/** Google answers page 4 and later with a sign-in page (since 2026-12-16), though page 3 may still name a next page. */
+const SIGNED_OUT_PAGES = 3;
 
 /** A small seeded generator: the same run every time. */
 function rng(seed: number): () => number {
@@ -78,14 +80,13 @@ describe('rank tracking at volume', () => {
       for (let p = 0; p * KEYWORDS_PER_PROJECT < KEYWORDS; p++) {
         const id = (await projectRepo.create({ name: `Load ${p}`, slug: `load-${p}` })).id;
         projects.push({ id, domain: `site${p}.test` });
-        await repo.putProject(id, { domain: `site${p}.test`, includeSubdomains: true, schedule: 'daily', depth: 100 });
+        await repo.putProject(id, { domain: `site${p}.test`, includeSubdomains: true, schedule: 'daily', depth: 30 });
       }
       const positionOf = (): number | null => {
         const r = random();
         if (r < 0.4) return 1 + Math.floor(random() * 10); // page 1
         if (r < 0.6) return 11 + Math.floor(random() * 10); // page 2
-        if (r < 0.75) return 21 + Math.floor(random() * 30); // pages 3–5
-        if (r < 0.85) return 51 + Math.floor(random() * 50); // pages 6–10
+        if (r < 0.75) return 21 + Math.floor(random() * 10); // page 3
         return null; // not there
       };
       let shared = 0;
@@ -97,11 +98,11 @@ describe('rank tracking at volume', () => {
         const added = await repo.addKeywords(project.id, { keywords: [keyword], engine: 'google', device: 'desktop', location: { name: 'Namibia', countryCode: 'NA' }, languageCode: 'en' });
         if (added.added === 0) continue;
         if (reuse) shared++;
-        const entry = serp.get(keyword) ?? { served: 5 + Math.floor(random() * 6), sites: [] };
+        const entry = serp.get(keyword) ?? { served: 2 + Math.floor(random() * 9), sites: [] };
         const taken = new Set(entry.sites.map((s) => s.position));
         let position = positionOf();
         while (position !== null && taken.has(position)) position++;
-        if (position !== null && position > entry.served * 10) position = null; // beyond what Google serves
+        if (position !== null && position > Math.min(entry.served, SIGNED_OUT_PAGES) * 10) position = null; // beyond what Google serves
         entry.sites.push({ domain: project.domain, position });
         serp.set(keyword, entry);
         planted.set(`${project.id} ${keyword}`, position);
@@ -112,7 +113,7 @@ describe('rank tracking at volume', () => {
       for (const project of projects) {
         for (const k of await repo.listKeywords(project.id)) {
           if (planted.get(`${project.id} ${k.keyword}`) !== null || random() >= 0.2) continue;
-          const id = (await repo.claim({ ...k, depth: 100, domain: project.domain, includeSubdomains: true }, '2026-10-19', 'brightdata', 0, new Date('2026-10-19T08:00:00Z')))!;
+          const id = (await repo.claim({ ...k, depth: 30, domain: project.domain, includeSubdomains: true }, '2026-10-19', 'brightdata', 0, new Date('2026-10-19T08:00:00Z')))!;
           await repo.markDone(id, { hit: { position: 7, absolutePosition: 7, url: `https://${project.domain}/`, featured: false }, resultsRead: 50, pagesRead: 5, listEnded: false }, new Date('2026-10-19T08:00:00Z'));
           drops++;
           dropped.add(k.id);
@@ -123,6 +124,7 @@ describe('rank tracking at volume', () => {
       const requests = new Map<string, number>(); // `${q} ${start}` → times asked
       const answeredFirst = new Map<string, number>(); // keyword → first pages answered (not empty)
       let empties = 0;
+      let walled = 0;
       let simulatedMs = 0;
       const clock = REAL_TIME ? () => Date.now() * SCALE : () => simulatedMs;
       const fetch: FetchLike = async (_url, init) => {
@@ -138,6 +140,10 @@ describe('rank tracking at volume', () => {
         }
         const entry = serp.get(q)!;
         const page = start / 10 + 1;
+        if (page > SIGNED_OUT_PAGES) {
+          walled++;
+          return { ok: true, status: 200, text: async () => JSON.stringify({ general: { timestamp: now.toISOString() } }) };
+        }
         if (start === 0) answeredFirst.set(q, (answeredFirst.get(q) ?? 0) + 1);
         const organic = page > entry.served ? [] : Array.from({ length: 10 }, (_, i) => {
           const position = start + i + 1;
@@ -213,6 +219,8 @@ describe('rank tracking at volume', () => {
       // A planted position is missed only when the provider never answered for it (failed).
       const missed = today.filter((r) => r.status === 'done' && r.position === null && planted.get(`${r.projectId} ${keywordOf.get(r.keywordId)}`) !== null);
       expect(missed).toHaveLength(0);
+      // No page Google keeps for people signed in was ever paid for.
+      expect(walled).toBe(0);
       // The money: what the month's charges say equals what the checks say (no claim left behind, none counted twice).
       const charged = Number(((await db.all(sql`SELECT COALESCE(SUM(cost_micros), 0) AS n FROM ${rankCharges} WHERE check_id IN (SELECT id FROM ${rankChecks} WHERE day = '2026-10-20')`)) as Array<{ n: number }>)[0]!.n);
       expect(charged).toBe(today.reduce((sum, r) => sum + r.costMicros, 0));

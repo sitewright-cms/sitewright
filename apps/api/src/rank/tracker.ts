@@ -1,4 +1,4 @@
-import { rankNextStage, type RankPassReport, type RankProviderId, type RankStatus } from '@sitewright/schema';
+import { rankNextStage, rankPagesFor, type RankPassReport, type RankProviderId, type RankStatus } from '@sitewright/schema';
 import { findRank, readPage, readStage, type PageReading } from './match.js';
 import { RankProviderError, type RankCredentials, type RankProvider, type RankProviderIo, type RankSearch, type SerpPage } from './providers/index.js';
 import { utcDay, type CheckProgress, type ContinuingCheck, type DueKeyword, type RankRepository } from './repo.js';
@@ -13,7 +13,7 @@ import { resolveRedirect } from './resolve-link.js';
  * the same due keywords and the same queued checks. The scheduled pass then (4) re-reads a few stored results of older
  * checks — see `reread`.
  *
- * ★ STAGES: a check reads its depth a few pages at a time (`rankStages`: page 1, 2, 3–5, 6–10) and asks for the next
+ * ★ STAGES: a check reads its depth a few pages at a time (`rankStages`: page 1, 2, 3) and asks for the next
  * pages only while the site has not turned up and Google has more — a site on the first page costs one page, not ten.
  * A queued provider's next stage goes out on the pass that collects the one before; a live provider's within the
  * same pass. Each stage is claimed and booked like a check of its own, on top of what the earlier ones cost.
@@ -356,7 +356,8 @@ export class RankTracker {
     // project that changed its domain has nothing to confirm.
     if (reading.hit === null && !check.confirming && !check.fullDepth && utcDay(confirmAt) === check.day) {
       const before = await repo.lastPosition(check.keywordId, check.day, check.domain);
-      if (before !== null && before !== undefined) {
+      // A position past the results a check reads is out of sight, not lost: reading again could not find it.
+      if (before !== null && before !== undefined && before <= rankPagesFor(check.depth) * 10) {
         await repo.markConfirm(check.id, confirmAt, costUsd, check.settledMicros);
         return 'confirm';
       }

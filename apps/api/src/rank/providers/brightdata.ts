@@ -1,4 +1,5 @@
 import { parse as secureJsonParse } from 'secure-json-parse';
+import { RANK_PAGES_MAX } from '@sitewright/schema';
 import { countryOnlyLocations } from './country-locations.js';
 import { isGoogleSearchLink, opaqueRedirect, resultUrl } from './google-links.js';
 import {
@@ -44,7 +45,7 @@ const API = 'https://api.brightdata.com';
 /** The pay-as-you-go price per 1,000 successful requests, used when the admin sets none. */
 const DEFAULT_PRICE_PER_1000_USD = 1.5;
 const MAX_PRICE_PER_1000_USD = 100;
-/** The most searches one `submit` carries: each may read up to five pages, one request each. */
+/** The most searches one `submit` carries, one request for each page they read. */
 const MAX_BATCH = 50;
 /**
  * Searches read at once, unless the admin sets another number (up to {@link MAX_CONCURRENCY}). A page takes about three
@@ -130,6 +131,11 @@ const RETRY_WAIT_MS = 16_000;
  * sent again too soon.
  */
 const END_RECHECKS = 3;
+/**
+ * Results that make a page a full one: Google puts about ten on it. The last page it shows ({@link RANK_PAGES_MAX}) needs
+ * no page after it, so a full one is not asked again.
+ */
+const FULL_PAGE = 7;
 const REASK_WAIT_MS = 4_000;
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -269,8 +275,11 @@ type SearchResult =
   /** Never started: an account-wide refusal stopped the rest. */
   | { state: 'unsent' };
 
-/** The page goes on: it has results, and Google lists a page after it. */
-const goesOn = (results: Json): boolean => linksOf(results).length > 0 && hasNextPage(results);
+/** The list goes on past this page: it has results, and Google lists a page after it — or it is a full last page. */
+const goesOn = (results: Json, page: number): boolean => {
+  const links = linksOf(results).length;
+  return links > 0 && (hasNextPage(results) || (page >= RANK_PAGES_MAX && links >= FULL_PAGE));
+};
 
 /**
  * Asks again for a page that ended the list ({@link END_RECHECKS} times at most). The first answer that goes on comes
@@ -317,7 +326,7 @@ async function askAgain(
       pause = RETRY_WAIT_MS;
       continue;
     }
-    if (goesOn(results)) return { results, billed };
+    if (goesOn(results, page)) return { results, billed };
     const links = linksOf(results).length;
     if (links > (fullest?.links ?? held)) fullest = { results, links };
   }
@@ -390,7 +399,7 @@ async function readSearch(creds: RankCredentials, s: RankSearch, io: RankProvide
       return Number.isFinite(at) ? new Date(at) : new Date();
     })();
     // A page that ends the list is asked again before the check believes it: another answer may go on.
-    if (s.startPage + i > 1 && !goesOn(results)) {
+    if (s.startPage + i > 1 && !goesOn(results, s.startPage + i)) {
       const longer = await askAgain(creds, s, s.startPage + i, linksOf(results).length, io, stop);
       unread += longer.billed;
       if (longer.results) results = longer.results;

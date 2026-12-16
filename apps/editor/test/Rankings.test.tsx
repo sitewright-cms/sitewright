@@ -58,7 +58,7 @@ function rankings(over: Partial<ProjectRankings> = {}): ProjectRankings {
   return {
     from: '2026-07-23',
     to: '2026-10-20',
-    tracking: { domain: 'plumbers.na', includeSubdomains: true, schedule: 'weekly', depth: 100 },
+    tracking: { domain: 'plumbers.na', includeSubdomains: true, schedule: 'weekly', depth: 30 },
     keywords: [keyword(), keyword({ id: 'k2', keyword: 'geyser repair', latest: { day: '2026-10-20', checkedAt: '2026-10-20T06:00:00.000Z', position: null, url: null, depth: 100 }, change: null, best: null, series: [{ day: '2026-10-20', position: null }] })],
     canManage: false,
     configured: true,
@@ -175,10 +175,11 @@ describe('the Statistics tab', () => {
     expect(await screen.findByRole('form', { name: 'Rank tracking setup' })).toBeInTheDocument();
     // The site URL is the suggested domain.
     expect(screen.getByLabelText('Domain the site is published at')).toHaveValue('www.plumbers.na');
-    // Four depths; the help says further pages cost only while the site has not turned up, and the most a check reads.
+    // Three depths, as far as Google shows results; the help says further pages cost only while the site has not turned up, and the most a check reads.
     const depth = screen.getByRole('combobox', { name: /Results read per check/ });
-    expect(within(depth).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['10', '20', '50', '100']);
-    expect(depth).toHaveAccessibleDescription(/only while the site has not turned up.*At most 10 pages a check/);
+    expect(within(depth).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['10', '20', '30']);
+    expect(depth).toHaveValue('30');
+    expect(depth).toHaveAccessibleDescription(/only while the site has not turned up.*At most 3 pages a check.*Google shows no more than 30/);
     fireEvent.change(depth, { target: { value: '10' } });
     expect(depth).toHaveAccessibleDescription(/At most 1 page a check/);
   });
@@ -247,6 +248,31 @@ describe('what a client reads', () => {
     // The check stopped after 20: the site may be just below them.
     expect(row('tap repair')).toHaveTextContent('Not in the first 20 resultsThe check stopped there');
     expect(row('tap repair')).not.toHaveTextContent('Not in top 100');
+  });
+
+  it('★ explains a keyword that went out of sight when Google stopped showing more than 30 results', async () => {
+    const at = (id: string, name: string, before: number, now: number | null, day = '2026-12-17') =>
+      keyword({
+        id,
+        keyword: name,
+        latest: { day, checkedAt: `${day}T06:00:00.000Z`, position: now, url: null, depth: 30 },
+        change: null,
+        best: before,
+        series: [{ day: '2026-12-10', position: before }, { day, position: now }],
+      });
+    const explanation = /only to people who are signed in.*may still be where it was/;
+    const shown = async (keywords: RankKeywordView[]) => {
+      api.getRankings.mockResolvedValue(rankings({ keywords }));
+      const { unmount } = render(<RankingsView project={project} />);
+      await screen.findByRole('table', { name: /Tracked keywords/ });
+      const note = screen.queryByText(explanation) !== null;
+      unmount();
+      return note;
+    };
+    expect(await shown([at('a', 'was 47', 47, null), keyword()])).toBe(true);
+    expect(await shown([at('a', 'fell from 12', 12, null)])).toBe(false); // a real drop
+    expect(await shown([at('a', 'climbed', 47, 9)])).toBe(false); // still seen
+    expect(await shown([at('a', 'fell before the limit', 47, null, '2026-12-15')])).toBe(false);
   });
 
   it('never links a ranking page whose address is not http(s): the provider’s text is shown, not run', async () => {
@@ -582,6 +608,11 @@ describe('RankChart: featured snippets and short result lists', () => {
     expect(full[2]! - full[0]!).toBeLessThan(1);
     expect(short[1]).toBeCloseTo(22); // the short miss sits at the bottom of its own, shorter scale
     expect(ended).toEqual(short); // Google's answers ended: a short list all the same
+    // Older checks read deeper than today's 30: their shape stays, above the miss.
+    const { container } = render(<RankSparkline series={[{ day: 'a', position: 60 }, { day: 'b', position: 40 }, { day: 'c', position: null }]} depth={30} />);
+    const [a, b, c] = container.querySelector('polyline')!.getAttribute('points')!.split(' ').map((p) => Number(p.split(',')[1]));
+    expect(b!).toBeLessThan(a! - 2);
+    expect(c!).toBeGreaterThanOrEqual(a!);
   });
 
   it('says what a short list means, and keeps "not in the top N" for a full one', () => {

@@ -238,6 +238,21 @@ describe('Bright Data submit', () => {
       expect((out as Extract<typeof out, { state: 'done' }>).page.entries.map((e) => e.url).slice(10)).toEqual(['https://last-1.test/']);
     });
 
+    it('★ the last page Google shows needs no page after it: asked again only when it came back short', async () => {
+      // Page 4 is for people signed in, so page 3 may or may not name it; a full page 3 is all there is to read.
+      const full = fakeFetch(() => ({ body: serp(ten(3), { last: true }) }));
+      const [read] = await brightData.submit(CREDS, [search('c1', { startPage: 3 })], { fetch: full.fetch, sleep: noSleep });
+      expect(asked(full.calls)).toEqual([20]);
+      expect(read).toMatchObject({ state: 'done', page: { pagesRead: 1 }, costUsd: expect.closeTo(0.0015, 6) });
+
+      // Two results: Google answered from a shorter list, and another answer may hold the rest.
+      let n = 0;
+      const short = fakeFetch(() => ({ body: serp(++n === 1 ? ten(3).slice(0, 2) : ten(3), { last: true }) }));
+      const [again] = await brightData.submit(CREDS, [search('c1', { startPage: 3 })], { fetch: short.fetch, sleep: noSleep });
+      expect(asked(short.calls)).toEqual([20, 20]);
+      expect((again as Extract<typeof again, { state: 'done' }>).page.entries).toHaveLength(10);
+    });
+
     it('never asks again for a list that ends on its first page', async () => {
       const { fetch, calls } = fakeFetch(() => ({ body: serp(['https://a.test/'], { last: true }) }));
       const [out] = await brightData.submit(CREDS, [search('c1', { pages: 2 })], { fetch, sleep: noSleep });

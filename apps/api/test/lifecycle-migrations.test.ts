@@ -9,6 +9,7 @@ import { createDb, runMigrations, type DbHandle } from '../src/db/client.js';
 import { rankCharges, webmasterRemovals } from '../src/db/schema.js';
 import { ProjectRepository } from '../src/repo/projects.js';
 import { RankRepository } from '../src/rank/repo.js';
+import { projectRankings } from '../src/rank/routes.js';
 
 /**
  * The two lifecycle migrations, each applied to a database migrated up to the one before it — as an upgrading
@@ -52,7 +53,7 @@ describe('migration 0041 (rank charges)', () => {
 
     const projectId = (await new ProjectRepository(db).create({ name: 'Old', slug: 'old-checks' })).id;
     const rank = new RankRepository(db);
-    await rank.putProject(projectId, { domain: 'plumbers.na', includeSubdomains: true, schedule: 'daily', depth: 100 });
+    await rank.putProject(projectId, { domain: 'plumbers.na', includeSubdomains: true, schedule: 'daily', depth: 30 });
     await rank.addKeywords(projectId, { keywords: ['a'], engine: 'google', device: 'desktop', location: { name: 'Namibia', countryCode: 'NA' }, languageCode: 'en' });
     const [k] = await rank.listKeywords(projectId);
     // Written in the table's shape AT migration 40, column by column: today's schema has columns added since
@@ -106,7 +107,7 @@ describe('migration 0042 (site removals to try again)', () => {
 });
 
 describe('migration 0052 (rank checks read in stages)', () => {
-  it('moves projects off the retired Top 30 to Top 50, and books no earlier stage for existing checks', async () => {
+  it('books no earlier stage for existing checks, and the depths of then end at Top 30 (0052, then 0064)', async () => {
     const db = await migratedUpTo(51);
     const projects = new ProjectRepository(db);
     const thirty = (await projects.create({ name: 'Thirty', slug: 'thirty' })).id;
@@ -124,8 +125,8 @@ describe('migration 0052 (rank checks read in stages)', () => {
 
     await runMigrations(db);
 
-    expect((await rank.getProject(thirty))?.depth).toBe(50);
-    expect((await rank.getProject(hundred))?.depth).toBe(100);
+    expect((await rank.getProject(thirty))?.depth).toBe(30);
+    expect((await rank.getProject(hundred))?.depth).toBe(30);
     const [queued] = await rank.queuedChecks(10);
     // The check keeps the depth it was sent for; it has no earlier stages, so nothing settled before its result.
     expect(queued).toMatchObject({ id: 'in-flight', depth: 30, settledMicros: 0, resultsRead: 0, pagesRead: 0, fullDepth: true });
@@ -152,5 +153,65 @@ describe('migration 0053 (same-day retries, confirmed drops)', () => {
     expect(await rank.dailyStats('2026-11-17')).toEqual([
       { day: '2026-11-17', provider: 'dataforseo', checks: 1, found: 0, notFound: 0, failed: 0, running: 1, retried: 0, confirmed: 0, pages: 1, costUsd: 0.0018 },
     ]);
+  });
+});
+
+describe('migration 0064 (Google shows 30 results)', () => {
+  it('★ moves deeper projects and the checks under way to 30, and leaves finished checks as they were read', async () => {
+    const db = await migratedUpTo(63);
+    const projects = new ProjectRepository(db);
+    for (const depth of [10, 20, 50, 100]) {
+      const id = (await projects.create({ name: `Top ${depth}`, slug: `top-${depth}` })).id;
+      await db.run(sql`INSERT INTO rank_projects (project_id, domain, include_subdomains, schedule, depth, updated_at) VALUES (${id}, 'plumbers.na', 1, 'daily', ${depth}, 5)`);
+      await db.run(sql`INSERT INTO rank_keywords (id, project_id, keyword, engine, device, location_name, country_code, language_code, paused, created_at)
+        VALUES (${`k${depth}`}, ${id}, 'a', 'google', 'desktop', 'Namibia', 'NA', 'en', 0, 5)`);
+      for (const [i, status] of ['posting', 'queued', 'next', 'retry', 'done', 'failed'].entries()) {
+        await db.run(sql`INSERT INTO rank_checks (id, keyword_id, project_id, day, provider, status, domain, include_subdomains, depth, posted_at)
+          VALUES (${`${depth}-${status}`}, ${`k${depth}`}, ${id}, ${`2026-12-1${i}`}, 'dataforseo', ${status}, 'plumbers.na', 1, ${depth}, 5)`);
+      }
+    }
+    await runMigrations(db);
+    expect(await db.all(sql`SELECT depth FROM rank_projects ORDER BY depth`)).toEqual([{ depth: 10 }, { depth: 20 }, { depth: 30 }, { depth: 30 }]);
+    const depths = Object.fromEntries((await db.all<{ id: string; depth: number }>(sql`SELECT id, depth FROM rank_checks`)).map((r) => [r.id, r.depth]));
+    for (const status of ['posting', 'queued', 'next', 'retry']) {
+      expect([10, 20, 50, 100].map((d) => depths[`${d}-${status}`])).toEqual([10, 20, 30, 30]);
+    }
+    for (const status of ['done', 'failed']) expect([10, 20, 50, 100].map((d) => depths[`${d}-${status}`])).toEqual([10, 20, 50, 100]);
+  });
+
+  it('★ finishes a check that has read its three pages: with nothing left to read it would wait, idle, for its day to end', async () => {
+    const db = await migratedUpTo(63);
+    const id = (await new ProjectRepository(db).create({ name: 'Under way', slug: 'under-way' })).id;
+    await db.run(sql`INSERT INTO rank_projects (project_id, domain, include_subdomains, schedule, depth, updated_at) VALUES (${id}, 'plumbers.na', 1, 'daily', 100, 5)`);
+    const rows: Array<[name: string, status: string, pagesRead: number, confirming: number]> = [
+      ['read 2', 'next', 2, 0],
+      ['read 3', 'next', 3, 0],
+      ['read 5', 'next', 5, 0],
+      ['retry after 5', 'retry', 5, 0],
+      ['retry after 1', 'retry', 1, 0],
+      ['confirming', 'retry', 0, 1],
+      ['sent', 'queued', 5, 0],
+    ];
+    for (const [name, status, pagesRead, confirming] of rows) {
+      await db.run(sql`INSERT INTO rank_keywords (id, project_id, keyword, engine, device, location_name, country_code, language_code, paused, created_at)
+        VALUES (${name}, ${id}, ${name}, 'google', 'desktop', 'Namibia', 'NA', 'en', 0, 5)`);
+      await db.run(sql`INSERT INTO rank_checks (id, keyword_id, project_id, day, provider, status, domain, include_subdomains, depth, results_read, pages_read, confirming, error, posted_at, checked_at)
+        VALUES (${name}, ${name}, ${id}, '2026-12-17', 'brightdata', ${status}, 'plumbers.na', 1, 100, ${pagesRead * 10}, ${pagesRead}, ${confirming}, ${status === 'retry' ? 'no answer' : null}, 5, 5)`);
+    }
+    await runMigrations(db);
+    const after = await db.all<{ id: string; status: string; error: string | null }>(sql`SELECT id, status, error FROM rank_checks`);
+    expect(Object.fromEntries(after.map((r) => [r.id, r.status]))).toEqual({
+      'read 2': 'next',
+      'read 3': 'done',
+      'read 5': 'done',
+      'retry after 5': 'done',
+      'retry after 1': 'retry',
+      confirming: 'retry',
+      sent: 'queued',
+    });
+    expect(after.find((r) => r.id === 'retry after 5')!.error).toBeNull();
+    // Readers get the answer at once, as the misses they are.
+    const view = await projectRankings(new RankRepository(db), id, { from: '2026-12-17', to: '2026-12-17' });
+    expect(view.keywords.find((k) => k.keyword === 'read 5')).toMatchObject({ pending: false, latest: { position: null } });
   });
 });

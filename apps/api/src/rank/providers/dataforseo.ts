@@ -24,6 +24,8 @@ import {
  * - The price is per page of ten results ($0.0006 on the 2026 price list). A task is charged for the depth it asks for
  *   when it is posted, and what Google never served is refunded once it finishes (measured 2026-11-17: tasks posted at
  *   $0.006 settled at $0.003–$0.0054 for 5–9 pages).
+ * - Since 2026-12-16 Google shows three pages to a search that is not signed in: DataForSEO returns at most 30 results,
+ *   and does not charge for the pages it cannot return. No check asks for more (`RANK_PAGES_MAX`).
  * - A check asks for a few pages at a time (`RankSearch.startPage`/`pages`): later pages go as Google's own `start`
  *   offset (`search_param: "start=10"`), and their results are numbered from that page — "with start=30 and depth 30,
  *   rank_absolute 1 is the actual rank 31" — which the tracker counts on from the pages before. Measured 2026-11-17:

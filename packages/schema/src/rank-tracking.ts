@@ -36,11 +36,19 @@ export const RankScheduleSchema = z.enum(RANK_SCHEDULES);
 export type RankSchedule = z.infer<typeof RankScheduleSchema>;
 
 /**
- * How far a check looks: the top 10, 20, 50 or 100 results. A site further down counts as "not in the top N".
+ * The results pages a check can read, ten results each. Since 2026-12-16 Google shows page 4 and later only to people
+ * signed in (measured by keyword.com for the US, the UK and Germany, desktop and mobile), so no provider can read
+ * further. A request for page 4 would be answered with a sign-in page, and may be paid for. Google has not said whether
+ * the limit stays: to undo it, raise this and {@link RANK_DEPTHS}; the stages below are planned up to page 10.
+ */
+export const RANK_PAGES_MAX = 3;
+
+/**
+ * How far a check looks: the top 10, 20 or 30 results. A site further down counts as "not in the top N".
  * Providers charge per page of ten results, but a check reads further pages only while the site has not turned up
  * (see {@link rankStages}), so the depth sets what a check costs at most — a site on the first page costs one page.
  */
-export const RANK_DEPTHS = [10, 20, 50, 100] as const;
+export const RANK_DEPTHS = [10, 20, 30] as const;
 export type RankDepth = (typeof RANK_DEPTHS)[number];
 export const RankDepthSchema = z
   .number()
@@ -54,8 +62,8 @@ export interface RankStage {
 }
 
 /**
- * The order a check reads results pages in: the first page, then the second, then the third to fifth, then the
- * sixth to tenth. Most sites a check finds are on the first page or two, so a check stops early more often than not.
+ * The order a check reads results pages in, as far as {@link RANK_PAGES_MAX} allows: the first page, then the second,
+ * then the third to fifth, then the sixth to tenth. Most sites a check finds are on the first page or two, so a check stops early more often than not.
  */
 const STAGE_PLAN: readonly RankStage[] = [
   { startPage: 1, pages: 1 },
@@ -64,13 +72,13 @@ const STAGE_PLAN: readonly RankStage[] = [
   { startPage: 6, pages: 5 },
 ];
 
-/** Results pages a depth covers: Google serves ten results a page. */
-export const rankPagesFor = (depth: number): number => Math.max(1, Math.ceil(depth / 10));
+/** Results pages read for a depth: ten results a page, and no page Google does not show. */
+export const rankPagesFor = (depth: number): number => Math.min(RANK_PAGES_MAX, Math.max(1, Math.ceil(depth / 10)));
 
 /**
  * The requests a check of `depth` makes at most, in order, each sent only when the ones before it did not find the
  * site and Google had more results. Works for any depth (a check sent before the depths changed included): the plan
- * is cut at the depth's last page.
+ * is cut at the last page read for it ({@link rankPagesFor}).
  */
 export function rankStages(depth: number): RankStage[] {
   const last = rankPagesFor(depth);
@@ -223,7 +231,7 @@ export const RankProjectSettingsInputSchema = z.object({
   /** Count a result on a subdomain (`shop.example.com`) as the site's own. */
   includeSubdomains: z.boolean().default(true),
   schedule: RankScheduleSchema.default('weekly'),
-  depth: RankDepthSchema.default(100),
+  depth: RankDepthSchema.default(30),
 });
 export type RankProjectSettingsInput = z.input<typeof RankProjectSettingsInputSchema>;
 export type RankProjectSettings = z.output<typeof RankProjectSettingsInputSchema>;

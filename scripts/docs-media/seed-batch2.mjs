@@ -116,15 +116,15 @@ async function ranks() {
   await ok(a.put('/admin/rank-tracking', { data: { credentials: { dataforseo: { login: 'demo@northwindstudio.com', password: 'not-a-real-password', environment: 'sandbox' } }, activeProvider: 'dataforseo' } }), 'rank provider');
   const domain = 'northwindstudio.com';
   const site = 'https://northwindstudio.com';
-  // keyword, its page, the position 12 weeks ago → now (null: not in the top 100), featured snippet at the end
+  // keyword, its page, the position 12 weeks ago → now (null: not in the top 30), featured snippet at the end
   const keywords = [
     ['web design studio san francisco', '/', 6, 2],
     ['boutique web agency', '/about/', 11, 4],
     ['static site vs wordpress speed', '/blog/why-static-sites-win/', 9, 1, true],
     ['web design pricing', '/services/pricing/', 18, 7],
-    ['conversion focused web design', '/services/web-design/', 31, 9],
-    ['technical seo audit', '/services/seo/', 42, 15],
-    ['website redesign cost', '/services/pricing/', 64, 23],
+    ['conversion focused web design', '/services/web-design/', 24, 9],
+    ['technical seo audit', '/services/seo/', 27, 15],
+    ['website redesign cost', '/services/pricing/', 29, 23],
     ['headless cms for small business', null, null, null],
   ];
   const now = Date.now();
@@ -132,7 +132,7 @@ async function ranks() {
     { sql: 'DELETE FROM rank_checks WHERE project_id = ?', args: [pid] },
     { sql: 'DELETE FROM rank_keywords WHERE project_id = ?', args: [pid] },
     { sql: 'DELETE FROM rank_projects WHERE project_id = ?', args: [pid] },
-    { sql: 'INSERT INTO rank_projects (project_id, domain, include_subdomains, schedule, depth, updated_at) VALUES (?, ?, 0, ?, 100, ?)', args: [pid, domain, 'weekly', now - 90 * DAY] },
+    { sql: 'INSERT INTO rank_projects (project_id, domain, include_subdomains, schedule, depth, updated_at) VALUES (?, ?, 0, ?, 30, ?)', args: [pid, domain, 'weekly', now - 90 * DAY] },
   ];
   for (const [keyword, path, from, to, featured] of keywords) {
     const kid = randomUUID();
@@ -150,7 +150,7 @@ async function ranks() {
       if (isFeatured) position = 1;
       st.push({
         sql: `INSERT INTO rank_checks (id, keyword_id, project_id, day, provider, status, domain, include_subdomains, depth, position, absolute_position, url, featured, results_read, pages_read, list_ended, cost_micros, cost_settled_micros, attempts, posted_at, checked_at)
-              VALUES (?, ?, ?, ?, 'dataforseo', 'done', ?, 0, 100, ?, ?, ?, ?, 100, 10, 0, 2000, 2000, 1, ?, ?)`,
+              VALUES (?, ?, ?, ?, 'dataforseo', 'done', ?, 0, 30, ?, ?, ?, ?, 30, 3, 0, 1800, 1800, 1, ?, ?)`,
         args: [randomUUID(), kid, pid, dayOf(t), domain, position, position == null ? null : position + (position > 3 ? 2 : 1), position == null ? null : site + path, isFeatured ? 1 : 0, t + 6 * 3_600_000, t + 6 * 3_600_000 + 40_000],
       });
     }

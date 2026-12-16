@@ -449,6 +449,13 @@
       "when": 1797499200000,
       "tag": "0063_stock_header_long_names",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "6",
+      "when": 1797585600000,
+      "tag": "0064_rank_depth_30",
+      "breakpoints": true
     }
   ]
 }

@@ -2308,7 +2308,8 @@ searcher saw.
 - \`latest\` is the newest check, whatever the range. \`position\` 1 = the first result, counted as Google counts: a featured
   snippet is position 1 and the ordinary results after it start at 2; \`featured: true\` = the position IS the site's
   snippet. \`url\` = the page that ranked.
-- \`position: null\` = not in the top \`depth\`, NOT "not on Google". With \`resultsRead\` the check read only that many
+- \`position: null\` = not in the top \`depth\` (30 at most: since 2026-12-16 Google shows later results only to people
+  signed in, so a keyword that ranked below 30 before is out of sight, not lost), NOT "not on Google". With \`resultsRead\` the check read only that many
   results, so the site may be just below them: \`listEnded: true\` = Google's own list ended there (it answers some
   searches from a shorter list than others), \`false\` = the check stopped short (the day's budget ran out), absent =
   an older check, either of the two.

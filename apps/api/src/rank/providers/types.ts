@@ -65,7 +65,7 @@ export interface SerpPage {
   entries: SerpEntry[];
   /**
    * Results pages the provider fetched, when it says. Google serves ten results a page and often stops after a few,
-   * so a search for 100 may come back with 30: a site not among them is not "outside the top 100".
+   * so a search for 30 may come back with 18: a site not among them is not "outside the top 30".
    */
   pagesRead?: number;
   /** Google has no results past these (it stopped serving pages): the check reads no further. */

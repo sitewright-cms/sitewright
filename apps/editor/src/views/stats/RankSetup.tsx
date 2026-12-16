@@ -55,7 +55,7 @@ export function RankSettingsForm({
   const [domain, setDomain] = useState(current?.domain ?? suggestedDomain ?? '');
   const [includeSubdomains, setIncludeSubdomains] = useState(current?.includeSubdomains ?? true);
   const [schedule, setSchedule] = useState<RankSchedule>(current?.schedule ?? 'weekly');
-  const [depth, setDepth] = useState<number>(current?.depth ?? 100);
+  const [depth, setDepth] = useState<number>(current?.depth ?? 30);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,13 +87,13 @@ export function RankSettingsForm({
             {RANK_DEPTHS.map((d) => (
               <option key={d} value={d}>
                 Top {d}
-                {d === 100 ? ' (most thorough)' : d === 10 ? ' (first page only, cheapest)' : ''}
+                {d === 30 ? ' (most thorough)' : d === 10 ? ' (first page only, cheapest)' : ''}
               </option>
             ))}
           </select>
           <span id="rank-depth-help" className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Further pages are read only while the site has not turned up: a site on the first page costs one page. At most{' '}
-            {rankPagesFor(depth)} {rankPagesFor(depth) === 1 ? 'page' : 'pages'} a check.
+            {rankPagesFor(depth)} {rankPagesFor(depth) === 1 ? 'page' : 'pages'} a check. Google shows no more than 30 results to a search that is not signed in.
           </span>
         </label>
       </div>

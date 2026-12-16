@@ -1279,7 +1279,7 @@ export const rankProjects = sqliteTable('rank_projects', {
   domain: text('domain').notNull(),
   includeSubdomains: integer('include_subdomains', { mode: 'boolean' }).notNull(),
   schedule: text('schedule', { enum: ['daily', 'weekly'] }).notNull(),
-  /** How many results a check reads (10–100). */
+  /** How many results a check reads (10, 20 or 30). */
   depth: integer('depth').notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 });

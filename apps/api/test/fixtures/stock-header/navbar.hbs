@@ -1,0 +1,17 @@
+<div class="navbar bg-base-100 shadow-sm">
+  <div class="flex-1"><a class="btn btn-ghost text-xl" href="{{sw-url '/'}}">{{ company.name }}</a></div>
+  <div class="flex-none">
+    <ul class="menu menu-horizontal gap-1 px-1">
+      {{#each nav.header}}
+      {{#if children}}
+      <li class="dropdown dropdown-hover">
+        <a href="{{sw-url path}}"{{#if newTab}} target="_blank" rel="noopener"{{/if}} class="{{#if (sw-active path)}}active{{/if}}"{{#if (sw-active path exact=true)}} aria-current="page"{{/if}}>{{sw-label}} {{sw-icon "caret-down" "h-4 w-4 opacity-60"}}</a>
+        <ul class="dropdown-content menu z-30 w-52 rounded-xl border border-base-200 bg-base-100 p-2 shadow-xl">{{#each children}}<li><a href="{{sw-url path}}"{{#if newTab}} target="_blank" rel="noopener"{{/if}} class="{{#if (sw-active path)}}active{{/if}}">{{sw-label}}</a></li>{{/each}}</ul>
+      </li>
+      {{else}}
+      <li><a href="{{sw-url path}}"{{#if newTab}} target="_blank" rel="noopener"{{/if}} class="{{#if (sw-active path)}}active{{/if}}"{{#if (sw-active path exact=true)}} aria-current="page"{{/if}}>{{sw-label}}</a></li>
+      {{/if}}
+      {{/each}}
+    </ul>
+  </div>
+</div>

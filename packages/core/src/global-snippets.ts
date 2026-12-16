@@ -748,16 +748,18 @@ export const GLOBAL_SNIPPETS: readonly GlobalSnippet[] = [
     // drawer is no-JS: the hidden peer-checkbox toggles the slide-in panel — the <input> MUST precede the
     // backdrop/panel. "Show child pages in dropdown" (page settings) → a hover dropdown (parent stays a
     // real link) on desktop + a <details> accordion in the drawer. The language dropdown auto-appears when
-    // the page has translations; {{sw-theme-toggle}} appears when themes are on. For flags, set
+    // the page has translations; {{sw-theme-toggle}} appears when themes are on. A `.btn` never wraps its text, so
+    // the company name carries its own `whitespace-normal` (two lines at most) and the marks beside it `shrink-0`:
+    // without them a name longer than half the bar ran over the menu button and off both edges of a phone. For flags, set
     // website.data.locale_flags = { "en": "gb", "de": "de", "es": "es" } — a locale is a LANGUAGE code
     // and a flag wants a COUNTRY, so the map is where the two meet.
     source: `<div>
   {{!-- DESKTOP bar (>=lg) --}}
   <div class="navbar hidden border-b border-base-200 bg-base-100 px-4 sm:px-8 lg:flex">
     <div class="navbar-start">
-      <a class="btn btn-ghost gap-2.5 px-2 text-lg font-bold tracking-tight" href="{{sw-url '/'}}">
-        {{#if company.icon}}<img class="h-8 w-8 rounded-xl object-cover shadow" src="{{sw-url company.icon}}" alt="" aria-hidden="true" />{{else}}<span class="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-secondary text-primary-content shadow">{{sw-icon "compass" "h-4.5 w-4.5"}}</span>{{/if}}
-        {{ company.name }}
+      <a class="btn btn-ghost w-max max-w-72 gap-2.5 px-2 text-left text-lg font-bold leading-tight tracking-tight xl:max-w-80" href="{{sw-url '/'}}">
+        {{#if company.icon}}<img class="shrink-0 h-8 w-8 rounded-xl object-cover shadow" src="{{sw-url company.icon}}" alt="" aria-hidden="true" />{{else}}<span class="inline-flex shrink-0 h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-secondary text-primary-content shadow">{{sw-icon "compass" "h-4.5 w-4.5"}}</span>{{/if}}
+        <span class="line-clamp-2 min-w-0 whitespace-normal break-words">{{ company.name }}</span>
       </a>
     </div>
     <div class="navbar-center">
@@ -789,23 +791,23 @@ export const GLOBAL_SNIPPETS: readonly GlobalSnippet[] = [
   {{!-- MOBILE bar + slide-in DRAWER (<lg). The peer-checkbox MUST be the first sibling. --}}
   <div class="navbar relative border-b border-base-200 bg-base-100 px-3 lg:hidden">
     <input type="checkbox" id="sw-nav-drawer" class="peer sr-only" aria-label="{{sw-translate "mobile_menu" default='Menu'}}" />
-    <div class="navbar-start">
-      <label for="sw-nav-drawer" class="btn btn-ghost btn-square" aria-hidden="true">{{sw-icon "list:bold" "h-6 w-6"}}</label>
-      <a class="btn btn-ghost gap-2 px-1 text-base font-bold tracking-tight" href="{{sw-url '/'}}">
-        {{#if company.icon}}<img class="h-7 w-7 rounded-lg object-cover" src="{{sw-url company.icon}}" alt="" aria-hidden="true" />{{else}}<span class="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-secondary text-primary-content">{{sw-icon "compass" "h-4 w-4"}}</span>{{/if}}
-        {{ company.name }}
+    <div class="navbar-start w-auto min-w-0 flex-1">
+      <label for="sw-nav-drawer" class="btn btn-ghost btn-square shrink-0" aria-hidden="true">{{sw-icon "list:bold" "h-6 w-6"}}</label>
+      <a class="btn btn-ghost min-w-0 gap-2 px-1 text-left text-base font-bold leading-tight tracking-tight" href="{{sw-url '/'}}">
+        {{#if company.icon}}<img class="shrink-0 h-7 w-7 rounded-lg object-cover" src="{{sw-url company.icon}}" alt="" aria-hidden="true" />{{else}}<span class="inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-secondary text-primary-content">{{sw-icon "compass" "h-4 w-4"}}</span>{{/if}}
+        <span class="line-clamp-2 min-w-0 whitespace-normal break-words">{{ company.name }}</span>
       </a>
     </div>
-    <div class="navbar-end">{{sw-theme-toggle}}</div>
+    <div class="navbar-end w-auto shrink-0">{{sw-theme-toggle}}</div>
     {{!-- backdrop (closes on click). h-dvh pins it to the viewport even when a sticky-header ENTRANCE
          animation puts a transform on #main-nav (a transformed ancestor becomes the containing block
          for these position:fixed children, otherwise clamping them to the header's height). --}}
     <label for="sw-nav-drawer" class="pointer-events-none fixed inset-0 h-dvh z-40 bg-black/40 opacity-0 transition-opacity duration-300 peer-checked:pointer-events-auto peer-checked:opacity-100" aria-hidden="true"></label>
     {{!-- slide-in panel (h-dvh: full viewport height regardless of a transformed #main-nav ancestor) --}}
-    <div class="fixed inset-y-0 left-0 h-dvh z-50 flex w-72 max-w-[85%] -translate-x-full flex-col bg-base-100 shadow-2xl transition-transform duration-300 peer-checked:translate-x-0">
+    <div class="fixed inset-y-0 left-0 h-dvh z-50 flex w-72 max-w-[85%] -translate-x-full flex-col bg-base-100 transition-transform duration-300 peer-checked:translate-x-0 peer-checked:shadow-2xl">
       <div class="flex items-center justify-between border-b border-base-200 p-4">
-        <a class="flex items-center gap-2 text-base font-bold tracking-tight" href="{{sw-url '/'}}">{{#if company.icon}}<img class="h-7 w-7 rounded-lg object-cover" src="{{sw-url company.icon}}" alt="" aria-hidden="true" />{{else}}<span class="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-secondary text-primary-content">{{sw-icon "compass" "h-4 w-4"}}</span>{{/if}}{{ company.name }}</a>
-        <label for="sw-nav-drawer" class="btn btn-ghost btn-square btn-sm" aria-label="Close">{{sw-icon "x" "h-5 w-5"}}</label>
+        <a class="flex min-w-0 items-center gap-2 text-base font-bold tracking-tight" href="{{sw-url '/'}}">{{#if company.icon}}<img class="shrink-0 h-7 w-7 rounded-lg object-cover" src="{{sw-url company.icon}}" alt="" aria-hidden="true" />{{else}}<span class="inline-flex shrink-0 h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-secondary text-primary-content">{{sw-icon "compass" "h-4 w-4"}}</span>{{/if}}<span class="min-w-0 break-words">{{ company.name }}</span></a>
+        <label for="sw-nav-drawer" class="btn btn-ghost btn-square btn-sm shrink-0" aria-label="Close">{{sw-icon "x" "h-5 w-5"}}</label>
       </div>
       <ul class="menu w-full flex-1 overflow-y-auto overflow-x-hidden p-3">
         {{#each nav.mobile}}{{#if children}}<li><details><summary>{{sw-label}}</summary><ul><li><a href="{{sw-url path}}" class="{{#if (sw-active path exact=true)}}active{{/if}}">{{sw-label}}</a></li>{{#each children}}<li><a href="{{sw-url path}}"{{#if newTab}} target="_blank" rel="noopener"{{/if}} class="{{#if (sw-active path)}}active{{/if}}">{{sw-label}}</a></li>{{/each}}</ul></details></li>{{else}}<li><a href="{{sw-url path}}"{{#if newTab}} target="_blank" rel="noopener"{{/if}} class="{{#if (sw-active path)}}active{{/if}}">{{sw-label}}</a></li>{{/if}}{{else}}{{!-- no "Mobile menu" pages yet → mirror the main navigation --}}{{#each nav.header}}{{#if children}}<li><details><summary>{{sw-label}}</summary><ul><li><a href="{{sw-url path}}" class="{{#if (sw-active path exact=true)}}active{{/if}}">{{sw-label}}</a></li>{{#each children}}<li><a href="{{sw-url path}}"{{#if newTab}} target="_blank" rel="noopener"{{/if}} class="{{#if (sw-active path)}}active{{/if}}">{{sw-label}}</a></li>{{/each}}</ul></details></li>{{else}}<li><a href="{{sw-url path}}"{{#if newTab}} target="_blank" rel="noopener"{{/if}} class="{{#if (sw-active path)}}active{{/if}}">{{sw-label}}</a></li>{{/if}}{{/each}}{{/each}}
@@ -857,7 +859,7 @@ export const GLOBAL_SNIPPETS: readonly GlobalSnippet[] = [
     // appears here, in order; "Show child pages in dropdown" gives a hover dropdown whose parent stays a
     // real link. The skeleton wraps this in <nav id="main-nav"> — no <nav> here.
     source: `<div class="navbar bg-base-100 shadow-sm">
-  <div class="flex-1"><a class="btn btn-ghost text-xl" href="{{sw-url '/'}}">{{ company.name }}</a></div>
+  <div class="flex-1"><a class="btn btn-ghost w-max max-w-80 text-left text-xl" href="{{sw-url '/'}}"><span class="line-clamp-2 min-w-0 whitespace-normal break-words">{{ company.name }}</span></a></div>
   <div class="flex-none">
     <ul class="menu menu-horizontal gap-1 px-1">
       {{#each nav.header}}

@@ -113,6 +113,8 @@ const times = async (offering: string, days = 3) => {
   const from = Date.now();
   return (await h.app.inject({ method: 'GET', url: `/b/${pid}/${offering}/availability?from=${from}&to=${from + days * 86_400_000}` })).json().times as Array<{ start: number; end?: number }>;
 };
+// `nth` 0 is the next time on the grid, which can begin seconds from now: a test that books it and then acts on the
+// booking fails whenever the clock passes that time in between (a request accepted after its time began is refused).
 const book = async (offering: string, extra: Record<string, string> = {}, nth = 2) => {
   const t = (await times(offering))[nth]!;
   return h.app.inject({ method: 'POST', url: `/b/${pid}/${offering}`, payload: { ...HUMAN, start: String(t.start), ...extra } });
@@ -343,7 +345,7 @@ describe('★ paying for a booking', () => {
   });
 
   it('prices by the unit, and by the night', async () => {
-    await book('tour', { quantity: '3' }, 0);
+    await book('tour', { quantity: '3' }, 1);
     expect(JSON.parse(calls[0]!.body!).amount).toBe(4500);
     const config = BookingConfigSchema.parse(CONFIG);
     const stay = config.offerings.find((o) => o.id === 'stay')!;
@@ -378,7 +380,7 @@ describe('★ paying for a booking', () => {
 
 describe('★ a paid request: paid once the business accepts it', () => {
   const request = async () => {
-    const res = await book('consult', {}, 0);
+    const res = await book('consult', {}, 1); // an hour or two away: sooner than the two-hour payment window
     expect(res.statusCode, res.body).toBe(200);
     return res.json() as { reference: string; state: string };
   };

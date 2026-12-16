@@ -1792,6 +1792,54 @@ describe('buildSite', () => {
     await expect(readFile(join(outDir, '_assets', `${assetAlias('a3')}-x.png`), 'utf8')).rejects.toBeTruthy();
   });
 
+  it('★ names ONE file for the weights of a variable font, so a page downloads it once', async () => {
+    // Google serves one file for every weight of a variable font; the library keeps a copy per weight.
+    const face = (weight: 400 | 500 | 700, style: 'normal' | 'italic', file: string) => ({ weight, style, format: 'woff2' as const, file });
+    const bytes: Record<string, string> = {
+      'inter-400.woff2': 'VARIABLE', 'inter-700.woff2': 'VARIABLE', 'inter-500.woff2': 'A STATIC CUT', 'inter-400-italic.woff2': 'ITALICS',
+    };
+    const font = {
+      kind: 'font' as const, id: 'fa-inter', filename: 'Inter', folder: '', bytes: 4, family: 'Inter', fallback: 'sans-serif' as const, source: 'google' as const,
+      files: [
+        face(400, 'normal', 'inter-400.woff2'), face(700, 'normal', 'inter-700.woff2'), face(500, 'normal', 'inter-500.woff2'),
+        face(400, 'italic', 'inter-400-italic.woff2'), face(700, 'italic', 'lost.woff2'),
+      ],
+      url: '/media/acme/fa-inter-inter-400.woff2',
+    };
+    const slot = (weight: 400 | 700) => ({ source: 'asset' as const, family: 'Inter', weight, assetId: 'fa-inter' });
+    await buildSite({
+      publishedAt: '2026-05-30T00:00:00.000Z',
+      outDir,
+      media: [font],
+      readMedia: async (_id, file) => {
+        if (file in bytes) return Buffer.from(bytes[file]!);
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      },
+      bundle: bundle({
+        project: {
+          formatVersion: 2 as const, id: 'p', name: 'Acme', slug: 'acme',
+          identity: { name: 'Acme', colors: { primary: '#0a7' }, typography: { fontFamilies: {}, heading: slot(700), body: slot(400) } },
+          settings: { defaultLocale: 'en', locales: ['en'] },
+        },
+        pages: [{ id: 'home', path: '', title: 'Home' }],
+      }),
+    });
+    const fa = assetAlias('fa-inter');
+    const home = await readFile(join(outDir, 'index.html'), 'utf8');
+    const faces = [...home.matchAll(/@font-face\{[^}]*font-style:(\w+);font-weight:(\d+);[^}]*url\(([^)]+)\)/g)].map((m) => `${m[2]} ${m[1]} ${m[3]!.split('/').pop()}`);
+    expect(faces).toEqual([
+      `400 normal ${fa}-inter-400.woff2`,
+      `700 normal ${fa}-inter-400.woff2`, // the same bytes → the same address, and still its own weight
+      `500 normal ${fa}-inter-500.woff2`, // different bytes keep their own
+      `400 italic ${fa}-inter-400-italic.woff2`,
+      `700 italic ${fa}-lost.woff2`, // a file missing from the store does not fail the build, as before
+    ]);
+    // Text and headings preload it once, not once per weight.
+    expect(home.match(/<link rel="preload" as="font"[^>]*>/g)).toHaveLength(1);
+    // The site's own CSS may name the other copy, so it still ships.
+    expect((await readFile(join(outDir, '_assets', `${fa}-inter-700.woff2`))).toString()).toBe('VARIABLE');
+  });
+
   it('bundles a kind:font asset via copyMedia + emits @font-face at the media path (never Google)', async () => {
     // A self-hosted font is just a media asset (kind 'font'); a typography slot references it by id.
     const fontAsset = {

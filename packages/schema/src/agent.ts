@@ -186,7 +186,7 @@ unreadable in the editor, undiffable in a revision, and the next edit (yours or 
 the whole file to change one line. It costs nothing to ship: a deploy target that wants compact HTML
 gets it from the build-time \`minifyHtml\` option, not from how you stored it.
 
-WIDTH + ALIGNMENT. Put the platform .sw-container on each section's content wrapper: it applies the SITE-WIDE content width (the Website "Content width" setting → the --sw-container CSS var, default 1200px) plus centering and a responsive gutter, so content lines up across sections and the owner can retune the whole site from one control (it replaces a hand-rolled mx-auto max-w-* px-*). For a full-bleed band, put the background on the <section> and keep the .sw-container inside it. Break OUT of it deliberately where the direction calls for it — an edge-bleed image, a full-width band, a narrower reading column — never by accident.
+WIDTH + ALIGNMENT. Put the platform .sw-container on each section's content wrapper: it applies the SITE-WIDE content width (the Website "Content width" setting → the --sw-container CSS var, default 1200px) plus centering and a responsive gutter, so content lines up across sections and the owner can retune the whole site from one control (it replaces a hand-rolled mx-auto max-w-* px-*). Change the gutter with --sw-container-gutter (default 2rem); never redefine .sw-container in CSS, which silently switches off the owner's width setting. For a full-bleed band, put the background on the <section> and keep the .sw-container inside it. Break OUT of it deliberately where the direction calls for it — an edge-bleed image, a full-width band, a narrower reading column — never by accident.
 
 TYPE. Define THIS site's scale once, from the direction's contrast, and reuse its steps — do not invent a size per element. A dramatic editorial scale might be h1 text-6xl sm:text-8xl, h2 text-4xl sm:text-5xl, body text-lg; a quiet corporate one h1 text-4xl sm:text-5xl, h2 text-3xl, body text-base. Tight tracking and leading on large display sizes (tracking-tight leading-none), relaxed on body text; long-form bodies go in class="prose".
 - HEADING TAGS belong to the PAGE's own source — that is the document outline, and where h1-h6 are exactly right. They are NOT used anywhere else: nothing the platform injects carries one (a tooltip headline, the cart drawer's title), and an h1-h6 inside RICH content (a \`data-sw-html\`/\`{{sw-html}}\` value, a dataset richtext field) is rewritten at the render sink to \`<p class="sw-hN">\` — pixel-identical, it just stops joining an outline whose levels the page's author never chose. For a headline LOOK inside rich content, reach for size + \`font-heading\` + bold (e.g. \`text-2xl font-heading font-bold\`), which is also all the rich-text toolbar offers.
@@ -294,6 +294,8 @@ OPTIONAL, plain Tailwind works too. get_reference({ name }) has the exact syntax
   (images by default). The folder may be a subfolder ("products/2024") or a variable. Each iteration
   binds {{url}} {{alt}} {{filename}} {{kind}} {{width}} {{height}} (+ {{@index}}/{{@first}}/{{@last}});
   bind the src with {{sw-url url}}. e.g. {{#sw-folder "gallery"}}<img src="{{sw-url url}}" alt="{{alt}}" loading="lazy">{{/sw-folder}}.
+  The order is the FILE NAME's, so number the files (01-…, 02-…) to set it. An asset lives in ONE folder: a
+  picture needed in two galleries is a dataset of image fields instead.
 - CONTENT-EDITOR-ONLY controls: {{sw-control target="…" as="text|textarea|url|number|color|date|image|file|select|folder|dataset" [options="a,b,c"] label="…"}}
   drops a chip (visible only in the Content Editor, stripped on publish) letting a client set a whitelisted
   page value (target=page.title | page.image | page.description) or a page.data key. \`as\` picks the input:
@@ -308,6 +310,12 @@ OPTIONAL, plain Tailwind works too. get_reference({ name }) has the exact syntax
   The override is stored on the page as page.data.<key>.
 - NO JavaScript: no <script>, no on* handlers, no {{{triple-stache}}}. For interactivity use the platform's
   components (get_components) or DaisyUI's CSS-only patterns (<details>, the popover attribute, checkbox).
+- BACKSLASHES are stored exactly as you send them. In a pattern="" or a regex write classes that need none:
+  [.] for a dot, [0-9] for a digit. A doubled backslash is kept doubled and matches nothing.
+- A class that only appears at runtime gets no CSS, because the stylesheet is built from what the source and the
+  render contain: write it somewhere in the markup (a hidden element will do).
+- PHONE LINKS: "+49 (0)40 123" dials wrong with its (0):
+  <a href="tel:{{sw-join (sw-split company.telephone '(0)') ''}}">{{company.telephone}}</a>.
   Put URLs in href/src as literal paths or via the {{sw-url …}} helper.
 - NO SEMANTIC LANDMARK ELEMENTS: the page SKELETON already wraps every page body in
   <main id="page-content"> and each skeleton slot in its own landmark — <nav id="main-nav">,
@@ -442,6 +450,10 @@ the image eager. One clone lost an audit round to that misdiagnosis, having read
 below and the screenshot gate as contradicting each other. They don't.
 (The same trap catches your OWN tooling: a hand-rolled screenshot that does not scroll first will
 measure a lazy page SHORT and invent drift that isn't there.)
+preview_page also loads every image eagerly, so it cannot show you lazy-loading: check that on the previewUrl or the
+published site.
+A LOGO THAT ONLY EXISTS AS A JPEG ON WHITE, over a light surface: class="mix-blend-multiply brightness-[1.02]"
+drops the white box (the brightness lifts JPEG noise to pure white). On a dark surface it needs a real cut-out.
 
 LAZY-LOAD (images, backgrounds, iframes): the platform ships its own tiny runtime when it sees
 data-src / data-srcset / data-bg (the legacy class="lazyload" still works but is no longer needed)
@@ -643,7 +655,9 @@ draw extras: data-sw-svg-draw-dir="reverse", data-sw-svg-fill="true" (fade the f
 scale/flip pivot: data-sw-svg-origin="center|top|bottom left|…". SCENES: wrap several animated elements in
 data-sw-svg-scene with data-sw-svg-stagger="80" (ms) — they cascade in DOM order when the scene enters view
 (or set data-sw-svg-scene-trigger="load"). Per-element trigger: data-sw-svg-trigger="view"(default)|"load".
-Great for animated logos, line-art icons, illustrated diagrams. The platform ships a tiny runtime (WAAPI +
+Great for animated logos, line-art icons, illustrated diagrams. An svg FILE works too: <img data-sw-svg src="/media/…/art.svg"> is inlined
+(same origin only) and the data-sw-svg-* attributes inside the file then animate (a file is XML: write
+data-sw-svg-scene="", a bare attribute breaks it). The platform ships a tiny runtime (WAAPI +
 IntersectionObserver) automatically when it sees data-sw-svg — do NOT add any SVG/animation library. Content
 is fully visible without JS + under prefers-reduced-motion (draw shows the finished artwork). Example:
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path data-sw-svg="draw"
@@ -801,6 +815,7 @@ lights. The trigger line auto-offsets by the sticky header (\`--sw-header-h\`). 
 they just carry no auto-highlight. Reduced motion: scrollspy STILL highlights — it toggles classes, not
 animation; the indicator's own transition is separately gated by the nav effect's prefers-reduced-motion
 CSS. Smooth-scroll on click is already handled — scrollspy only manages the highlight.
+With a sticky header the page already stops an anchor below the bar: adding scroll-mt-* on top lands it too low.
 
 CUSTOM EFFECT (when no built-in scheme fits): leave the effect 'none' and set
 website.effects.navCode / buttonCode / preloaderCode (in the settings entity) — raw HTML (a \`<style>\`
@@ -995,7 +1010,7 @@ data-sw-action instead of the platform building its own. Copy the global "cart-d
 "thank-you" template to start. Ask for the "shop" guide section before authoring one.
 The cart is OFF unless enabled:true. Its wording — the add-to-cart button, drawer title/note/etc.,
 currency symbol & code, and each channel/field label — comes from website.translations: the reserved
-cart_* keys (cart_add, cart_title, cart_note, cart_currency_symbol, cart_currency_code, …) and each
+cart.* keys (cart.add, cart.title, cart.note, cart.currency_symbol, cart.currency_code, …) and each
 channel/field's \`shop.<key>\` key (e.g. shop.whatsapp, shop.name). Set those per locale to localize.
 The cart builds the order in the browser (localStorage) and hands it to a channel (WhatsApp/mailto/
 payment deep link, or a "form" channel that POSTs to that Form's inbox). For THOSE kinds prices are
@@ -1003,8 +1018,11 @@ NON-AUTHORITATIVE — an order INQUIRY; the seller confirms price + collects pay
 channel is the opposite: the server re-prices and charges. (Runtime ships only on pages that use it.)
 A whatsapp/mailto channel may declare \`fields\` (key + type text|textarea|tel|email + optional required):
 the cart collects them before opening the link and appends them as "Label: value" lines below the order
-(each label from shop.<field-key>). An email order's body also starts with the localized cart_order_lead
-prefixed by the Corporate-Identity name ("Hi <name> — …").
+(each label from shop.<field-key>). An email order's body also starts with the localized cart.order_lead
+prefixed by the Corporate-Identity name ("Hi <name> — …"); its subject is the channel's \`subject\` (default
+"Order"). A WhatsApp order has NO lead-in of its own: give that channel an \`intro\`.
+NO VARIANTS: a product is one sku at one price. For a choice (size, time slot) render one add-to-cart per option,
+each with its own sku and name, and show the chosen one with CSS (radios + :checked).
 `,
   },
   payments: {
@@ -1111,10 +1129,11 @@ on with website.consent.enabled — the banner is AUTO-INJECTED on every page (y
 preferences panel: Strictly necessary (always on), Functional, Analytics, Marketing. The choice is remembered
 (versioned localStorage). Add a footer "Cookie settings" re-open link with {{sw-consent-settings}} (or a plain
 <a href="#sw-consent">).
-ALL banner COPY is TRANSLATABLE — it lives in website.translations under the reserved consent_* keys
-(consent_title, consent_intro, consent_accept_all, consent_reject_all, consent_customize, consent_save,
-consent_necessary[_desc], consent_functional[_desc], consent_analytics[_desc], consent_marketing[_desc],
-consent_settings, consent_privacy, consent_allow_once, consent_always_allow, consent_embed_note).
+ALL banner COPY is TRANSLATABLE — it lives in website.translations under the reserved consent.* keys
+(consent.title, consent.intro, consent.accept_all, consent.reject_all, consent.customize, consent.save,
+consent.prefs_title, consent.necessary[_desc], consent.functional[_desc], consent.analytics[_desc],
+consent.marketing[_desc], consent.settings, consent.privacy, consent.allow_once, consent.always_allow,
+consent.embed_note).
 website.consent holds only STRUCTURE:
   consent: { enabled:true, version:1, layout:"bar"|"box", denyButton:true, privacyHref:"/privacy",
              categories:["functional","analytics","marketing"], defaultEmbedCategory:"functional",
@@ -1144,7 +1163,11 @@ Maps, Calendly, …). With the manager enabled, ANY cross-origin iframe is autom
 "Allow once / Always allow" placeholder until consent, and its frame-src CSP origin is derived automatically.
 It falls into \`defaultEmbedCategory\` (default "functional"); override one iframe with data-sw-consent="marketing",
 customize the placeholder text with data-sw-consent-note="…", or skip gating with data-sw-consent-skip.
-(Consent off → iframes load normally.) A raw third-party <script> in
+(Consent off → iframes load normally.) In the editor preview the banner never opens by itself, and localStorage and
+cookies THROW there (it is sandboxed): wrap your own reads in try/catch, and judge consent on the published site. A script of yours that needs consent asks
+window.swConsent.get() ({necessary, functional, analytics, marketing}) and listens for the window event
+sw:consentchange (the same object in detail).
+A raw third-party <script> in
 website.head/scripts stays UNGATED by default — to gate it, write <script type="text/plain"
 data-sw-consent="analytics" src="…"></script> and the runtime activates it on consent, keeping the vendor's
 own attributes (data-domain, data-website-id, integrity…).
@@ -1244,7 +1267,8 @@ FILTER, ORDER and GROUP a list — windows pick by POSITION, these pick by VALUE
   (sw-sort list "field" ["desc"]) — a NEW list (never mutates); rows missing the field stay last.
   (sw-group list "field") — [{key, items}] in first-seen order; sort first if you want another order.
 Comparison is type-directed: two numeric operands compare numerically, everything else as TEXT — which is
-exactly right for the ISO dates the platform stores. Two ISO values compare at the COARSER granularity, so
+exactly right for the ISO dates the platform stores. A field may be a PATH into the row: child pages carry theirs
+under \`data\`, so newest first is (sw-sort page.children "data.date" "desc"). Two ISO values compare at the COARSER granularity, so
 a date-only bound covers the WHOLE day (an event at 09:00 today stays "ahead" until midnight) while two
 timestamps compare exactly. Missing means absent/null/"" everywhere. The literal value "now" is today, so:
   {{#each (sw-limit (sw-where dataset.events "starts" "gte" "now") 4)}}   ← the next four events
@@ -1271,12 +1295,13 @@ Give every archive page the SAME source (or one template) and only a different p
   </ul>
   <p>Page {{page.data.page_no}} of {{sw-ceil (sw-div (sw-length pages.news._attributes.children) 10)}}</p>
   {{#if (sw-gt page.data.page_no 1)}}<a href="{{sw-url (sw-concat '/news-' (sw-sub page.data.page_no 1))}}">Previous</a>{{/if}}
-★ Build that href with (sw-concat …) inside {{sw-url}}, NEVER as a literal href="/news-{{…}}". sw-url adds
-the locale prefix; a hard-coded root path does not, so on a translated site every archive page links back
-into the DEFAULT language's archive — a bug that renders perfectly and is invisible until someone clicks.
-  {{#if (sw-lt page.data.page_no 84)}}<a href="/news-{{sw-add page.data.page_no 1}}">Next</a>{{/if}}
-A computed page number is fine inside an href because the literal prefix ("/news-") already fixes the
-scheme; a WHOLE href that is one binding still needs {{sw-url …}}. @index restarts at 0 in every window,
+  {{#if (sw-lt page.data.page_no 84)}}<a href="{{sw-url (sw-concat '/news-' (sw-add page.data.page_no 1))}}">Next</a>{{/if}}
+★ On a TRANSLATED site a path written in the source is inherited by every language, and nothing adds the locale
+prefix for you (sw-url only checks the URL is safe): the German archive would link back into the English one, a
+bug that renders perfectly and is invisible until someone clicks. Keep the prefix in page data, '' on the main
+page and '/de' on its German variant: {{sw-url (sw-concat page.data.base '/news-' (sw-add page.data.page_no 1))}}.
+Link ONE known page with {{sw-page-url "<page id>"}}, which is right in every language. A WHOLE href that is one
+binding still needs {{sw-url …}}. @index restarts at 0 in every window,
 so a running item number is (sw-add (sw-mul (sw-sub page.data.page_no 1) 10) (sw-add @index 1)).
 LIMIT: one page.children listing is bounded by its SERIALIZED SIZE (~2 MB, and 2000 children) because each
 child carries its own page.data. It is never silently short — {{page.childrenTotal}} always binds the true
@@ -1355,15 +1380,19 @@ lightning (zap), check, plus, minus, gauge, chat-circle, bell, lightbulb. If you
 FAMILIAR Lucide/Heroicons-style name that differs (settings, search, mail, trash-2, chevron-*),
 it is auto-mapped to the Phosphor twin — but PREFER native Phosphor names. Use
 search_icons("term1, term2") to find exact names. A BARE BRAND NAME works too and keeps its
-weight: "facebook", "github", "youtube", "slack", "linkedin" resolve to the logo (via Phosphor's
-"<name>-logo"), so {{sw-icon "slack:bold"}} is a bold Slack mark. Unknown names render nothing.
+weight: "facebook", "github", "youtube", "slack" resolve to the logo (via Phosphor's "<name>-logo"), so
+{{sw-icon "slack:bold"}} is a bold Slack mark. Unknown names render nothing.
+★ FILLED turns thin line icons into a SOLID SQUARE with the glyph cut out of it: list (the burger), x, plus,
+minus, check. Write those ":bold" ({{sw-icon "list:bold"}}), or the menu button is a tile.
 
 Brand/social logos also have a TILED cut under "brand:" (simple-icons, ~270):
 {{sw-icon "brand:github"}}, brand:x, brand:youtube, brand:instagram, brand:facebook,
 brand:whatsapp, brand:tiktok, brand:figma, brand:spotify, brand:discord, etc. The two cuts are
-different artwork, which is the point: "linkedin" is the "in" letterform ALONE and takes a weight,
-"brand:linkedin" is the rounded LinkedIn tile (filled, no weight). Pick the tile for a social-link
-badge and the bare name for an icon sitting inline with text.
+different artwork, which is the point: "linkedin" is the "in" letterform ALONE and takes a weight
+("linkedin-logo" is Phosphor's boxed version), "brand:linkedin" is the rounded LinkedIn tile (filled, no
+weight). Pick the tile for a social-link badge and the bare name for an icon sitting inline with text.
+★ EVERY icon is ONE colour, the text colour, \`brand:\` included: there are no multicolour product logos. If the
+design needs the real artwork, import the logo file as media.
 (Note: bare "x" is the ✕ close glyph; "brand:x" is the X/Twitter logo.)
 RETIRED NAMES still render: "twitter" draws the X mark, "chrome"/"chromium" Google Chrome — the
 brands renamed, and a name already written into a page keeps working.
@@ -1468,6 +1497,10 @@ grows. Overriding is cheap: \`:where()\` contributes ZERO specificity, so these 
 and any \`.your-menu .your-sub\` scoping (0,2,0) wins — never reach for \`!important\`. Measure the
 ORIGINAL's submenu before copying a width: a real clone matched 240px exactly and still broke,
 because the original wrapped its long items and the clone could not.
+It also sets width:fit-content, padding and a chevron on a <summary>. When a list is not a menu panel (a footer column,
+a drawer), leave the class off.
+DEPTH: the menu loop nests ONE level (a page and its children). For a third level loop the child's own children in
+the slot: {{#each pages.services.seo._attributes.children}}<a href="{{sw-url path}}">{{title}}</a>{{/each}}.
 
 MOBILE DRAWER: there is NO drawer runtime — build a pure-CSS slide-in drawer with a peer-checkbox (no JS).
 The hidden <input type="checkbox" id="sw-nav-drawer" class="peer sr-only"> MUST be the first sibling; a
@@ -1485,7 +1518,8 @@ AUTO LANGUAGE + THEME: gate a flag language switcher on {{#if page.translations}
 add {{sw-theme-toggle}} (renders nothing unless themes are enabled). Both auto-appear.
 
 MENU ITEMS: a page with kind:"link" is a menu item with NO page of its own — set link.target
-("/path", "https://…"/"mailto:"/"tel:", "#section", or "#dialog-id" to open a <dialog> in website.bottom) +
+("/path", "https://…"/"mailto:"/"tel:", "/#section" for a section of the home page (works from every page; "/de/#section"
+on the German item), or "#dialog-id" to open a <dialog> in website.bottom) +
 optional link.newTab, and nav.slots/nav.dropdown as usual; its title is the menu name (may include
 {{sw-icon}}/basic HTML, output via {{sw-label}}). put_page STILL REQUIRES a path field — a menu item has
 no route of its own, so pass path:"" (empty string; NOT omitted — the schema rejects a missing path).
@@ -1724,8 +1758,9 @@ slide-in DRAWER (the nav-header pure-CSS drawer pattern), NOT a dropdown — def
 screens.
 IN-PAGE ANCHOR MENUS (a one-pager whose menu scrolls to sections — e.g. Home / Why eTaxi / How To Use / FAQ):
 do NOT hard-code href="#why". Create a MENU ITEM page per anchor — put_page { kind:"link", title,
-nav:{ slots:["header"], order }, link:{ target:"#why" } } — so it appears in {{#each nav.header}} as a
-smooth-scroll item, and give the matching home section id="why". (get_guide("nav") → MENU ITEMS.)
+nav:{ slots:["header"], order }, link:{ target:"/#why" } } — so it appears in {{#each nav.header}} as a
+smooth-scroll item, and give the matching home section id="why". Write "/#why", not "#why": a bare "#why" goes
+nowhere from a second page (an imprint, a privacy page). (get_guide("nav") → MENU ITEMS.)
 STANDARDIZE THE CHROME: the slots are SITE-WIDE — author ONE header + ONE footer that every page shares.
 When the original site styles its chrome INCONSISTENTLY across pages (e.g. a white header on one page, the
 brand-colour header on another), DO NOT copy the divergence — pick the treatment that reflects the brand's
@@ -1942,6 +1977,15 @@ against this list BEFORE you publish it:
   so store the LITERAL character — "Steel & Co", NEVER the entity "Steel &amp; Co" (that double-escapes to a
   visible "&amp;"). When you copy text OUT of an imported page's HTML \`source\`, DECODE entities first
   (\`&\` not \`&amp;\`, \`"\` not \`&quot;\`).
+- REUSE THE IMPORT'S CLASS NAMES, OR AVOID THEM. An imported site brings ~100 class names in website.criticalCss. Search it
+  before you name a class of your own: a name that exists there silently merges the two components' styles.
+- WHAT THE BUILT HTML LEAVES OUT: data-sw-text and the other editing attributes are stripped from a previewUrl, and
+  <form data-sw-form> comes out as data-sw-routed. Their absence there is correct; check them in the page source.
+- AN IMAGE THAT 404s ON THE ORIGINAL may still be in the Wayback Machine: try
+  import_media("https://web.archive.org/web/2020id_/<image url>") before you drop it ("id_" returns the original file; an
+  error means it was never archived).
+- GALLERY THUMBNAILS AT opacity:0 (the source faded them in with its own script): rebuild each as
+  {{sw-image url lightbox=true sizes="…"}} rather than carrying the markup over.
 - MARK ALL PROSE EDITABLE. Every heading and paragraph a client might reword gets data-sw-text (data-sw-html
   for rich copy) — not just dataset fields. A page of bare, unmarked <p>/<h2> is not done.
 - MATCH TEXT-TRANSFORM. If the original's buttons / labels / table actions are UPPERCASE, render them
@@ -2215,6 +2259,8 @@ STEP 3 — LOOP IT in a page/template source:
   {{#each dataset.faq_passengers}}<div class="py-4"><h3>{{question}}</h3><p>{{answer}}</p></div>{{/each}}
   Fields read DIRECTLY by name (no \`values.\`). {{@entry.id}} / {{@entry.dataset}} identify the row (its edit handle).
   A list field → {{#each <field>}}…{{/each}}; an object field → {{<field>.<key>}}.
+  {{field}} ESCAPES its value: store real characters ("Fish & Chips", "–"), never entities. A richtext field
+  needs {{sw-html field}}. Keep ONE root element per row, or a grid breaks.
 
 RENAME safely with rename_dataset — it cascades the slug across every entry AND every {{#each dataset.<slug>}} /
 {{item.<slug>.…}} / dataset="<slug>" reference, reference field and data file, and renames its <slug>_<locale>
@@ -2458,7 +2504,7 @@ export const WRITE_KINDS: readonly { kind: string; tool: string; shape: string }
   { kind: 'settings', tool: 'put_content({ kind:"settings", id:"settings", data, merge:true })', shape: 'with merge:true send ONLY the fields you are changing (e.g. just website.footer) — a full read-modify-write reverts any slot your snapshot missed' },
   { kind: 'dataset', tool: 'put_content({ kind:"dataset", id, data })', shape: '{ name, slug (UNDERSCORE id), fields:[{name,type,required?}] } — get_guide("datasets")' },
   { kind: 'entry', tool: 'put_content({ kind:"entry", id, dataset, data })', shape: '{ values:{ <field>:… }, translations?:{ <locale>:{ <only the fields that differ> } } } — row data goes under `values`; pass the `dataset` slug arg; merge:true patches one language' },
-  { kind: 'form', tool: 'put_content({ kind:"form", id, data })', shape: 'form definition (fields, endpoint) — get_guide("templates")' },
+  { kind: 'form', tool: 'put_content({ kind:"form", id, data })', shape: '{ name, recipient (REQUIRED), fields:[{ name, label, type, required?, placeholder?, options? }] } — get_guide("components") FORMS' },
   { kind: 'template', tool: 'put_content({ kind:"template", id, data })', shape: 'a reusable page layout — get_guide("templates")' },
   { kind: 'snippet', tool: 'put_content({ kind:"snippet", id, data })', shape: 'a reusable {{> snippet}} partial source' },
   { kind: 'booking', tool: 'put_content({ kind:"booking", id:"booking", data })', shape: '{ resources:[{ id, name, timeZone, capacity?, hours?, blocks? }], offerings:[{ id, name, resourceIds, mode:"duration"|"slots"|"range"|"days", … }] } — ONE set-up per project, a full replace (read it first); unknown keys are refused' },

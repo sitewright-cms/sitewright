@@ -1228,6 +1228,13 @@ describe('findUnknownHelpers', () => {
     }
   });
 
+  it('★ reads parentheses inside a string argument as text: a `sizes` media query is not a helper call', () => {
+    expect(findUnknownHelpers('{{sw-image page.image.url sizes="(max-width: 768px) 100vw, 50vw"}}')).toEqual([]);
+    expect(findUnknownHelpers("{{sw-image page.image.url sizes='(max-width: 768px) 100vw, 50vw'}}")).toEqual([]);
+    // A real unknown call beside the string is still caught.
+    expect(findUnknownHelpers('{{sw-image (bogus 1) sizes="(max-width: 768px) 100vw"}}')[0]).toMatchObject({ name: 'bogus' });
+  });
+
   it('does NOT flag a plain binding, a block, a partial, a comment or an inverse', () => {
     // A bare path with no arguments is data, not a call — a missing one renders empty, as it always has.
     for (const ok of [

@@ -214,8 +214,10 @@ export const ANIMATION_JS = `(function(){
   // layout values and are unaffected by transforms, so the decision is made on where the element
   // actually SITS rather than where its animation has momentarily put it.
   // Returns null when the chain cannot be walked (a fixed/detached element, no offsetParent) — the
-  // caller then falls back to the observer's own numbers rather than guessing.
+  // caller then falls back to the observer's own numbers rather than guessing. Inside a <dialog> the chain ends
+  // at a box that does NOT move with the page, so subtracting the page scroll would put open content off-screen.
   function swLayoutBox(el){
+    if(el.closest&&el.closest('dialog'))return null;
     if(!el.offsetParent&&el.offsetTop===0)return null;
     var t=0,n=el;
     while(n){t+=n.offsetTop||0;n=n.offsetParent;}

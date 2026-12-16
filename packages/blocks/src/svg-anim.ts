@@ -343,7 +343,9 @@ export const SVG_ANIM_JS = `(function(){
     var claimed=[];function claim(el){claimed.push(el);}function isClaimed(el){for(var i=0;i<claimed.length;i++){if(claimed[i]===el)return true;}return false;}
     var units=[];
     // 1) explicit scenes — a container staggers its descendants (claimed first so they aren't re-grouped).
-    var scenes=root.querySelectorAll('[data-sw-svg-scene]');
+    // querySelectorAll misses the subtree root itself: an inlined file may carry the scene on its own <svg>.
+    var scenes=Array.prototype.slice.call(root.querySelectorAll('[data-sw-svg-scene]'));
+    if(root.hasAttribute&&root.hasAttribute('data-sw-svg-scene'))scenes.unshift(root);
     Array.prototype.forEach.call(scenes,function(s){
       var kids=s.querySelectorAll('[data-sw-svg]');Array.prototype.forEach.call(kids,claim);
       var step=swMs(s,'data-sw-svg-stagger',0);if(step>${SVG_ANIM_LIMITS.stagger.max})step=${SVG_ANIM_LIMITS.stagger.max};

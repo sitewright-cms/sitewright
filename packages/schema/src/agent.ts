@@ -2203,7 +2203,7 @@ STEP 2 — ADD EACH ROW (entry): put_content({ kind: "entry", id: "delays", data
     you are changing — put_content("entry","p815",{ dataset:"products", values:{ price: 149 } },{ merge:true }).
     A plain write REPLACES the row, so re-sending a whole row you read a minute ago reverts every field an
     operator edited in between. The fragment MUST carry \`dataset\` (that is how the current row is found), and
-    a merge into a row that does not exist 404s rather than quietly creating a half-populated one. Optional on data: status ("draft" default | "published"), locale, order.
+    a merge into a row that does not exist 404s rather than quietly creating a half-populated one. Optional on data: status ("published" unless you send "draft"; a merge keeps the stored one), locale, order.
   - **ORDER** = the render sort key (ascending), and it is what the editor's drag-reorder writes. You normally
     DON'T set it: rows you create are numbered in the order you write them, so \`{{#each}}\` renders them in that
     order. Set \`order\` explicitly only to place a row deliberately (0 = first). A full re-PUT that omits \`order\`
@@ -2330,7 +2330,7 @@ export const MCP_TOOL_CATALOG: readonly McpToolMeta[] = [
   { name: 'put_page', description: "Create or REPLACE a page (id taken from page.id) — a total replace; omitted fields are deleted. For partial edits use patch_page.", capability: 'content:write' },
   { name: 'patch_page', description: "PATCH an existing page: send only the fields to change, everything else is kept (objects merge key-by-key; arrays/scalars replace). Send a field as `null` to CLEAR it — omitting it leaves it unchanged, so `null` is the only way to remove one (`{id, template:null}` un-templates, `{id, parent:null}` un-nests). Clear one data key with `data:{key:null}`; a bare `data:null` wipes the whole store INCLUDING data.swImport. Use instead of put_page for partial edits. Returns a RECEIPT whose `changed` list is EMPTY when the patch was a no-op.", capability: 'content:write' },
   { name: 'delete_page', description: "Delete a page by id — its child pages move up a level, and the language variants that follow it go too.", capability: 'content:delete' },
-  { name: 'put_content', description: "Create or replace a content entity of the given kind (`merge:true` PATCHES settings). Returns a RECEIPT — { kind, id, bytes, created, changed } — not the entity.", capability: 'content:write' },
+  { name: 'put_content', description: "Create or replace a content entity of the given kind (`merge:true` PATCHES settings, a page or an entry). Returns a RECEIPT — { kind, id, bytes, created, changed } — not the entity.", capability: 'content:write' },
   { name: 'patch_critical_css', description: "Add or change site CSS WITHOUT re-sending the whole stylesheet. A named `block` UPSERTS (repeated edits replace, not duplicate); no block appends; empty css + block removes. Returns a receipt, never the sheet.", capability: 'content:write' },
   { name: 'patch_text', description: "Find-and-replace inside ONE long text field without re-sending it: a page/template/snippet `source`, a settings chrome slot (website.mainNav/footer/sidebarLeft/sidebarRight/bottom) or website.criticalCss. Each `old` must match exactly once (or all:true); all-or-nothing; validated like a full save. Returns a receipt.", capability: 'content:write' },
   { name: 'delete_content', description: "Delete a content entity by kind + id.", capability: 'content:delete' },

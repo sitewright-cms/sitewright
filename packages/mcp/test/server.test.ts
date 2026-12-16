@@ -2109,6 +2109,12 @@ describe('normalizePutData — forgiving put_content normalization', () => {
     expect((normalizePutData('entry', 'r', 'd', { status: '' }) as Record<string, unknown>).status).toBe('');
   });
 
+  it('★ leaves the status alone on a MERGE: correcting a draft row must not publish it', () => {
+    const out = normalizePutData('entry', 'r1', 'team', { values: { price: 5 } }, true) as Record<string, unknown>;
+    expect(out).not.toHaveProperty('status');
+    expect(out).toMatchObject({ id: 'r1', dataset: 'team', values: { price: 5 } });
+  });
+
   it('does NOT inject a status for non-entry kinds (pages keep their own draft/published workflow)', () => {
     const out = normalizePutData('page', 'home', undefined, { path: '', title: 'Home' }) as Record<string, unknown>;
     expect(out.status).toBeUndefined();

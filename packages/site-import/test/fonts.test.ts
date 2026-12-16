@@ -39,6 +39,18 @@ describe('collectFontFaces', () => {
     expect([...flat.values()][0]!.font).toEqual({ family: 'X', weight: 400, style: 'normal' });
   });
 
+  it('★ puts the face that covers basic Latin first, wherever the stylesheet lists it', () => {
+    // Google's order: cyrillic, vietnamese, latin-ext, latin. The theme takes a family's FIRST file.
+    const face = (file: string, range?: string): string =>
+      `@font-face{font-family:Inter;src:url(https://ex.com/${file}.woff2) format('woff2');${range ? `unicode-range:${range};` : ''}}`;
+    const order = (css: string): string[] => [...collectFontFaces(css).values()].map((a) => a.remoteUrl!.replace(/^.*\/|\.woff2$/g, ''));
+    const css = face('cyr', 'U+0301, U+0400-045F') + face('ext', 'U+0100-02BA') + face('lat', 'U+0000-00FF, U+0131') + face('viet', 'U+0102-0103');
+    expect(order(css)).toEqual(['lat', 'cyr', 'ext', 'viet']);
+    expect(order(face('cyr', 'U+0400-045F') + face('all'))).toEqual(['all', 'cyr']); // no range covers everything
+    expect(order(face('cyr', 'U+04??') + face('wild', 'U+00??'))).toEqual(['wild', 'cyr']);
+    expect(order(face('one', 'U+0400-045F') + face('two', 'U+0102-0103'))).toEqual(['one', 'two']); // none is Latin: as listed
+  });
+
   it('ignores a @font-face with no absolute font-file url, and dedupes by url', () => {
     expect(collectFontFaces('@font-face{font-family:X;src:local("X")}').size).toBe(0);
     expect(collectFontFaces('@font-face{font-family:X;src:url(/rel.woff2)}').size).toBe(0); // not absolute

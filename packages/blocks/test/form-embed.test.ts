@@ -97,6 +97,11 @@ describe('renderFormMarkup — the {{sw-form}} markup contract', () => {
     expect(html).toContain('<select name="budget"><option value="">—</option><option value="Under $10k">Under $10k</option><option value="$10k &amp; up">$10k &amp; up</option></select>');
     expect(html).toContain('<textarea name="message" required></textarea>');
   });
+  it('★ a select shows its placeholder as the empty first option (it used to be dropped for a dash)', () => {
+    const size = { name: 'size', label: 'Size', type: 'select' as const, required: true, placeholder: 'Choose <one>', options: ['S'] };
+    const out = renderFormMarkup('contact', formsOf(pub({ fields: [size] }))['contact']!);
+    expect(out).toContain('<option value="">Choose &lt;one&gt;</option><option value="S">S</option>');
+  });
   it('renders a radio group as a fieldset of option inputs (required propagates to the inputs)', () => {
     const f = formsOf(pub({ fields: [{ name: 'plan', label: 'Plan', type: 'radio', required: true, options: ['Basic', 'Pro'] }] }))['contact']!;
     const out = renderFormMarkup('contact', f);

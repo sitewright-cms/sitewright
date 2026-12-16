@@ -199,8 +199,17 @@ export function scorePage(r: MatchResult, opts: GateThresholds = {}): GateScore 
 }
 
 // ─── CHROME diff ──────────────────────────────────────────────────────────────────────────────────────
+/**
+ * One region's elements, left to right. A menu `<li>` wrapping a link of the same text at the same spot is
+ * dropped: both are extracted, they tie on position, and the bare `<li>` would be compared in place of the
+ * styled link.
+ */
 function byRegion(items: ChromeEl[], region: string): ChromeEl[] {
-  return items.filter((e) => e.region === region).sort((a, b) => a.x - b.x || a.y - b.y);
+  const own = items.filter((e) => e.region === region);
+  const links = own.filter((e) => e.tag === 'a' || e.tag === 'button');
+  return own
+    .filter((e) => e.tag !== 'li' || !e.text || !links.some((l) => l.text === e.text && elemDist(l, e) <= 1))
+    .sort((a, b) => a.x - b.x || a.y - b.y);
 }
 
 /** Manhattan distance between two elements' top-left corners (px) — cheap position proximity for pairing. */

@@ -52,6 +52,14 @@ describe('subdomain routing for local sites (sitesDomain)', () => {
   const site = (url: string, cookies: Record<string, string> = {}) =>
     client.inject({ method: 'GET', url, headers: { host: `${slug}.${DOMAIN}` }, cookies });
 
+  it('★ lets an embed see which site it runs on (YouTube refuses to play without a Referer)', async () => {
+    await seedAndPublish();
+    // Only the origin ever reaches another host. The app itself stays on the stricter policy.
+    expect((await site('/')).headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+    const app = await client.inject({ method: 'GET', url: '/health' });
+    expect(app.headers['referrer-policy']).toBe('same-origin');
+  });
+
   it('gzips a served-site TEXT response when the client accepts gzip; serves verbatim otherwise', async () => {
     await seedAndPublish();
     // The platform-shell HTML carries the inline base/brand CSS (> 1 KiB), so it clears the gzip threshold.

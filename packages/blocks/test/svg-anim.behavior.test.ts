@@ -57,3 +57,35 @@ describe('SVG animation — first-paint hide vs the effects that reveal (jsdom)'
     expect(opacity('fade')).toBe('1');
   });
 });
+
+describe('an inlined file that carries the scene on its own <svg>', () => {
+  it('★ staggers its shapes as one scene', async () => {
+    // The runtime runs on the inlined <svg> itself, and querySelectorAll never matches the root it is called
+    // on, so the scene was ignored: every shape played at once.
+    document.head.innerHTML = `<style>${SVG_ANIM_CSS}</style>`;
+    document.body.innerHTML = '<img data-sw-svg src="/media/p/art.svg">';
+    const file =
+      '<svg xmlns="http://www.w3.org/2000/svg" data-sw-svg-scene="" data-sw-svg-scene-trigger="load" data-sw-svg-stagger="80">' +
+      '<circle id="one" data-sw-svg="fade" r="5"/><circle id="two" data-sw-svg="fade" r="5"/></svg>';
+    const animated: Array<{ id: string; delay: number }> = [];
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const original = proto.animate;
+    proto.animate = function (this: Element, _k: unknown, o: { delay?: number }) {
+      animated.push({ id: this.id, delay: o?.delay ?? 0 });
+      return { cancel() {}, finish() {}, play() {}, pause() {}, finished: Promise.resolve(), addEventListener() {} };
+    };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(file)) as typeof fetch;
+    try {
+      run(SVG_ANIM_JS);
+      await new Promise((r) => setTimeout(r, 300));
+    } finally {
+      globalThis.fetch = realFetch;
+      proto.animate = original;
+    }
+    expect(document.querySelector('img')).toBeNull(); // it was inlined
+    const delay = (id: string) => animated.find((a) => a.id === id)?.delay;
+    expect(delay('one')).toBe(0);
+    expect(delay('two')).toBe(80);
+  });
+});

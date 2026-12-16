@@ -16,6 +16,24 @@ const SRC_URL_RE = /url\(\s*(['"]?)([^'")]+)\1\s*\)(?:\s*format\(\s*['"]?([^'")]
 const FONT_EXT = /\.(woff2|woff|ttf|otf)(?:[?#]|$)/i;
 const FORMAT_RANK: Record<string, number> = { woff2: 4, woff: 3, ttf: 2, otf: 1 };
 
+const RANGE_RE = /unicode-range\s*:\s*([^;]+)/i;
+
+/**
+ * Whether a face covers basic Latin: no `unicode-range` at all, or one that includes "A" (U+0041). Google's
+ * stylesheets list a family's subsets with Latin LAST, so "the first file of the family" is Cyrillic or Vietnamese.
+ */
+function coversLatin(block: string): boolean {
+  const ranges = RANGE_RE.exec(block)?.[1];
+  if (!ranges) return true;
+  return ranges.split(',').some((r) => {
+    const m = /^\s*u\+([0-9a-f?]{1,6})(?:-([0-9a-f]{1,6}))?\s*$/i.exec(r);
+    if (!m) return false;
+    const lo = parseInt(m[1]!.replace(/\?/g, '0'), 16);
+    const hi = parseInt(m[2] ?? m[1]!.replace(/\?/g, 'f'), 16);
+    return lo <= 0x41 && hi >= 0x41;
+  });
+}
+
 /** Round a declared weight onto the real CSS weight grid (100–900 by 100). */
 function snapWeight(n: number): number {
   return Math.min(900, Math.max(100, Math.round(n / 100) * 100));
@@ -52,12 +70,13 @@ function rank(url: string, formatHint?: string): number {
 
 /**
  * Collect the best self-hostable font file per `@font-face` rule, keyed (like images) by canonical
- * asset key, with parsed family/weight/style for createFontAsset. url()s are expected absolute.
+ * asset key, with parsed family/weight/style for createFontAsset. url()s are expected absolute. Faces that
+ * cover basic Latin come first, because the theme picks a family's FIRST file for its headings and body.
  */
 export function collectFontFaces(cssText: string): Map<string, CapturedAsset> {
   const refs = new Map<string, CapturedAsset>();
-  for (const face of cssText.matchAll(FACE_RE)) {
-    const block = face[1] ?? '';
+  const blocks = [...cssText.matchAll(FACE_RE)].map((face) => face[1] ?? '');
+  for (const block of [...blocks.filter(coversLatin), ...blocks.filter((b) => !coversLatin(b))]) {
     const family = FAMILY_RE.exec(block)?.[2]?.trim();
     if (!family) continue;
     const { weight, weightRange } = parseWeightSpec(WEIGHT_RE.exec(block)?.[1]);

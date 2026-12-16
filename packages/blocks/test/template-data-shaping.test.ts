@@ -313,3 +313,29 @@ describe('the helper registry', () => {
     }
   });
 });
+
+describe('a dotted field is a path', () => {
+  // `page.children` rows carry their own fields under `data`, so "newest first" is data.date. It used to read
+  // as one field literally named "data.date": every row missing, the order unchanged, and no error.
+  const NEWS = [
+    { title: 'old', data: { date: '2026-01-02', tags: ['a'] } },
+    { title: 'new', data: { date: '2026-09-01', tags: ['b'] } },
+    { title: 'undated', data: {} },
+  ];
+  const titles = (expr: string): string => each(expr, { rows: NEWS }, '[{{title}}]');
+
+  it('★ sw-sort orders by a nested field, missing values last', () => {
+    expect(titles("(sw-sort page.data.rows 'data.date' 'desc')")).toBe('[new][old][undated]');
+    expect(titles("(sw-sort page.data.rows 'data.date')")).toBe('[old][new][undated]');
+  });
+
+  it('sw-where filters by a nested field', () => {
+    expect(titles("(sw-where page.data.rows 'data.date' 'gte' '2026-06-01')")).toBe('[new]');
+  });
+
+  it('a field literally named with a dot still wins, and a path never reaches the prototype', () => {
+    const rows = [{ title: 'x', 'a.b': 1, a: { b: 2 } }];
+    expect(each("(sw-where page.data.rows 'a.b' 1)", { rows }, '[{{title}}]')).toBe('[x]');
+    expect(each("(sw-where page.data.rows 'constructor.name' 'Object')", { rows }, '[{{title}}]')).toBe('');
+  });
+});

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { signUp } from './helpers.js';
+import { expectPinnedFont, pinFont } from './pin-font.js';
 
 const stamp = Date.now();
 
@@ -10,6 +11,10 @@ const stamp = Date.now();
 // bottom corners, the page editor is the Content Editor and nothing else, and page rows trade their
 // action toolbar for the long-press menu. Unit tests cover WHICH parts mount; only a real browser can
 // answer whether the result actually fits on the screen.
+
+// These specs measure widths, and a width is only as stable as the font it is measured in (see pin-font.ts).
+test.beforeEach(({ page }) => pinFont(page));
+test.afterEach(({ page }) => expectPinnedFont(page));
 
 /**
  * ★ THE GUARD THAT MATTERS MOST. Horizontal overflow is the classic mobile regression: one element

@@ -95,6 +95,18 @@ describe('planSegments — a whole page', () => {
     expect(plan.segmentCount).toBe(2);
   });
 
+  it('★ `images` caps the images per call (one keeps a preview to a screen per viewport); the rest stays a call away', () => {
+    const one = planSegments(page(1920, 9450), { scale: 0.5, capHeight: vp.fullhd.capHeight, start: 1, images: 1 });
+    expect(one.images).toHaveLength(1);
+    expect(one.images[0]!.segments.map((s) => s.index)).toEqual([1]);
+    expect(one.segmentCount).toBeGreaterThan(1);
+    // Never more than the hard ceiling, never fewer than one, whatever is asked.
+    for (const [asked, want] of [[0, 1], [-3, 1], [99, MAX_IMAGES_PER_VIEWPORT], [Number.NaN, MAX_IMAGES_PER_VIEWPORT]] as const) {
+      const plan = planSegments(page(1920, 9450), { scale: 0.5, capHeight: vp.fullhd.capHeight, start: 1, images: asked });
+      expect(plan.images, String(asked)).toHaveLength(want);
+    }
+  });
+
   it('a nonsense start is read as the first segment', () => {
     for (const start of [0, -3, Number.NaN, 1.7]) {
       const plan = planSegments(page(1920, 3000), { scale: 0.5, capHeight: 12_000, start });

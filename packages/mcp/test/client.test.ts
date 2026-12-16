@@ -914,6 +914,21 @@ describe('SitewrightClient optimistic concurrency', () => {
     expect(ifMatchOf(fake.calls)).toBe('v1');
   });
 
+  it('★ getContentVersioned reports the version of ITS OWN response, never one remembered from an earlier read', async () => {
+    let body = JSON.stringify({ item: { id: 'home', title: 'Old' }, version: 'v1' });
+    const fake = fakeFetch(() => ({ status: 200, body }));
+    const client = new SitewrightClient('https://cms.test', async () => 'swk_tok', fake.impl);
+    client.primeScope(scope);
+    expect(await client.getContentVersioned('page', 'home')).toEqual({ item: { id: 'home', title: 'Old' }, version: 'v1' });
+    // A response without a version (an older server): no version, although v1 is still remembered for If-Match.
+    body = JSON.stringify({ item: { id: 'home', title: 'New' } });
+    expect(await client.getContentVersioned('page', 'home')).toEqual({ item: { id: 'home', title: 'New' } });
+    // An entry is read with its dataset.
+    body = JSON.stringify({ item: { id: 'e1' }, version: 'v9' });
+    expect(await client.getContentVersioned('entry', 'e1', 'team')).toEqual({ item: { id: 'e1' }, version: 'v9' });
+    expect(fake.calls.at(-1)!.input).toBe('https://cms.test/projects/p1/content/entry/e1?dataset=team');
+  });
+
   it('re-arms from the WRITE response, so a chain of writes needs no re-read', async () => {
     let n = 0;
     const fake = fakeFetch(() => ({ status: 200, body: JSON.stringify({ item: {}, version: `v${++n}` }) }));

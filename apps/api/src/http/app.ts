@@ -1667,13 +1667,17 @@ export interface ScreenshotUnavailable {
  * the SEGMENTED contract (`captures`); a request with neither is an older client and gets the one
  * whole-page image per viewport it always got (`screenshots`). Exported for its unit test.
  */
-export function previewCaptureRequest(q: { segment?: string; shotSelector?: string } | undefined): CaptureRequest | undefined {
+export function previewCaptureRequest(
+  q: { segment?: string; shotSelector?: string; images?: string } | undefined,
+): CaptureRequest | undefined {
   const rawSegment = q?.segment;
   const selector = typeof q?.shotSelector === 'string' ? q.shotSelector.trim() : undefined;
   if (rawSegment === undefined && !selector) return undefined;
   const n = Number(rawSegment ?? 1);
   const segment = Number.isInteger(n) && n >= 1 ? Math.min(n, SEGMENT_MAX) : 1;
-  return { segment, ...(selector ? { selector } : {}) };
+  // `images`: how many images per viewport (1 or 2). Anything else is ignored: the default stays.
+  const images = q?.images === '1' ? 1 : q?.images === '2' ? 2 : undefined;
+  return { segment, ...(selector ? { selector } : {}), ...(images ? { images } : {}) };
 }
 
 /**
@@ -1693,7 +1697,7 @@ async function previewScreenshots(
   | { shots?: Partial<Record<ViewportName, Shot>>; captures?: PreviewCapture[]; notes?: CaptureNote[]; unavailable?: ScreenshotUnavailable }
   | undefined
 > {
-  const q = req.query as { screenshot?: string; viewports?: string; segment?: string; shotSelector?: string } | undefined;
+  const q = req.query as { screenshot?: string; viewports?: string; segment?: string; shotSelector?: string; images?: string } | undefined;
   const want = String(q?.screenshot ?? '').toLowerCase();
   if (want !== '1' && want !== 'true') return undefined;
   const port = req.socket.localPort ?? (Number(process.env.PORT) || 80);

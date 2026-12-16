@@ -316,8 +316,12 @@ export function absolutizeInstanceUrls(value: unknown, origin: string, depth = 0
   return value;
 }
 
+/**
+ * A tool's result as text. JSON is COMPACT: the reader is a model, and indentation is tokens it pays for
+ * on every call without learning anything (a 94-page list_pages was 26% whitespace).
+ */
 function ok(value: unknown): ToolResult {
-  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
   return { content: [{ type: 'text', text }] };
 }
 
@@ -337,6 +341,162 @@ const ORDER_ID = IdSchema;
 export function orderForAgent(row: unknown): unknown {
   if (!isPlainRecord(row)) return row;
   return Object.fromEntries(Object.entries(row).filter(([k]) => !ORDER_FIELDS_WITHHELD.has(k)));
+}
+
+/** The authoring reference get_reference serves, by section. */
+const REFERENCE = { helpers: SW_HELPERS, directives: SW_DIRECTIVES, bindings: BINDING_NAMESPACES, loops: LOOP_VARIABLES } as const;
+type ReferenceSection = keyof typeof REFERENCE;
+const REFERENCE_ABOUT: Record<ReferenceSection, string> = {
+  helpers: 'the {{sw-*}} Handlebars helpers: syntax and what each does',
+  directives: 'the data-sw-* attributes that make an element editable in place',
+  bindings: 'the namespaces a template reads (company, website, page, dataset, nav …)',
+  loops: 'the variables inside {{#each}}',
+};
+
+/**
+ * What a plain get_reference call returns: every section with its size and the NAME of every entry. The
+ * whole reference is ~12k tokens and an agent usually needs two or three entries of it; the names are
+ * enough to ask for exactly those.
+ */
+function referenceIndex(): unknown {
+  return {
+    sections: (Object.keys(REFERENCE) as ReferenceSection[]).map((section) => {
+      // eslint-disable-next-line security/detect-object-injection -- a key of a constant
+      const entries: ReadonlyArray<{ name: string }> = REFERENCE[section];
+      // eslint-disable-next-line security/detect-object-injection -- a key of a constant
+      return { section, about: REFERENCE_ABOUT[section], count: entries.length, names: entries.map((e) => e.name) };
+    }),
+    next: 'Call get_reference again with name ("sw-icon, sw-url") for just those entries, section for one section, or section "all" for everything.',
+  };
+}
+
+/**
+ * Every spelling that finds one reference entry: its name as the index prints it, each half of a
+ * "this / @entry" pair, the two parts of "multilingual (i18n)", a loop variable with or without its "@",
+ * and a helper without its "sw-" prefix.
+ */
+function referenceAliases(name: string): Set<string> {
+  const full = name.toLowerCase().trim();
+  const out = new Set<string>([full]);
+  for (const part of full.split(/\s*\/\s*/)) {
+    const paren = /^(.*?)\s*\((.+)\)$/.exec(part);
+    for (const p of paren ? [paren[1]!, paren[2]!] : [part]) {
+      const t = p.trim();
+      if (!t) continue;
+      out.add(t);
+      if (t.startsWith('@')) out.add(t.slice(1));
+      if (t.startsWith('sw-')) out.add(t.slice(3));
+    }
+  }
+  return out;
+}
+
+const REFERENCE_SECTIONS = Object.keys(REFERENCE) as ReferenceSection[];
+const REFERENCE_ALIASES = new Map(
+  // eslint-disable-next-line security/detect-object-injection -- keys of a constant
+  REFERENCE_SECTIONS.flatMap((section) => REFERENCE[section].map((e) => [e, referenceAliases(e.name)] as const)),
+);
+const KNOWN_ALIASES = new Set([...REFERENCE_ALIASES.values()].flatMap((a) => [...a]));
+
+/**
+ * The names a `name` argument asks for. Comma-separated, and a chunk that is not itself a known name is
+ * split on spaces: "sw-icon sw-url" is two names, "multilingual (i18n)" (as the index prints it) is one.
+ */
+export function referenceNames(input: string): string[] {
+  const names = input
+    .split(',')
+    .map((c) => c.trim().toLowerCase())
+    .filter(Boolean)
+    .flatMap((c) => (KNOWN_ALIASES.has(c) ? [c] : c.split(/\s+/)));
+  return [...new Set(names)];
+}
+
+/**
+ * The entries `wanted` names, by section (all sections, or just `only`), plus the names nothing matched.
+ * A dotted name with no entry of its own ("page.nothing") falls back to its namespace ("page").
+ */
+function referenceEntries(wanted: readonly string[], only?: ReferenceSection): Record<string, unknown> {
+  const sections = only ? [only] : REFERENCE_SECTIONS;
+  const entries = sections.flatMap((section) =>
+    // eslint-disable-next-line security/detect-object-injection -- a key of a constant
+    REFERENCE[section].map((e) => ({ section, e, aliases: REFERENCE_ALIASES.get(e)! })),
+  );
+  const picked = new Set<object>();
+  const notFound: string[] = [];
+  for (const w of wanted) {
+    let hits = entries.filter((x) => x.aliases.has(w));
+    if (hits.length === 0 && w.includes('.')) {
+      const head = w.slice(0, w.indexOf('.'));
+      hits = entries.filter((x) => x.aliases.has(head) && !x.e.name.startsWith('sw-'));
+    }
+    if (hits.length === 0) notFound.push(w);
+    for (const h of hits) picked.add(h.e);
+  }
+  const out: Record<string, unknown> = {};
+  for (const section of sections) {
+    // eslint-disable-next-line security/detect-object-injection -- a key of a constant
+    const found = REFERENCE[section].filter((e) => picked.has(e));
+    // eslint-disable-next-line security/detect-object-injection -- a key of a constant
+    if (found.length > 0 || only) out[section] = found;
+  }
+  if (notFound.length > 0) out.notFound = notFound;
+  return out;
+}
+
+/**
+ * One page of an entity's history, as list_revisions answers it: newest first, `limit` rows older than
+ * `before` (a revision id), each cut to what an agent acts on. The author's user id is dropped: `by` is
+ * "you", the author's email, "scheduler" (a go-live or take-down nobody made), "agent", or "former member"
+ * (a person no longer in the project, so the API has no email for them).
+ */
+export function revisionPage(rows: readonly unknown[], limit: number, before?: string): unknown {
+  let start = 0;
+  if (before !== undefined) {
+    const at = rows.findIndex((r) => isPlainRecord(r) && r.id === before);
+    if (at < 0) throw new Error(`no revision "${before}" in this history — pass a \`next.before\` from an earlier reply`);
+    start = at + 1;
+  }
+  const slice = rows.slice(start, start + limit);
+  const revisions = slice.map((r) => {
+    if (!isPlainRecord(r)) return r;
+    const author = isPlainRecord(r.author) ? r.author : {};
+    const by =
+      author.scheduled === true
+        ? 'scheduler'
+        : author.isYou === true
+          ? 'you'
+          : typeof author.email === 'string' && author.email
+            ? author.email
+            : r.actor === 'user'
+              ? 'former member'
+              : r.actor;
+    return {
+      id: r.id,
+      op: r.op,
+      at: r.revisionAt,
+      ...(by !== undefined ? { by } : {}),
+      ...(typeof r.note === 'string' && r.note ? { note: r.note } : {}),
+    };
+  });
+  const last = slice.at(-1);
+  const more = start + limit < rows.length && isPlainRecord(last);
+  return { revisions, total: rows.length, ...(more ? { next: { before: last.id } } : {}) };
+}
+
+/**
+ * A generated asset as generate_image hands it back: without the LQIP `placeholder` (a data URI the agent
+ * cannot use) and without `generated.prompt`, which is the agent's own prompt, up to 2,000 characters of it.
+ */
+export function slimGeneratedAsset(item: unknown): unknown {
+  if (!isPlainRecord(item)) return item;
+  const rest: Record<string, unknown> = { ...item };
+  delete rest.placeholder;
+  if (isPlainRecord(rest.generated)) {
+    const generated: Record<string, unknown> = { ...rest.generated };
+    delete generated.prompt;
+    rest.generated = generated;
+  }
+  return rest;
 }
 
 /** Runs a tool body, turning an API error into an MCP tool error rather than throwing. */
@@ -798,21 +958,33 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'get_components',
     {
       description:
-        'The authoring contracts of the first-party interactive components (carousel, tabs, lightbox, modal, banner, form): markers, data-sw-part roles, config attributes, and copy-paste markup skeletons. Optionally filter by type or marker.',
-      inputSchema: { type: z.string().max(100).optional() },
+        'The authoring contracts of the first-party interactive components (carousel, tabs, lightbox, modal, banner, form …): markers, data-sw-part roles, config attributes, and copy-paste markup skeletons. Pass type (one or more, comma-separated, by name or marker) for just those, and fields (e.g. ["skeleton","attributes"]) to trim each entry. With no type it returns every component (~19k tokens).',
+      inputSchema: {
+        type: z.string().max(400).optional(),
+        fields: z.array(z.string().max(40)).max(20).optional().describe('Only these fields of each entry (type and marker always come back).'),
+      },
     },
-    ({ type }: { type?: string }) => {
-      if (type) {
-        const wanted = type.toLowerCase();
-        const entry = COMPONENT_CATALOG.find((c) => c.type.toLowerCase() === wanted || c.marker === wanted);
+    ({ type, fields }: { type?: string; fields?: string[] }) => {
+      const trim = (entry: (typeof COMPONENT_CATALOG)[number]): unknown => {
+        if (!fields?.length) return entry;
+        const keep = new Set(['type', 'marker', ...fields]);
+        return Object.fromEntries(Object.entries(entry).filter(([k]) => keep.has(k)));
+      };
+      // Deduplicated: a repeated name is one entry, not the same contract again and again.
+      const wanted = [...new Set(type?.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean) ?? [])];
+      if (wanted.length === 0) return ok({ components: COMPONENT_CATALOG.map(trim) });
+      const found = [];
+      for (const w of wanted) {
+        const entry = COMPONENT_CATALOG.find((c) => c.type.toLowerCase() === w || c.marker === w);
         if (!entry) {
           return toolError(
-            `Unknown component "${type}" — available: ${COMPONENT_CATALOG.map((c) => `${c.type} (${c.marker})`).join(', ')}.`,
+            `Unknown component "${w}" — available: ${COMPONENT_CATALOG.map((c) => `${c.type} (${c.marker})`).join(', ')}.`,
           );
         }
-        return ok(entry);
+        found.push(entry);
       }
-      return ok({ components: COMPONENT_CATALOG });
+      // One type is the entry itself, as it always was; several are a list.
+      return ok(found.length === 1 ? trim(found[0]!) : { components: found.map(trim) });
     },
   );
 
@@ -962,13 +1134,19 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'get_reference',
     {
       description:
-        'The authoring REFERENCE for writing a page `source`: the {{sw-*}} HELPERS, the data-sw-* editable DIRECTIVES, the BINDING namespaces (company / website / page / page.data / pages / dataset / item / nav …), and the {{#each}} LOOP VARIABLES. Derived from the live engine, so it always matches what ships. Optionally pass section = helpers | directives | bindings | loops.',
-      inputSchema: { section: z.enum(['helpers', 'directives', 'bindings', 'loops']).optional() },
+        'The authoring REFERENCE for writing a page `source`: the {{sw-*}} HELPERS, the data-sw-* editable DIRECTIVES, the BINDING namespaces (company / website / page / page.data / pages / dataset / item / nav …), and the {{#each}} LOOP VARIABLES. Derived from the live engine, so it always matches what ships. A plain call returns the INDEX (every name per section); then pass name ("sw-icon, sw-url") for just those entries, section (helpers | directives | bindings | loops) for one section, or section "all" for everything (~12k tokens).',
+      inputSchema: {
+        section: z.enum(['helpers', 'directives', 'bindings', 'loops', 'all']).optional(),
+        name: z.string().max(400).optional().describe('One or more entry names, comma- or space-separated; "icon" also finds sw-icon.'),
+      },
     },
-    ({ section }: { section?: 'helpers' | 'directives' | 'bindings' | 'loops' }) => {
-      const all = { helpers: SW_HELPERS, directives: SW_DIRECTIVES, bindings: BINDING_NAMESPACES, loops: LOOP_VARIABLES };
+    ({ section, name }: { section?: ReferenceSection | 'all'; name?: string }) => {
+      const wanted = name ? referenceNames(name) : [];
+      if (wanted.length > 0) return ok(referenceEntries(wanted, section === 'all' ? undefined : section));
+      if (section === 'all') return ok(REFERENCE);
       // eslint-disable-next-line security/detect-object-injection -- `section` is a validated enum key
-      return ok(section ? { [section]: all[section] } : all);
+      if (section) return ok({ [section]: REFERENCE[section] });
+      return ok(referenceIndex());
     },
   );
 
@@ -996,10 +1174,32 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'get_page',
     {
       description:
-        'Get one page by id. For code-first pages the design is in the `source` field. The response also carries `previewUrl` — a signed preview of this page that needs no login and works with no deploy target. It is ABSENT for a `status: "draft"` page, which the preview site does not render; use preview_page for those.',
-      inputSchema: { id: z.string() },
+        'Get one page by id. For code-first pages the design is in the `source` field. The response also carries `previewUrl` — a signed preview of this page that needs no login and works with no deploy target. It is ABSENT for a `status: "draft"` page, which the preview site does not render; use preview_page for those. ' +
+        'Cheaper reads: `fields` returns only those top-level fields (e.g. ["title","path","status"] skips the source); `knownVersion` (the `_version` of your last read) answers just {unchanged:true} when the page has not changed since.',
+      inputSchema: {
+        id: z.string(),
+        fields: z.array(z.string().max(40)).max(30).optional().describe('Only these top-level fields come back (plus id and _version).'),
+        knownVersion: z.string().max(100).optional().describe('The `_version` you last read; an unchanged page answers {unchanged:true}.'),
+      },
     },
-    gate(null, ({ id }) => client.getContent('page', id)),
+    gate(null, async ({ id, fields, knownVersion }: { id: string; fields?: string[]; knownVersion?: string }) => {
+      const { item, version } = await client.getContentVersioned('page', id);
+      const ownId = isPlainRecord(item) && typeof item.id === 'string' ? item.id : id;
+      const stamp = version !== undefined ? { _version: version } : {};
+      if (version !== undefined && knownVersion === version) return { id: ownId, ...stamp, unchanged: true };
+      if (!isPlainRecord(item)) return item;
+      if (fields?.length) {
+        const keep = new Set(['id', ...fields]);
+        // A field the page lacks is named, so a typo ("sorce") does not read as an empty page.
+        const missing = fields.filter((f) => !Object.hasOwn(item, f));
+        return {
+          ...Object.fromEntries(Object.entries(item).filter(([k]) => keep.has(k))),
+          ...stamp,
+          ...(missing.length > 0 ? { missingFields: missing } : {}),
+        };
+      }
+      return { ...item, ...stamp };
+    }),
   );
 
   server.registerTool(
@@ -1053,10 +1253,18 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'list_revisions',
     {
       description:
-        "List a content entity's revision history, newest first (id, op, who, when, note). Pair with restore_revision to roll back a bad edit. For an ENTRY also pass `dataset` (its owning dataset slug).",
-      inputSchema: { kind: GENERIC_KIND, id: z.string(), dataset: z.string().optional() },
+        "List a content entity's revision history, newest first: compact rows (id, op, at, by, note), 10 a page by default. `next.before` in the reply is the cursor for the next (older) page. Pair with restore_revision to roll back a bad edit. For an ENTRY also pass `dataset` (its owning dataset slug).",
+      inputSchema: {
+        kind: GENERIC_KIND,
+        id: z.string(),
+        dataset: z.string().optional(),
+        limit: z.number().int().min(1).max(100).optional().describe('Rows per page (default 10).'),
+        before: z.string().max(64).optional().describe('A revision id: list the revisions older than it (from `next.before`).'),
+      },
     },
-    gate('content:read', ({ kind, id, dataset }) => client.listRevisions(kind, id, dataset)),
+    gate('content:read', async ({ kind, id, dataset, limit, before }: { kind: string; id: string; dataset?: string; limit?: number; before?: string }) =>
+      revisionPage(await client.listRevisions(kind, id, dataset), limit ?? 10, before),
+    ),
   );
 
   server.registerTool(
@@ -1073,7 +1281,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'preview_page',
     {
       description:
-        `Render a (possibly unsaved) page and return screenshots so you can SEE how it looks — check layout, spacing, hierarchy, colour, imagery, and the responsive views, then iterate. Defaults to desktop + mobile at HALF resolution (readable, and a quarter of the pixels). A LONG page is never shrunk to fit: it comes back in SEGMENTS (about 2,700px of page each on desktop), at most two images per viewport per call starting from the top, and a phone-width page is tiled into side-by-side COLUMNS in one image (read left to right; the left column is the top). The reply says which segments you got out of how many — pass segment:3 (with viewports:["fullhd"] to skip the others) for the next part of the page. To inspect ONE part in detail (type, spacing, hairlines, a card), pass screenshotSelector:"section#pricing": only the FIRST matching element is captured, at up to full resolution, instead of the page. Pass viewports (any of: ${SCREENSHOT_VIEWPORT_NAMES.join(', ')}; the everyday words "desktop" and "phone" also work) to check specific breakpoints — e.g. all five for a full responsive sweep. Screenshots are token-heavy: preview at milestones, not after every small edit. Does not save. To preview a page you have ALREADY SAVED, pass only its id as page:{id:"home"} — the stored page is loaded and rendered, so you never resend its source. Works for DRAFT pages too (any status) — the way to inspect a draft, which has no previewUrl; never publish a throwaway page just to look at it. RENDERED HTML: includeHtml:true adds the markup with inline <style>/<script> bodies elided (the compiled stylesheet alone is 25k+ tokens); selector:"main" (or "#id", ".class", "section.hero", "header nav > a", "a, b" — tag/#id/.class/[attr]/[attr="v"]/[class~="md:flex"] with descendant and ">" combinators; escape a Tailwind ":" or "/" in a class, ".md\\:flex") returns only the matching elements' HTML (it does not crop the screenshot — that is screenshotSelector); screenshot:false skips the images when you only need the HTML; fullHtml:true returns the untouched document. The <head> SEO tags (canonical, hreflang) are NOT rendered here — check those on the page's previewUrl.`,
+        `Render a (possibly unsaved) page and return screenshots so you can SEE how it looks — check layout, spacing, hierarchy, colour, imagery, and the responsive views, then iterate. Defaults to desktop + mobile at HALF resolution (readable, and a quarter of the pixels). A LONG page is never shrunk to fit: it comes back in SEGMENTS (about 2,700px of page each on desktop), ONE image per viewport per call starting from the top (images:2 for two; each image costs ~1,500 tokens), and a phone-width page is tiled into side-by-side COLUMNS in one image (read left to right; the left column is the top). The reply says which segments you got out of how many — pass segment:3 (with viewports:["fullhd"] to skip the others) for the next part of the page. To inspect ONE part in detail (type, spacing, hairlines, a card), pass screenshotSelector:"section#pricing": only the FIRST matching element is captured, at up to full resolution, instead of the page. Pass viewports (any of: ${SCREENSHOT_VIEWPORT_NAMES.join(', ')}; the everyday words "desktop" and "phone" also work) to check specific breakpoints — e.g. all five for a full responsive sweep. Screenshots are token-heavy: preview at milestones, not after every small edit. Does not save. To preview a page you have ALREADY SAVED, pass only its id as page:{id:"home"} — the stored page is loaded and rendered, so you never resend its source. Works for DRAFT pages too (any status) — the way to inspect a draft, which has no previewUrl; never publish a throwaway page just to look at it. RENDERED HTML: includeHtml:true adds the markup with inline <style>/<script> bodies elided (the compiled stylesheet alone is 25k+ tokens); selector:"main" (or "#id", ".class", "section.hero", "header nav > a", "a, b" — tag/#id/.class/[attr]/[attr="v"]/[class~="md:flex"] with descendant and ">" combinators; escape a Tailwind ":" or "/" in a class, ".md\\:flex") returns only the matching elements' HTML (it does not crop the screenshot — that is screenshotSelector); screenshot:false skips the images when you only need the HTML; fullHtml:true returns the untouched document. The <head> SEO tags (canonical, hreflang) are NOT rendered here — check those on the page's previewUrl.`,
       inputSchema: {
         // A SAVED page may be named by id alone — the route loads the stored page and renders it. The
         // description has promised that since the stored-page fallback landed; the schema still demanded
@@ -1099,6 +1307,13 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
           .max(200)
           .optional()
           .describe('Capture only the FIRST element matching this CSS selector, at up to full resolution, instead of the whole page.'),
+        images: z
+          .number()
+          .int()
+          .min(1)
+          .max(2)
+          .optional()
+          .describe('Images per viewport, 1 (default) or 2. Each is ~1,500 tokens; the reply says what the next segment is.'),
       },
     },
     async ({
@@ -1110,6 +1325,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
       viewports,
       segment,
       screenshotSelector,
+      images,
     }: {
       page: unknown;
       includeHtml?: boolean;
@@ -1119,11 +1335,13 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
       viewports?: ScreenshotViewportName[];
       segment?: number;
       screenshotSelector?: string;
+      images?: number;
     }): Promise<ToolResult> => {
       if (!holder.scope) {
         return toolError('Not connected. Use the `login` tool, approve in your browser, then retry this action.');
       }
       const capture = screenshot !== false;
+      const perViewport = images ?? 1;
       const includeHtml = wantHtml === true || selector !== undefined || fullHtml === true || !capture;
       // Validate the selector BEFORE rendering, so a typo costs nothing.
       if (selector !== undefined) {
@@ -1153,12 +1371,20 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
           ...(capture && viewports?.length ? { viewports: viewports.join(',') } : {}),
           ...(capture ? { segment: segment ?? 1 } : {}),
           ...(capture && screenshotSelector !== undefined ? { selector: screenshotSelector } : {}),
+          ...(capture ? { images: perViewport } : {}),
         });
         if (!capture) return { content: [{ type: 'text', text: htmlFor(res.html) }] };
         const shots = Object.entries(res.screenshots ?? {}).filter(([, s]) => s) as Array<
           [string, NonNullable<PreviewResult['screenshots']>[ScreenshotViewportName]]
         >;
-        const captures = res.captures ?? [];
+        // At most `perViewport` images per viewport, even from an older server that ignores `images`. The
+        // summary is worked out from the captures kept, so it names the next segment to ask for.
+        const kept = new Map<string, number>();
+        const captures = (res.captures ?? []).filter((c) => {
+          const n = (kept.get(c.viewport) ?? 0) + 1;
+          kept.set(c.viewport, n);
+          return n <= perViewport;
+        });
         const notes = res.captureNotes ?? [];
         const judge = `Look at the screenshot(s) below and judge it like a designer: does it carry the art direction you chose, or could it be any business's template? Then type hierarchy, spacing, colour balance, real imagery and the mobile view — refine until it reads as finished work made for this client.${includeHtml ? '' : ' (Pass includeHtml:true to also get the HTML source.)'}`;
         const content: ContentBlock[] = [];
@@ -2302,7 +2528,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
       if (refusal) return refusal;
       try {
         const res = await client.generateImage(args);
-        const content: ContentBlock[] = [{ type: 'text', text: JSON.stringify(absolutizeInstanceUrls({ item: res.item, generation: res.generation }, client.publicOrigin), null, 2) }];
+        const content: ContentBlock[] = [{ type: 'text', text: JSON.stringify(absolutizeInstanceUrls({ item: slimGeneratedAsset(res.item), generation: res.generation }, client.publicOrigin)) }];
         if (res.preview) content.push({ type: 'image', data: res.preview.base64, mimeType: res.preview.mimeType });
         return { content };
       } catch (err) {

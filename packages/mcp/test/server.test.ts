@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createSitewrightMcpServer, normalizePutData, parseJsonText, absolutizeInstanceUrls } from '../src/server.js';
+import { createSitewrightMcpServer, normalizePutData, parseJsonText, absolutizeInstanceUrls, revisionPage } from '../src/server.js';
 import { SitewrightApiError, type Scope, type SitewrightClient } from '../src/client.js';
 import type { BridgeAuth } from '../src/auth.js';
 import { MCP_TOOL_CATALOG, DEFAULT_AGENT_INSTRUCTIONS, GUIDE_TOPICS, AGENT_GUIDES } from '@sitewright/schema';
@@ -11,7 +11,7 @@ const page = { id: 'home', path: '', title: 'Home' };
 const ALL_CAPS: Scope = { projectId: 'p', role: 'admin', capabilities: ['content:read', 'content:write', 'publish'] };
 
 function fakeClient(overrides: Partial<Record<keyof SitewrightClient, unknown>> = {}) {
-  return {
+  const client = {
     introspect: vi.fn(async () => ALL_CAPS),
     listContent: vi.fn(async () => [page]),
     getContent: vi.fn(async () => page),
@@ -145,7 +145,7 @@ function fakeClient(overrides: Partial<Record<keyof SitewrightClient, unknown>> 
     importStock: vi.fn(async () => ({ id: 'asset1', url: '/media/p/asset1/x.jpg' })),
     imageGeneration: vi.fn(async () => ({ enabled: true, available: true, canSwitch: false, models: {}, today: { draft: { used: 1, limit: 40 }, final: { used: 0, limit: 10 } } })),
     generateImage: vi.fn(async () => ({
-      item: { id: 'gen1', kind: 'image', url: '/media/p/gen1/ai-x.png', generated: { provider: 'cloudflare', model: 'm', quality: 'draft', prompt: 'x', createdAt: '2026-12-13T10:00:00.000Z' } },
+      item: { id: 'gen1', kind: 'image', url: '/media/p/gen1/ai-x.png', placeholder: 'data:image/webp;base64,UklGRjwAAABXRUJQ', generated: { provider: 'cloudflare', model: 'm', quality: 'draft', prompt: 'x'.repeat(900), createdAt: '2026-12-13T10:00:00.000Z' } },
       generation: { ref: 'cloudflare:m', label: 'M', quality: 'draft', width: 1024, height: 1024, remaining: { draft: 39, final: 10 } },
       preview: { mimeType: 'image/webp', base64: 'UklGRg==' },
     })),
@@ -172,6 +172,13 @@ function fakeClient(overrides: Partial<Record<keyof SitewrightClient, unknown>> 
     renameDataset: vi.fn(async () => ({ oldSlug: 'items', newSlug: 'features', cascaded: true, entriesUpdated: 2, pagesUpdated: 1, templatesUpdated: 0, referencesUpdated: 0 })),
     ...overrides,
   } as unknown as SitewrightClient & Record<string, ReturnType<typeof vi.fn>>;
+  // get_page reads through getContentVersioned; by default it wraps getContent (overridden or not) at v7.
+  if (!('getContentVersioned' in overrides)) {
+    const c = client as unknown as Record<string, (...a: unknown[]) => unknown>;
+    const read = c.getContent!;
+    c.getContentVersioned = vi.fn(async (...a: unknown[]) => ({ item: await read(...a), version: 'v7' }));
+  }
+  return client;
 }
 
 function fakeAuth(overrides: Partial<BridgeAuth> = {}): BridgeAuth {
@@ -307,6 +314,39 @@ describe('createSitewrightMcpServer — capability gating (call-time, not tool-h
     expect(callsOf(reader).importStock).not.toHaveBeenCalled();
   });
 
+  it('★ list_revisions answers ten compact rows a page, newest first, with a cursor to the next page', async () => {
+    const rows = Array.from({ length: 23 }, (_, i) => ({
+      id: `rev${23 - i}`,
+      op: i === 22 ? 'create' : 'put',
+      actor: 'agent',
+      note: i === 0 ? 'retitled' : null,
+      revisionAt: `2026-12-16T12:${String(59 - i).padStart(2, '0')}:00.000Z`,
+      author: { userId: 'u1', email: i % 2 ? 'ann@example.com' : null, isYou: i === 0 },
+    }));
+    const client = fakeClient({ listRevisions: vi.fn(async () => rows) });
+    const mcp = await connect(client, readScope);
+    type Page = { revisions: Array<Record<string, unknown>>; total: number; next?: { before: string } };
+
+    const first = JSON.parse(text(await mcp.callTool({ name: 'list_revisions', arguments: { kind: 'page', id: 'home' } }))) as Page;
+    expect(first.total).toBe(23);
+    expect(first.revisions).toHaveLength(10);
+    // Compact: who and when, never the author's internal ids.
+    expect(first.revisions[0]).toEqual({ id: 'rev23', op: 'put', at: '2026-12-16T12:59:00.000Z', by: 'you', note: 'retitled' });
+    expect(first.revisions[1]).toEqual({ id: 'rev22', op: 'put', at: '2026-12-16T12:58:00.000Z', by: 'ann@example.com' });
+    expect(first.revisions[2]).toEqual({ id: 'rev21', op: 'put', at: '2026-12-16T12:57:00.000Z', by: 'agent' });
+    expect(first.next).toEqual({ before: 'rev14' });
+
+    const last = JSON.parse(
+      text(await mcp.callTool({ name: 'list_revisions', arguments: { kind: 'page', id: 'home', before: 'rev4', limit: 50 } })),
+    ) as Page;
+    expect(last.revisions.map((r) => r.id)).toEqual(['rev3', 'rev2', 'rev1']);
+    expect(last.next).toBeUndefined();
+
+    const unknown = await mcp.callTool({ name: 'list_revisions', arguments: { kind: 'page', id: 'home', before: 'gone' } });
+    expect(unknown.isError).toBe(true);
+    expect(text(unknown)).toMatch(/no revision "gone"/);
+  });
+
   it('list_revisions is read-capable; restore_revision needs content:write and forwards', async () => {
     const reader = fakeClient();
     const r = await connect(reader, readScope);
@@ -404,10 +444,50 @@ describe('createSitewrightMcpServer — on-demand guides', () => {
     expect(shop).toContain(AGENT_GUIDES.shop.body.trim());
   });
 
-  it('get_reference returns the authoring vocabulary (no auth); a section filters it', async () => {
+  it('★ get_reference answers with an INDEX by default (no auth): each section, its size and every name', async () => {
     const mcp = await connect(fakeClient(), null);
     expect(await toolNames(mcp)).toContain('get_reference');
-    const all = JSON.parse(text(await mcp.callTool({ name: 'get_reference', arguments: {} }))) as {
+    const raw = text(await mcp.callTool({ name: 'get_reference', arguments: {} }));
+    const index = JSON.parse(raw) as { sections: Array<{ section: string; count: number; names: string[] }>; next: string };
+    expect(index.sections.map((s) => s.section)).toEqual(['helpers', 'directives', 'bindings', 'loops']);
+    const helpers = index.sections[0]!;
+    expect(helpers.names).toContain('sw-icon');
+    expect(helpers.count).toBe(helpers.names.length);
+    expect(index.next).toMatch(/section/);
+    // The point of it: the index is a fraction of the whole reference.
+    const all = text(await mcp.callTool({ name: 'get_reference', arguments: { section: 'all' } }));
+    expect(raw.length * 8).toBeLessThan(all.length);
+  });
+
+  it('★ every name the get_reference index prints finds exactly its own entry when passed back as `name`', async () => {
+    const mcp = await connect(fakeClient(), null);
+    const index = JSON.parse(text(await mcp.callTool({ name: 'get_reference', arguments: {} }))) as {
+      sections: Array<{ section: string; names: string[] }>;
+    };
+    for (const { section, names } of index.sections) {
+      for (const n of names) {
+        const res = JSON.parse(text(await mcp.callTool({ name: 'get_reference', arguments: { name: n } }))) as Record<
+          string,
+          Array<{ name: string }> | string[] | undefined
+        >;
+        expect(res.notFound, n).toBeUndefined();
+        expect((res[section] as Array<{ name: string }>).map((e) => e.name), n).toContain(n);
+      }
+    }
+    // Exact beats the namespace fallback; an unknown dotted name falls back to its namespace.
+    const exact = JSON.parse(text(await mcp.callTool({ name: 'get_reference', arguments: { name: 'page.children' } }))) as {
+      bindings: Array<{ name: string }>;
+    };
+    expect(exact.bindings.map((b) => b.name)).toEqual(['page.children']);
+    const fallback = JSON.parse(text(await mcp.callTool({ name: 'get_reference', arguments: { name: 'page.nothing' } }))) as {
+      bindings: Array<{ name: string }>;
+    };
+    expect(fallback.bindings.map((b) => b.name)).toEqual(['page']);
+  });
+
+  it('get_reference section:"all" is the whole reference, as a plain call used to be', async () => {
+    const mcp = await connect(fakeClient(), null);
+    const all = JSON.parse(text(await mcp.callTool({ name: 'get_reference', arguments: { section: 'all' } }))) as {
       helpers: Array<{ name: string }>;
       directives: unknown[];
       bindings: unknown[];
@@ -419,6 +499,61 @@ describe('createSitewrightMcpServer — on-demand guides', () => {
     expect(all.loops.length).toBeGreaterThan(0);
     const helpersOnly = JSON.parse(text(await mcp.callTool({ name: 'get_reference', arguments: { section: 'helpers' } }))) as Record<string, unknown>;
     expect(Object.keys(helpersOnly)).toEqual(['helpers']);
+  });
+
+  it('get_reference name: returns just the entries asked for, across sections, and names what it did not find', async () => {
+    const mcp = await connect(fakeClient(), null);
+    const res = JSON.parse(
+      text(await mcp.callTool({ name: 'get_reference', arguments: { name: 'sw-icon, url company nope' } })),
+    ) as { helpers?: Array<{ name: string }>; bindings?: Array<{ name: string }>; notFound?: string[] };
+    expect(res.helpers?.map((h) => h.name).sort()).toEqual(['sw-icon', 'sw-url']); // `url` finds sw-url
+    expect(res.bindings?.map((b) => b.name)).toEqual(['company']);
+    expect(res.notFound).toEqual(['nope']);
+    // Two names for one entry: both found, the entry once.
+    const twice = JSON.parse(text(await mcp.callTool({ name: 'get_reference', arguments: { name: 'sw-icon icon' } }))) as {
+      helpers?: unknown[];
+      notFound?: string[];
+    };
+    expect(twice.helpers).toHaveLength(1);
+    expect(twice.notFound).toBeUndefined();
+    // Narrowed to a section, a name elsewhere is not found there.
+    const inSection = JSON.parse(
+      text(await mcp.callTool({ name: 'get_reference', arguments: { section: 'directives', name: 'sw-icon' } })),
+    ) as { directives: unknown[]; notFound?: string[] };
+    expect(inSection.directives).toEqual([]);
+    expect(inSection.notFound).toEqual(['sw-icon']);
+  });
+
+  it('get_components: one type is that entry; several are a list; `fields` trims each entry to what is asked', async () => {
+    const mcp = await connect(fakeClient(), null);
+    const one = JSON.parse(text(await mcp.callTool({ name: 'get_components', arguments: { type: 'tabs' } }))) as { type: string };
+    expect(one.type).toBe('Tabs');
+
+    const two = JSON.parse(text(await mcp.callTool({ name: 'get_components', arguments: { type: 'carousel, shader-bg' } }))) as {
+      components: Array<{ type: string }>;
+    };
+    // By name or by marker.
+    expect(two.components.map((c) => c.type)).toEqual(['Carousel', 'ShaderBg']);
+    const repeated = JSON.parse(text(await mcp.callTool({ name: 'get_components', arguments: { type: 'form, form, Form' } }))) as {
+      type: string;
+    };
+    expect(repeated.type).toBe('Form'); // once, as the bare entry
+
+    const trimmed = JSON.parse(
+      text(await mcp.callTool({ name: 'get_components', arguments: { type: 'carousel', fields: ['skeleton', 'attributes'] } })),
+    ) as Record<string, unknown>;
+    expect(Object.keys(trimmed).sort()).toEqual(['attributes', 'marker', 'skeleton', 'type']);
+
+    const unknown = await mcp.callTool({ name: 'get_components', arguments: { type: 'tabs, nope' } });
+    expect(unknown.isError).toBe(true);
+    expect(text(unknown)).toMatch(/Unknown component "nope"/);
+
+    // No type: the whole catalog, as before (trimmed by `fields` when given).
+    const all = JSON.parse(text(await mcp.callTool({ name: 'get_components', arguments: { fields: ['summary'] } }))) as {
+      components: Array<Record<string, unknown>>;
+    };
+    expect(all.components.length).toBeGreaterThan(5);
+    expect(Object.keys(all.components[0]!).sort()).toEqual(['marker', 'summary', 'type']);
   });
 
   it('search_icons finds Phosphor names for one OR MANY terms (no auth); empty query errors', async () => {
@@ -1028,7 +1163,7 @@ describe('createSitewrightMcpServer — media tools', () => {
     expect(res.isError).toBeFalsy();
     expect(callsOf(deleter).deleteMediaBulk).toHaveBeenCalledWith(['m1', 'm2']);
     // The id that did NOT go reaches the agent — a partial result is never reported as a clean sweep.
-    expect(text(res)).toContain('"requested": 2');
+    expect(text(res)).toContain('"requested":2');
     expect(text(res)).toContain('media not found');
   });
 
@@ -1146,7 +1281,7 @@ describe('createSitewrightMcpServer — media tools', () => {
     const res = await w.callTool({ name: 'select_google_font', arguments: { family: 'Inter', weights: [400, 700] } });
     expect(res.isError).toBeFalsy();
     expect(callsOf(writer).selectGoogleFont).toHaveBeenCalledWith('Inter', [400, 700], undefined);
-    expect(text(res)).toContain('"source": "google"');
+    expect(text(res)).toContain('"source":"google"');
 
     await w.callTool({ name: 'select_google_font', arguments: { family: 'Inter', weights: [400], folder: 'Brand' } });
     expect(callsOf(writer).selectGoogleFont).toHaveBeenLastCalledWith('Inter', [400], 'Brand');
@@ -1200,7 +1335,7 @@ describe('createSitewrightMcpServer — media tools', () => {
 describe('createSitewrightMcpServer — lazy auth', () => {
   it('boots unauthenticated: get_scope reports authenticated:false + a login hint', async () => {
     const res = await (await connect(fakeClient(), null)).callTool({ name: 'get_scope', arguments: {} });
-    expect(text(res)).toContain('"authenticated": false');
+    expect(text(res)).toContain('"authenticated":false');
     expect(text(res)).toMatch(/login/);
   });
 
@@ -1240,18 +1375,18 @@ describe('createSitewrightMcpServer — lazy auth', () => {
     await mcp.callTool({ name: 'login', arguments: {} });
     await new Promise((r) => setTimeout(r, 0)); // let the rejection settle
     const scope = text(await mcp.callTool({ name: 'get_scope', arguments: {} }));
-    expect(scope).toContain('"login_status": "failed"');
+    expect(scope).toContain('"login_status":"failed"');
     expect(scope).toContain('access_denied');
   });
 
   it('after approval, login re-introspects so the agent becomes connected', async () => {
     const client = fakeClient({ introspect: vi.fn(async () => writeScope) });
     const mcp = await connect(client, null, fakeAuth({ beginLogin: async () => ({ verificationUrl: 'u', userCode: 'c', expiresIn: 600, completion: Promise.resolve() }) }));
-    expect(text(await mcp.callTool({ name: 'get_scope', arguments: {} }))).toContain('"authenticated": false');
+    expect(text(await mcp.callTool({ name: 'get_scope', arguments: {} }))).toContain('"authenticated":false');
     await mcp.callTool({ name: 'login', arguments: {} });
     await new Promise((r) => setTimeout(r, 0)); // let the background introspect microtask run
     const after = text(await mcp.callTool({ name: 'get_scope', arguments: {} }));
-    expect(after).toContain('"authenticated": true');
+    expect(after).toContain('"authenticated":true');
     expect(callsOf(client).introspect).toHaveBeenCalled();
   });
 
@@ -1259,7 +1394,7 @@ describe('createSitewrightMcpServer — lazy auth', () => {
     const begin = vi.fn(async () => ({ verificationUrl: 'https://cms.test/dev2', userCode: 'SWCH-0001', expiresIn: 600, completion: Promise.resolve() }));
     const res = await (await connect(fakeClient(), writeScope, fakeAuth({ beginLogin: begin }))).callTool({ name: 'switch_project', arguments: {} });
     expect(begin).toHaveBeenCalledTimes(1);
-    expect(text(res)).toContain('"status": "awaiting_approval"');
+    expect(text(res)).toContain('"status":"awaiting_approval"');
     expect(text(res)).toContain('https://cms.test/dev2');
     expect(text(res)).toMatch(/pick the project to switch to/i);
   });
@@ -1591,6 +1726,9 @@ describe('createSitewrightMcpServer — stock over MCP', () => {
     const blocks = res.content as Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
     expect(JSON.parse(blocks[0]!.text!)).toMatchObject({ item: { id: 'gen1', generated: { quality: 'draft' } }, generation: { remaining: { draft: 39 } } });
     expect(blocks[0]!.text).not.toContain('UklGRg'); // the preview travels once, as the image
+    // Nothing the agent already has, or cannot use: its own prompt back, or the blurred placeholder.
+    expect(blocks[0]!.text).not.toContain('xxxxxxxx');
+    expect(blocks[0]!.text).not.toContain('placeholder');
     expect(blocks[1]).toEqual({ type: 'image', data: 'UklGRg==', mimeType: 'image/webp' });
   });
 
@@ -1622,7 +1760,7 @@ describe('createSitewrightMcpServer — built-in statistics', () => {
     const call = (client as unknown as Record<string, ReturnType<typeof vi.fn>>).siteStats!.mock.calls[0]![0] as { from: string; to: string };
     expect(call.to).toBe(new Date().toISOString().slice(0, 10));
     expect((Date.parse(call.to) - Date.parse(call.from)) / 86_400_000).toBe(29);
-    expect((res.content as Array<{ text: string }>)[0]!.text).toContain('"visitors": 5');
+    expect((res.content as Array<{ text: string }>)[0]!.text).toContain('"visitors":5');
     expect(res.isError).toBeFalsy();
   });
 
@@ -1850,8 +1988,67 @@ describe('createSitewrightMcpServer — tool wiring', () => {
     const mcp = await connect(client, readScope);
     const res = await mcp.callTool({ name: 'get_page', arguments: { id: 'home' } });
     expect((client as unknown as Record<string, ReturnType<typeof vi.fn>>).getContent).toHaveBeenCalledWith('page', 'home');
-    expect((res.content as Array<{ text: string }>)[0]!.text).toContain('"title": "Home"');
+    expect((res.content as Array<{ text: string }>)[0]!.text).toContain('"title":"Home"');
     expect(res.isError).toBeFalsy();
+  });
+
+  it('★ get_page carries `_version`, returns only `fields` when asked, and skips an unchanged body on `knownVersion`', async () => {
+    const big = { id: 'home', path: '', title: 'Home', status: 'published', source: 'x'.repeat(5000), data: { a: 1 } };
+    const client = fakeClient({ getContent: vi.fn(async () => big) });
+    const mcp = await connect(client, readScope);
+
+    const whole = JSON.parse(text(await mcp.callTool({ name: 'get_page', arguments: { id: 'home' } }))) as Record<string, unknown>;
+    expect(whole._version).toBe('v7');
+    expect(whole.source).toBe(big.source);
+
+    const meta = JSON.parse(
+      text(await mcp.callTool({ name: 'get_page', arguments: { id: 'home', fields: ['title', 'status', 'nope'] } })),
+    ) as Record<string, unknown>;
+    expect(meta).toEqual({ id: 'home', title: 'Home', status: 'published', _version: 'v7', missingFields: ['nope'] });
+
+    const same = JSON.parse(text(await mcp.callTool({ name: 'get_page', arguments: { id: 'home', knownVersion: 'v7' } })));
+    expect(same).toEqual({ id: 'home', _version: 'v7', unchanged: true });
+
+    // A stale version gets the page, as if no version had been passed.
+    const stale = JSON.parse(text(await mcp.callTool({ name: 'get_page', arguments: { id: 'home', knownVersion: 'v6' } }))) as Record<string, unknown>;
+    expect(stale.source).toBe(big.source);
+  });
+
+  it('get_page without a known version (an older server) never claims a page is unchanged', async () => {
+    const client = fakeClient({ getContentVersioned: vi.fn(async () => ({ item: page })) });
+    const mcp = await connect(client, readScope);
+    const res = JSON.parse(text(await mcp.callTool({ name: 'get_page', arguments: { id: 'home', knownVersion: 'v7' } }))) as Record<string, unknown>;
+    expect(res.title).toBe('Home');
+    expect('_version' in res).toBe(false);
+  });
+
+  it('get_page names a requested field the page does not have', async () => {
+    const mcp = await connect(fakeClient(), readScope);
+    const res = JSON.parse(text(await mcp.callTool({ name: 'get_page', arguments: { id: 'home', fields: ['title', 'sorce'] } }))) as Record<string, unknown>;
+    expect(res).toEqual({ id: 'home', title: 'Home', _version: 'v7', missingFields: ['sorce'] });
+  });
+
+  it('revisionPage: edges of the window and who made each revision', () => {
+    const rows = ['r5', 'r4', 'r3', 'r2', 'r1'].map((id) => ({ id, op: 'put', revisionAt: 1, actor: 'user', author: { email: 'a@b.c' } }));
+    type Page = { revisions: Array<{ id: string; by?: string }>; total: number; next?: { before: string } };
+    const ids = (p: unknown) => (p as Page).revisions.map((r) => r.id);
+    // limit exactly the rest: no next
+    expect(revisionPage(rows, 3, 'r4')).toMatchObject({ total: 5 });
+    expect((revisionPage(rows, 3, 'r4') as Page).next).toBeUndefined();
+    expect(ids(revisionPage(rows, 3, 'r4'))).toEqual(['r3', 'r2', 'r1']);
+    // limit beyond the history, the last row as cursor, an empty history
+    expect(ids(revisionPage(rows, 100))).toHaveLength(5);
+    expect(revisionPage(rows, 10, 'r1')).toEqual({ revisions: [], total: 5 });
+    expect(revisionPage([], 10)).toEqual({ revisions: [], total: 0 });
+    expect(() => revisionPage(rows, 10, 'gone')).toThrow(/no revision "gone"/);
+    // by
+    const by = (author: Record<string, unknown>, actor = 'user') =>
+      (revisionPage([{ id: 'x', op: 'put', revisionAt: 1, actor, author }], 1) as Page).revisions[0]!.by;
+    expect(by({ scheduled: true, email: null, isYou: false })).toBe('scheduler');
+    expect(by({ isYou: true, email: 'me@x.y' })).toBe('you');
+    expect(by({ email: 'a@b.c' })).toBe('a@b.c');
+    expect(by({ email: null }, 'agent')).toBe('agent');
+    expect(by({ email: null })).toBe('former member');
   });
 
   it('put_page writes via the client using page.id', async () => {
@@ -2143,7 +2340,7 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     const mcp = await connect(fakeClient(), readScope);
     const res = await mcp.callTool({ name: 'get_scope', arguments: {} });
     expect(res.isError).toBeFalsy();
-    expect(text(res)).toContain('"projectId": "p"');
+    expect(text(res)).toContain('"projectId":"p"');
   });
 
   it('list_pages forwards to listContent(page)', async () => {
@@ -2177,7 +2374,7 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     const client = fakeClient(); // fake preview returns { html, token } — no screenshots
     const res = await (await connect(client, readScope)).callTool({ name: 'preview_page', arguments: { page } });
     // `segment` always rides along with a capture — it is what asks for the segmented contract.
-    expect(calls(client).preview).toHaveBeenCalledWith(page, { screenshot: true, segment: 1 });
+    expect(calls(client).preview).toHaveBeenCalledWith(page, { screenshot: true, segment: 1, images: 1 });
     const texts = (res.content as Array<{ type: string; text?: string }>).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
     // No screenshots AND no reason from the server → the fallback is unchanged: say so, and hand
     // back the HTML, because there is nothing better to offer. (When the server DOES give a reason,
@@ -2229,9 +2426,9 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     });
     const res = await (await connect(client, readScope)).callTool({
       name: 'preview_page',
-      arguments: { page, segment: 3, viewports: ['desktop', 'phone'], screenshotSelector: 'main' },
+      arguments: { page, segment: 3, viewports: ['desktop', 'phone'], screenshotSelector: 'main', images: 2 },
     });
-    expect(calls(client).preview).toHaveBeenCalledWith(page, { screenshot: true, viewports: 'fullhd,mobile', segment: 3, selector: 'main' });
+    expect(calls(client).preview).toHaveBeenCalledWith(page, { screenshot: true, viewports: 'fullhd,mobile', segment: 3, selector: 'main', images: 2 });
     const blocks = res.content as Array<{ type: string; text?: string; data?: string }>;
     expect(blocks.filter((b) => b.type === 'image').map((b) => b.data)).toEqual(['S3', 'S4']);
     const texts = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
@@ -2239,6 +2436,32 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     expect(texts).toContain('— fullhd · segment 4 of 4 (y 8,124–9,450) —');
     expect(texts).toContain('mobile: there is no segment 3');
     expect(texts).not.toContain('<html>SRC</html>'); // not asked for
+  });
+
+  it('★ preview_page shows ONE image per viewport by default — the next segment is a call away, and it says so', async () => {
+    // An older server ignores `images` and sends two segments; the tool still shows one.
+    const seg = (index: number, top: number, bottom: number) => ({
+      viewport: 'fullhd' as const,
+      kind: 'page' as const,
+      base64: `S${index}`,
+      mimeType: 'image/jpeg',
+      width: 960,
+      height: 1354,
+      scale: 0.5,
+      segments: [{ index, top, bottom }],
+      segmentCount: 4,
+      totalHeight: 9450,
+    });
+    const client = fakeClient({
+      preview: vi.fn(async () => ({ html: '<html></html>', token: 'tok', captures: [seg(1, 0, 2708), seg(2, 2708, 5416)] })),
+    });
+    const res = await (await connect(client, readScope)).callTool({ name: 'preview_page', arguments: { page } });
+    expect(calls(client).preview).toHaveBeenCalledWith(page, { screenshot: true, segment: 1, images: 1 });
+    const blocks = res.content as Array<{ type: string; text?: string; data?: string }>;
+    expect(blocks.filter((b) => b.type === 'image').map((b) => b.data)).toEqual(['S1']);
+    const texts = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+    expect(texts).toContain('segment 1 of 4');
+    expect(texts).toContain('More below: call again with segment:2');
   });
 
   it('preview_page with only NOTES (a selector that matched nothing) explains, and does not dump the page', async () => {
@@ -2365,8 +2588,8 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     const res = await mcp.callTool({ name: 'delete_content_bulk', arguments: { kind: 'dataset', ids: ['x', 'y'] } });
     expect(calls(client).deleteContentBulk).toHaveBeenCalledWith('dataset', ['x', 'y'], undefined);
     // The partial-success report reaches the agent, so it can see what did NOT go.
-    expect(text(res)).toContain('"requested": 2');
-    expect(text(res)).toContain('"failed": []');
+    expect(text(res)).toContain('"requested":2');
+    expect(text(res)).toContain('"failed":[]');
     await mcp.callTool({ name: 'delete_content_bulk', arguments: { kind: 'entry', ids: ['row_1'], dataset: 'team' } });
     expect(calls(client).deleteContentBulk).toHaveBeenCalledWith('entry', ['row_1'], 'team');
   });
@@ -2449,7 +2672,7 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     const res = await mcp.callTool({ name: 'add_language', arguments: { locale: 'de' } });
     expect(calls(client).addLocale).toHaveBeenCalledWith('de');
     expect(res.isError).toBeFalsy();
-    expect(text(res)).toContain('"created": 3');
+    expect(text(res)).toContain('"created":3');
     // A read-only token can't add a language, and no client call is made.
     const ro = fakeClient();
     const rej = await (await connect(ro, readScope)).callTool({ name: 'add_language', arguments: { locale: 'de' } });
@@ -2463,7 +2686,7 @@ describe('createSitewrightMcpServer — every tool forwards to the client', () =
     const res = await (await connect(client, deleteScope)).callTool({ name: 'remove_language', arguments: { locale: 'de' } });
     expect(calls(client).removeLocale).toHaveBeenCalledWith('de');
     expect(res.isError).toBeFalsy();
-    expect(text(res)).toContain('"removed": 3');
+    expect(text(res)).toContain('"removed":3');
     // content:write alone is not enough — it cascade-deletes a whole subtree.
     const w = fakeClient();
     const rej = await (await connect(w, writeScope)).callTool({ name: 'remove_language', arguments: { locale: 'de' } });

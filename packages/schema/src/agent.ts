@@ -32,7 +32,8 @@ The writes you'll use most (argument names matter):
   copied from the id/dataset args for you. Collections = two writes (a DATASET's fields, then ENTRIES); a
   row's field values go under \`data.values\` (flat saves EMPTY); the dataset SLUG + entry ids are UNDERSCORE ids — get_guide("datasets").
 - get_guide({ topic }) needs a topic, e.g. get_guide({ topic: "design" }); call it with NO argument to
-  list the topics. get_reference lists every {{sw-*}} helper, data-sw-* directive, and binding.
+  list the topics. get_reference indexes every {{sw-*}} helper, data-sw-* directive and binding; pass
+  name ("sw-icon, sw-url") for entries, or section for a list.
 - get_capabilities() indexes everything the platform can do + WHERE it's documented (a need→tool map).
   Coverage is SPREAD across get_components/get_reference/get_guide, so NEVER conclude "can't do X" from one
   tool — if unsure a feature exists (ripple, modals, drawers, sliders, i18n, datasets…), call it FIRST.
@@ -2157,7 +2158,7 @@ per-entry URL: N entries render inside ONE page's loop. So choose by whether the
   · Own URL (articles, services, products) → a real PAGE per item, all sharing one template: ref
     (put_content("page", …) with { template: "<id>" }). Only pages get their own <title>/description/
     og:image, a nav + sitemap entry, revisions, and a search-index row. List them from a parent page with
-    {{#each page.children}} — see get_reference("page.children").
+    {{#each page.children}} — see get_reference({ name: "page.children" }).
 Writing { collection: { dataset, param } } on a page is REJECTED with that advice; it is not a feature
 you have missed.
 To render only PART of a long dataset, window the loop: {{#each (sw-limit dataset.x 6)}} (first six),
@@ -2278,17 +2279,17 @@ export const MCP_TOOL_CATALOG: readonly McpToolMeta[] = [
   { name: 'get_scope', description: "Show whether the agent is connected and, if so, the project, role, and capabilities." },
   { name: 'login', description: "Connect the agent to a project — returns a URL + code for the user to approve in their browser." },
   { name: 'switch_project', description: "Re-authenticate to connect to a DIFFERENT project (scope is fixed per connection). Only in the CLI bridge (sitewright mcp); over the remote /mcp endpoint, reconnect the agent instead." },
-  { name: 'get_components', description: "The machine-readable authoring contracts of the first-party interactive components (markers, parts, attributes, markup skeletons)." },
+  { name: 'get_components', description: "The machine-readable authoring contracts of the first-party interactive components (markers, parts, attributes, markup skeletons). type:\"carousel, tabs\" for just those." },
   { name: 'search_icons', description: "Find icon names for {{sw-icon \"name\"}} (Phosphor, filled by default; add a \":weight\" like \":bold\"/\":duotone\"). Pass one or more terms, comma- or whitespace-separated." },
   { name: 'search_textures', description: "Find transparent background textures (tileable PNG overlays) to set as an element background. Pass one or more terms, comma- or whitespace-separated; returns matching names + ready-to-paste CSS (colour comes from a var(--sw-color-*) token; resolves in preview + exports)." },
   { name: 'search_google_fonts', description: "Find Google font families by name and/or category (serif, sans-serif, monospace, cursive) in the catalog the platform bundles — no request is made. Returns each family's fallback and available weights; self-host one with select_google_font." },
-  { name: 'get_reference', description: "The authoring reference for writing a page source: the {{sw-*}} helpers, the data-sw-* directives, the binding namespaces, and the loop variables (derived from the engine, can't drift)." },
+  { name: 'get_reference', description: "The authoring reference for writing a page source: the {{sw-*}} helpers, the data-sw-* directives, the binding namespaces, and the loop variables (derived from the engine, can't drift). A plain call returns the index of names; pass name (\"sw-icon, sw-url\") for just those entries." },
   { name: 'get_guide', description: `Fetch the full how-to for one feature area on demand (${GUIDE_TOPICS.join(', ')}) — the core instructions list the topics.` },
   { name: 'list_pages', description: "List the project's pages — METADATA only (source + data omitted, described under `_summary`), because a full listing of a real site exceeds the output limit. Use get_page for the one body you need; includeSource:true forces the full (large) listing." },
-  { name: 'get_page', description: "Get one page by id (code-first design is in the `source` field)." },
+  { name: 'get_page', description: "Get one page by id (code-first design is in the `source` field). Carries `_version`; pass it back as knownVersion to skip an unchanged page, or fields:[…] for just those." },
   { name: 'list_content', description: "List all entities of a content kind (for 'entry', pass `dataset` to scope to one dataset's rows). Pass summary:true to omit heavy bodies (source/data/values) when you only need to see WHAT exists." },
   { name: 'get_content', description: "Get one content entity by kind + id." },
-  { name: 'preview_page', description: "Render a (possibly unsaved) page and return desktop + mobile SCREENSHOTS (+ HTML on request), without saving — so you can SEE your work." },
+  { name: 'preview_page', description: "Render a (possibly unsaved) page and return desktop + mobile SCREENSHOTS (one image per viewport; images:2 for two; + HTML on request), without saving — so you can SEE your work." },
   { name: 'compare_to_source', description: "SPECIALISED (step 2 = visual_audit covers the normal case). Screenshot an imported page's BUILD and its ORIGINAL side-by-side. Reach for it only when you want ONE quick paired look without the full rubric; visual_audit gives you the same pair PLUS the judging rubric, so prefer that.", capability: 'content:read' },
   { name: 'fidelity_check', description: "SPECIALISED + ADVISORY (NOT a done-gate; the gate is clone_audit, the visual verdict is visual_audit). Computed-style probe: measures styles of BUILD vs ORIGINAL (body + chrome: skew/weight/letter-spacing/radius/shadow/gradient/fixed/ripple/modals) as a coverage number. Use it to SEE fine treatments while fixing — but do NOT chase the number: coverage is BLIND to casing/dividers/icon-style/sub-band-colour/section-height/repeated-item-count, so a green number routinely coexists with a visibly-wrong page. Decide 'done' from visual_audit + clone_audit, never this.", capability: 'content:read' },
   { name: 'measure_header', description: "Measure the fixed header against the --sw-header-h token at every Tailwind breakpoint in a real browser; returns per-width verdicts and the EXACT css to paste via patch_critical_css (null when nothing to fix). Any published page; no import source needed.", capability: 'content:read' },
@@ -2336,7 +2337,7 @@ export const MCP_TOOL_CATALOG: readonly McpToolMeta[] = [
   { name: 'delete_content_bulk', description: "Delete MANY entities of one kind in ONE call ({ kind, ids }, up to 200). Partial success is reported per id. Use it for import clean-up instead of looping delete_content.", capability: 'content:delete' },
   { name: 'add_language', description: "Add a translation-target language — atomically registers the locale AND scaffolds an inherited translated page for every existing page. The only correct way to add a language.", capability: 'content:write' },
   { name: 'remove_language', description: "Remove a translation-target language: drops the locale, cascade-deletes its whole page subtree and takes its version out of every dataset entry (kept in each entry's history; the default language can't be removed).", capability: 'content:delete' },
-  { name: 'list_revisions', description: "List a content entity's revision history (newest first: id, op, who, when).", capability: 'content:read' },
+  { name: 'list_revisions', description: "List a content entity's revision history, 10 at a time (newest first: id, op, who, when); next.before pages back.", capability: 'content:read' },
   { name: 'restore_revision', description: "Restore a content entity to an earlier revision (non-destructive; recreates a deleted entity).", capability: 'content:write' },
   { name: 'import_stock_image', description: "Import a stock photo into the project (downloaded, optimized, self-hosted with attribution).", capability: 'content:write' },
   { name: 'get_image_generation', description: "Whether AI image generation is switched on for the project (the agency switches it, in the editor), its models with what an image costs, and today's allowance.", capability: 'content:read' },
@@ -2411,7 +2412,7 @@ export const CAPABILITY_MAP: readonly { need: string; where: string }[] = [
   { need: 'a third party is BLOCKED on the published site (captcha, fonts CDN, maps, my own API)', where: 'website.cspOrigins { script?, connect?, frame?, font?, style?, media? } — bare hostnames; do NOT enable the consent manager just for this. Only enforced on platform-hosted origins.' },
   { need: "MEASURE the original's real values (font-size, padding, colour, gradient, radius, shadow, transform)", where: 'inspect_source({ pageId, selectors }) — computed styles + rects off the LIVE original; side:"build" measures your clone the same way' },
   { need: 'read chrome/markup a site builds in JavaScript (the stored import has none)', where: 'inspect_source({ pageId, selectors, html:true }) — returns the SETTLED outerHTML' },
-  { need: 'every {{sw-*}} helper, data-sw-* directive, binding, loop var', where: 'get_reference — drift-proof, derived from the engine' },
+  { need: 'every {{sw-*}} helper, data-sw-* directive, binding, loop var', where: 'get_reference — an index of names; name:"…" for entries (derived from the engine, drift-proof)' },
   { need: 'appointments, room or rental bookings: who or what is booked, when it is open, what visitors can book', where: 'get_content("booking","booking") / put_content({ kind:"booking", id:"booking", data:{ resources, offerings } }); on a page, {{sw-booking "<offering id>"}} is the booking widget and {{sw-booking-status}} the page a booking\'s emails link to (its path goes in the set-up\'s statusPath)' },
 ];
 
@@ -2445,7 +2446,7 @@ export function buildCapabilitiesIndex(): {
     note: 'Coverage is SPREAD across get_components (interactive components), get_reference (every helper/directive/binding), and get_guide (feature how-tos). Do NOT conclude a capability is missing from checking one tool — consult findByNeed. The platform DOES support ripple, modals, drawers, sliders, i18n, datasets, and more.',
     guides: GUIDE_TOPICS.map((t) => ({ topic: t, summary: AGENT_GUIDES[t].summary })),
     components: COMPONENT_CATALOG.map((c) => ({ type: c.type, marker: c.marker, summary: c.summary.slice(0, 140) })),
-    reference: 'Call get_reference for every {{sw-*}} helper, data-sw-* directive, binding namespace, and loop variable (drift-proof — derived from the engine, so never guess a helper name).',
+    reference: 'Call get_reference for the index of every {{sw-*}} helper, data-sw-* directive, binding namespace, and loop variable, then get_reference({ name }) for the entries you use (drift-proof — derived from the engine, so never guess a helper name).',
     writeKinds: WRITE_KINDS,
     findByNeed: CAPABILITY_MAP,
   };

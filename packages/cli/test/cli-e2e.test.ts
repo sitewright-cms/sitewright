@@ -200,11 +200,11 @@ suite('sitewright login — end to end', () => {
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
 
       const scope = await rpc(2, 'tools/call', { name: 'get_scope', arguments: {} });
-      expect(scope.result.content[0]!.text).toContain('"authenticated": false');
+      expect(scope.result.content[0]!.text).toContain('"authenticated":false');
 
       const login = await rpc(3, 'tools/call', { name: 'login', arguments: {} });
       const loginText = login.result.content[0]!.text;
-      expect(loginText).toContain('"status": "awaiting_approval"');
+      expect(loginText).toContain('"status":"awaiting_approval"');
       expect(loginText).toContain('/oauth/device'); // a real verification URL from the deployed API
       expect(loginText).toMatch(/[A-Z0-9]{4}-[A-Z0-9]{4}/); // a live device user code
     } finally {

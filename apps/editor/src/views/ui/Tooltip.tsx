@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { isReturningFocus } from './return-focus';
 
 export type Side = 'top' | 'bottom' | 'left' | 'right';
 
@@ -153,7 +154,9 @@ export function Tooltip({
       onMouseLeave={hide}
       // Pressing to start a drag dismisses an already-open bubble, for the same reason.
       onPointerDown={hide}
-      onFocus={() => show()}
+      onFocus={() => {
+        if (!isReturningFocus()) show();
+      }}
       onBlur={hide}
     >
       {children}

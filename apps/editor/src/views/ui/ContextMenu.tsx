@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { OVERLAY_STACK } from './overlay';
+import { useReturnFocus } from './return-focus';
 
 /**
  * A menu anchored to a POINT — opened by right-click, long-press, or the keyboard's context-menu key.
@@ -147,6 +148,7 @@ function SubmenuPanel({
 
 export function ContextMenu({ at, label, rows, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  useReturnFocus(menuRef);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [openSub, setOpenSub] = useState<string | null>(null);
   const [height, setHeight] = useState(0);

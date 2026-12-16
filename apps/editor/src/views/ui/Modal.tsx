@@ -2,6 +2,7 @@ import { useContext, useEffect, useId, useRef, useState, type ReactNode } from '
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { FOCUSABLE, OVERLAY_STACK } from './overlay';
+import { useReturnFocus } from './return-focus';
 import { InSidePanel, SidePanelHold } from './SidePanel';
 import { Tooltip } from './Tooltip';
 import { saveSurface } from '../../theme';
@@ -121,6 +122,7 @@ interface ModalProps {
  */
 export function Modal({ title, onClose, onSave, saving = false, saveDisabled = false, saveLabel = 'Save', size = 'lg', pinPanel = true, elevate = false, children, headerLeft, titleExtra, titleBelow, titleControl, titleHidden = false, centerTitle = false, headerExtra, onBeforeClose }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  useReturnFocus(panelRef);
   const titleId = useId();
   const reduce = useReducedMotion();
   // Below `sm` every modal becomes a BOTTOM SHEET (see the panel's className) — the `size` key is

@@ -51,6 +51,8 @@ The running version of an instance is reported at `GET /version` (baked into the
   deploy on those sites, as it does after any other unpublished change.
 - **An entrance keeps its fade next to a hover effect.** An element with `data-sw-animation` whose own CSS said
   `transition: transform …` slid in without fading. It now fades at the entrance's pace, and the hover keeps its own.
+- **Keyboard focus returns after a dialog or menu closes.** It went to the top of the page; now it goes back to the
+  button, field or row it came from, also after "Discard changes?" is cancelled.
 - **The menu button of the built-in navigation is three lines again**, not a dark square with lines cut out. New
   projects and the library copy get it; a site that already has the navigation keeps its own source (change
   `{{sw-icon "list"` to `{{sw-icon "list:bold"` there).

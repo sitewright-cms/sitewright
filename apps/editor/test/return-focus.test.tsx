@@ -35,7 +35,16 @@ const press = (name: string): HTMLElement => {
   fireEvent.click(el);
   return el;
 };
-const gone = (name: string) => waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull());
+/**
+ * The dialog has FINISHED closing. Its panel leaves the page a moment before React runs the dialog's cleanup, which is
+ * what puts the focus back: a check in between failed on a busy machine. The same cleanup releases the page's scroll
+ * lock, after the focus. (With another dialog still open the lock stays, so those tests wait for the focus itself.)
+ */
+const gone = (name: string) =>
+  waitFor(() => {
+    expect(screen.queryByRole('dialog', { name })).toBeNull();
+    expect(document.body.style.overflow === 'hidden').toBe(screen.queryByRole('dialog') !== null);
+  });
 
 describe('keyboard focus after an overlay closes', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -188,7 +197,7 @@ describe('keyboard focus after an overlay closes', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await gone('Delete dialog');
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull());
-    expect(screen.getByRole('dialog', { name: 'Outer' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Outer' })).toHaveFocus());
   });
 
   it('does not take focus from whatever the caller moved it to', async () => {

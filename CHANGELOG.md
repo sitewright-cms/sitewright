@@ -23,6 +23,15 @@ The running version of an instance is reported at `GET /version` (baked into the
   the italic file only on a page that shows italic text. A font already in the library gets its italics when you pick
   the same weight again. `search_google_fonts` lists them as `italics`. The catalogue gained 27 families. Fonts brought in
   by a site import are still upright only: pick the family and set it as the heading or body font to get its italics.
+- **Search performance: a closer look at one page or search.** In Statistics → Search performance, click a page to see its
+  own clicks, impressions and position against the period before, its days, the searches that show it, and the countries
+  and devices they came from. Click a search to see which pages are shown for it. Each opens the next. Bing gives these per
+  week, without a comparison, countries or devices. The link to a live page is now the small
+  arrow beside its name (on a phone, in the closer look).
+- **Search performance lists up to 250 searches and pages**, 25 at a time with **Show more**, and says how many there are.
+  Sorting a column covers all of them, not only the ones on screen.
+- **Agents get both** through `get_search_performance`: `page` or `query` for the closer look, `limit` for longer lists.
+  API additions: `GET /projects/:id/search-performance/details`; `limit` and `counts` on `GET …/search-performance`.
 
 ### Changed
 

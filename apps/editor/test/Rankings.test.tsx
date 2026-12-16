@@ -136,6 +136,7 @@ describe('the Statistics tab', () => {
       daily: [],
       queries: [],
       pages: [],
+      counts: { queries: { total: 0, more: false }, pages: { total: 0, more: false } },
       fetchedAt: '2026-10-21T10:00:00.000Z',
     });
     render(<StatisticsTab project={project} access={access({ rankings: true, search: ['bing'] })} />);

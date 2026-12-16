@@ -446,7 +446,9 @@ export interface GoogleSearchRow {
 export interface GoogleSearchQuery {
   startDate: string;
   endDate: string;
-  dimensions?: Array<'date' | 'query' | 'page'>;
+  dimensions?: Array<'date' | 'query' | 'page' | 'country' | 'device'>;
+  /** Only these rows: Google matches `equals` exactly, upper and lower case included. */
+  dimensionFilterGroups?: Array<{ filters: Array<{ dimension: 'page' | 'query'; operator: 'equals'; expression: string }> }>;
   rowLimit: number;
 }
 

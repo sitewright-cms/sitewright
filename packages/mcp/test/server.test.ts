@@ -139,6 +139,7 @@ function fakeClient(overrides: Partial<Record<keyof SitewrightClient, unknown>> 
     siteStats: vi.fn(async () => ({ enabled: true, human: { views: 12, visitors: 5 }, botViews: 3 })),
     rankings: vi.fn(async () => ({ from: '2026-07-25', to: '2026-10-22', tracking: null, keywords: [], canManage: false, configured: true })),
     searchPerformanceAvailable: vi.fn(async () => ({ services: ['google', 'bing'] })),
+    searchPerformanceDetails: vi.fn(async (q: { service: string; page?: string; query?: string }) => ({ service: q.service, by: q.page ? 'page' : 'query', key: q.page ?? q.query })),
     searchPerformance: vi.fn(async ({ service }: { service: string }) => ({ service, siteUrl: 'https://www.example.com/', totals: { clicks: 4, impressions: 90, ctr: 0.044, position: 12.5 } })),
     stockProviders: vi.fn(async () => ({ providers: [{ name: 'openverse', available: true, requiresKey: false }] })),
     stockSearch: vi.fn(async () => ({ provider: 'openverse', page: 1, results: [{ provider: 'openverse', id: 'ov1', author: 'Ann' }] })),
@@ -1853,6 +1854,27 @@ describe('createSitewrightMcpServer — search rankings and search performance',
     await mcp.callTool({ name: 'get_search_performance', arguments: { service: 'google', days: 90 } });
     expect(calls(client, 'searchPerformance').mock.calls).toEqual([[{ service: 'bing', days: 28 }], [{ service: 'google', days: 90 }]]);
     expect(calls(client, 'searchPerformanceAvailable')).not.toHaveBeenCalled();
+  });
+
+  it('get_search_performance reads one page or one search, and as many rows as asked for', async () => {
+    const client = fakeClient();
+    const mcp = await connect(client, readScope);
+    const call = (args: Record<string, unknown>) => mcp.callTool({ name: 'get_search_performance', arguments: args });
+    expect(body(await call({ service: 'google', page: '/services/', limit: 100 }))).toMatchObject({ service: 'google', by: 'page', key: '/services/' });
+    expect(body(await call({ query: 'roof repair', days: 90 }))).toMatchObject({ services: ['google', 'bing'], results: [{ service: 'google', by: 'query' }, { service: 'bing', by: 'query' }] });
+    expect(calls(client, 'searchPerformanceDetails').mock.calls).toEqual([
+      [{ service: 'google', days: 28, limit: 100, page: '/services/' }],
+      [{ service: 'google', days: 90, query: 'roof repair' }],
+      [{ service: 'bing', days: 90, query: 'roof repair' }],
+    ]);
+    await call({ service: 'google', limit: 250 });
+    expect(calls(client, 'searchPerformance').mock.calls).toEqual([[{ service: 'google', days: 28, limit: 250 }]]);
+    // Both at once would be a third question, which is not answered: said, not guessed.
+    const both = await call({ page: '/a', query: 'b' });
+    expect(both.isError).toBe(true);
+    expect(JSON.stringify(both.content)).toContain('Give page or query, not both');
+    expect((await call({ limit: 251 })).isError).toBe(true);
+    expect((await call({ page: '' })).isError).toBe(true);
   });
 
   it('get_search_performance without a service reads every one the site has, and one without data or failing does not fail the call', async () => {

@@ -204,14 +204,31 @@ function stats(d: unknown, keyField: 'Query' | null): BingStat[] {
  * caller picks the period. Throws `unverified` when the site is not on the account.
  */
 export async function bingSearchStats(apiKey: string, siteUrl: string, io: WebmasterIo): Promise<{ daily: BingStat[]; queries: BingStat[]; pages: BingStat[] }> {
-  const read = async (method: string, keyField: 'Query' | null): Promise<BingStat[]> => {
-    const r = await bingCall(apiKey, method, io, undefined, { siteUrl });
-    if (!r.ok) {
-      if (errorCodeOf(r.json) === NOT_FOUND) throw new WebmasterError(`${siteUrl} is not on the platform's Bing account: verify the site again`, 'unverified');
-      bingFailure(r.status, r.json, apiKey);
-    }
-    return stats(r.d, keyField);
-  };
-  const [daily, queries, pages] = await Promise.all([read('GetRankAndTrafficStats', null), read('GetQueryStats', 'Query'), read('GetPageStats', 'Query')]);
+  const [daily, queries, pages] = await Promise.all([
+    readStats(apiKey, 'GetRankAndTrafficStats', siteUrl, io, null),
+    readStats(apiKey, 'GetQueryStats', siteUrl, io, 'Query'),
+    readStats(apiKey, 'GetPageStats', siteUrl, io, 'Query'),
+  ]);
   return { daily, queries, pages };
+}
+
+async function readStats(apiKey: string, method: string, siteUrl: string, io: WebmasterIo, keyField: 'Query' | null, subject?: Record<string, string>): Promise<BingStat[]> {
+  const r = await bingCall(apiKey, method, io, undefined, { siteUrl, ...subject });
+  if (!r.ok) {
+    // About one page or search, "not found" is an answer: Bing has nothing for it. (Reading the site's own says it when the SITE is missing.)
+    if (subject && errorCodeOf(r.json) === NOT_FOUND) return [];
+    if (errorCodeOf(r.json) === NOT_FOUND) throw new WebmasterError(`${siteUrl} is not on the platform's Bing account: verify the site again`, 'unverified');
+    bingFailure(r.status, r.json, apiKey);
+  }
+  return stats(r.d, keyField);
+}
+
+/**
+ * The searches one page was shown for (`GetPageQueryStats`), or the pages shown for one search (`GetQueryPageStats`),
+ * per week, with all the history Bing keeps.
+ * ★ The page or search goes as a JSON string, as in Bing's own samples: its server reads a value that STARTS with a
+ * quotation mark as JSON, and people do put searches in quotation marks.
+ */
+export function bingSubjectStats(apiKey: string, siteUrl: string, subject: { by: 'page' | 'query'; key: string }, io: WebmasterIo): Promise<BingStat[]> {
+  return readStats(apiKey, subject.by === 'page' ? 'GetPageQueryStats' : 'GetQueryPageStats', siteUrl, io, 'Query', { [subject.by]: JSON.stringify(subject.key) });
 }

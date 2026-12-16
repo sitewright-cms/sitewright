@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { SearchPerformanceAvailability, SearchPerformanceView } from '@sitewright/schema';
+import type { SearchPerformanceAvailability, SearchPerformanceDetails, SearchPerformanceView } from '@sitewright/schema';
 import { makeHarness, type Harness, type TestClient } from './harness.js';
 import { addProjectMember } from '../src/repo/accounts.js';
 import type { FetchLike } from '../src/payments/executor.js';
@@ -30,10 +30,10 @@ const BING_KEY = '0123456789abcdef0123456789abcdef';
 const SITE = 'https://perfsite.sites.test/';
 const slug = 'perfsite';
 
-let engines: { googleDown: boolean; bingDown?: boolean; bingSites: string[]; analytics: Array<Record<string, unknown>>; calls: string[] };
+let engines: { googleDown: boolean; manySearches?: boolean; bingDown?: boolean; bingSites: string[]; analytics: Array<Record<string, unknown>>; calls: string[] };
 
-/** Midnight Pacific of `day`, as Bing writes it. */
-const bingDate = (day: string): string => `/Date(${Date.parse(`${day}T07:00:00Z`)}-0700)/`;
+/** `day` as Bing writes it: 08:00 UTC is midnight Pacific in winter and one o'clock in summer, the same day in both. */
+const bingDate = (day: string): string => `/Date(${Date.parse(`${day}T08:00:00Z`)}-0800)/`;
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const daysAgo = (n: number): string => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -46,9 +46,15 @@ const fakeEngines: FetchLike = async (url, init) => {
   if (path.includes('/siteVerification/v1/webResource')) return answer(200, { id: 'x', owners: [] });
   if (path.endsWith('/searchAnalytics/query')) {
     if (engines.googleDown) return answer(503, {});
-    const body = JSON.parse(String(init.body)) as { dimensions: string[]; startDate: string };
+    const body = JSON.parse(String(init.body)) as { dimensions: string[]; startDate: string; dimensionFilterGroups?: unknown };
     engines.analytics.push(body);
     const dim = body.dimensions[0];
+    if (body.dimensionFilterGroups && dim === 'date') return answer(200, { rows: [{ keys: [daysAgo(3)], clicks: 3, impressions: 40, ctr: 0.075, position: 4 }] });
+    if (dim === 'country') return answer(200, { rows: [{ keys: ['nam'], clicks: 3, impressions: 40, ctr: 0.075, position: 4 }] });
+    if (dim === 'device') return answer(200, { rows: [{ keys: ['MOBILE'], clicks: 3, impressions: 40, ctr: 0.075, position: 4 }] });
+    if (dim === 'query' && engines.manySearches) {
+      return answer(200, { rows: Array.from({ length: 40 }, (_, i) => ({ keys: [`search ${i}`], clicks: 0, impressions: 100 - i, ctr: 0, position: 5 })) });
+    }
     if (dim === 'date') {
       return answer(200, {
         rows: [
@@ -72,6 +78,7 @@ const fakeEngines: FetchLike = async (url, init) => {
   if (path.endsWith('/GetRankAndTrafficStats')) return answer(200, { d: [{ Date: bingDate(daysAgo(2)), Clicks: 5, Impressions: 70 }] });
   if (path.endsWith('/GetQueryStats')) return answer(200, { d: [{ Date: bingDate(daysAgo(2)), Query: 'roof repair', Clicks: 5, Impressions: 70, AvgClickPosition: 2, AvgImpressionPosition: 3 }] });
   if (path.endsWith('/GetPageStats')) return answer(200, { d: [] });
+  if (path.endsWith('/GetQueryPageStats')) return answer(200, { d: [{ Date: bingDate(daysAgo(2)), Query: `${SITE}roofs/`, Clicks: 5, Impressions: 70, AvgClickPosition: 2, AvgImpressionPosition: 3 }] });
   return answer(404, {});
 };
 
@@ -186,8 +193,94 @@ describe('search performance', () => {
     expect((await read('google', 7)).json()).toEqual((both.results as unknown[])[0]);
     expect(engines.analytics).toHaveLength(asked);
 
+    // One page, as a path: the editor's details of it are the same answer.
+    const page = await tool('get_search_performance', { service: 'google', days: 7, page: '/services/' });
+    expect(page).toMatchObject({ by: 'page', key: `${SITE}services/`, list: { rows: [{ key: 'roofing windhoek' }] }, devices: [{ key: 'mobile' }] });
+    // One search at every search engine.
+    expect(await tool('get_search_performance', { query: 'roof repair' })).toMatchObject({
+      services: ['google', 'bing'],
+      results: [{ service: 'google', by: 'query' }, { service: 'bing', by: 'query', list: { rows: [{ key: `${SITE}roofs/` }] } }],
+    });
+
     // Rankings: nothing tracked, and no provider on this instance — read, never an error.
     expect(await tool('get_rankings', {})).toMatchObject({ tracking: null, keywords: [], canManage: false, configured: false });
+  });
+
+  const details = (q: Record<string, string>, c: TestClient = admin) => c.get(`/projects/${projectId}/search-performance/details?${new URLSearchParams(q).toString()}`);
+
+  it('lists 25 rows, or as many as asked for, from the one answer it keeps', async () => {
+    await verifyBoth();
+    engines.manySearches = true;
+    const short = (await read('google')).json() as SearchPerformanceView;
+    expect(short.queries).toHaveLength(25);
+    expect(short.counts).toEqual({ queries: { total: 40, more: false }, pages: { total: 1, more: false } });
+    const asked = engines.analytics.length;
+    const all = (await admin.get(`/projects/${projectId}/search-performance?service=google&days=28&limit=250`)).json() as SearchPerformanceView;
+    expect(all.queries).toHaveLength(40);
+    expect(engines.analytics).toHaveLength(asked);
+    for (const bad of ['0', '251', 'many', '1.5']) expect((await admin.get(`/projects/${projectId}/search-performance?service=google&limit=${bad}`)).statusCode).toBe(400);
+  });
+
+  it('reads one page’s numbers with its searches, countries and devices, for the days the site’s cover', async () => {
+    await verifyBoth();
+    const r = await details({ service: 'google', days: '7', page: `${SITE}services/` });
+    expect(r.statusCode).toBe(200);
+    expect(r.json() as SearchPerformanceDetails).toMatchObject({
+      service: 'google',
+      siteUrl: SITE,
+      by: 'page',
+      key: `${SITE}services/`,
+      period: { days: 7, start: daysAgo(9), end: daysAgo(3) },
+      totals: { clicks: 3, impressions: 40 },
+      trend: { every: 'day' },
+      list: { rows: [{ key: 'roofing windhoek' }], total: 1, more: false },
+      countries: { rows: [{ key: 'NA' }] },
+      devices: [{ key: 'mobile' }],
+    });
+    const about = engines.analytics.filter((q) => q.dimensionFilterGroups);
+    expect(about).toHaveLength(4);
+    expect(about[0]).toMatchObject({ dimensionFilterGroups: [{ filters: [{ dimension: 'page', operator: 'equals', expression: `${SITE}services/` }] }], type: 'web' });
+    await details({ service: 'google', days: '7', page: '/services' }); // the same page, as a person writes it
+    expect(engines.analytics.filter((q) => q.dimensionFilterGroups)).toHaveLength(4);
+  });
+
+  it('reads one search’s pages at Bing, whose numbers are per week', async () => {
+    await verifyBoth();
+    const r = await details({ service: 'bing', days: '28', query: 'roof repair' });
+    expect(r.json()).toMatchObject({
+      by: 'query',
+      key: 'roof repair',
+      totals: { clicks: 5, impressions: 70, position: 3 },
+      previous: null,
+      trend: { every: 'week', points: [{ date: daysAgo(2), clicks: 5, impressions: 70 }] },
+      list: { rows: [{ key: `${SITE}roofs/`, clicks: 5 }] },
+      countries: null,
+      devices: null,
+    });
+  });
+
+  it('refuses what is neither a page nor a search, and answers nobody without access', async () => {
+    const asks = async (q: Record<string, string>) => (await details({ service: 'google', ...q })).statusCode;
+    expect(await asks({})).toBe(400);
+    expect(await asks({ page: '/a', query: 'b' })).toBe(400);
+    expect(await asks({ query: ' ' })).toBe(400);
+    expect(await asks({ query: 'a\nb' })).toBe(400);
+    expect(await asks({ query: 'x'.repeat(2049) })).toBe(400);
+    expect(await asks({ page: 'javascript:alert(1)' })).toBe(400);
+    expect(await asks({ page: '//evil.test/x' })).toBe(400);
+    expect(await asks({ page: '/\\evil.test/x' })).toBe(400);
+    expect(await asks({ page: 'https://[' })).toBe(400);
+    expect((await admin.get(`/projects/${projectId}/search-performance/details?service=google&query=a&query=b`)).statusCode).toBe(400);
+    expect(await asks({ query: 'a' })).toBe(404); // not verified: nothing to ask about
+    expect(engines.analytics).toEqual([]);
+    const stranger = await harness.signup();
+    expect((await details({ service: 'google', query: 'a' }, stranger)).statusCode).toBe(403);
+    await verifyBoth();
+    await addProjectMember(harness.db, stranger.userId, projectId, 'member');
+    expect((await details({ service: 'google', query: 'a' }, stranger)).statusCode).toBe(200);
+    engines.googleDown = true;
+    const down = await details({ service: 'google', query: 'b' });
+    expect([down.statusCode, down.json()]).toEqual([502, { error: 'Google could not be reached; try again later' }]);
   });
 
   it('does not keep a Bing answer that failed: the next period asks again', async () => {

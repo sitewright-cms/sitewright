@@ -155,6 +155,7 @@
   "GET /projects/:projectId/search-engines",
   "GET /projects/:projectId/search-performance",
   "GET /projects/:projectId/search-performance/available",
+  "GET /projects/:projectId/search-performance/details",
   "GET /projects/:projectId/smtp",
   "GET /projects/:projectId/snippets/:id/preview",
   "GET /projects/:projectId/social-feeds",

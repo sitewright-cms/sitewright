@@ -16,7 +16,31 @@ The Statistics tab's two other views have agent tools too. Like the views, both 
   the providers.
 - **Search performance:** `get_search_performance` returns the clicks, impressions, CTR, average position and
   top queries and pages from Google and Bing. These come from the same answers the view uses, which are kept for
-  an hour, so asking again within the hour doesn't ask the search engines again.
+  an hour, so asking again within the hour doesn't ask the search engines again. See [Search performance](#search-performance)
+  for a closer look at one page or search.
+
+## Search performance
+
+The figures come from the platform's own Google Search Console and Bing Webmaster accounts, for a site that was verified
+there (**Website Settings → Search engines**). The view lists the top searches and pages, 25 at a time; **Show more** goes
+up to the 250 most clicked.
+
+**A closer look.** Click a page or a search to open it. Agents pass `page` or `query` to `get_search_performance`; over REST it is
+`GET /projects/:id/search-performance/details`. It is asked for only when someone opens it, and kept for an hour too.
+
+| | Google | Bing |
+|---|---|---|
+| Clicks, impressions, click-through rate, position | against the period before | this period only |
+| Over time | per day | per week |
+| The searches that show a page, the pages shown for a search | yes | yes |
+| Countries and devices | yes | no |
+
+Two things to know when reading the lists:
+
+- **A page's searches can add up to less than the page.** Google leaves out searches that only a few people made, to protect
+  their privacy. The view says how much of the page's clicks and impressions the listed ones bring.
+- **A search's pages can add up to more than the search.** When two pages show up for one search, each counts. Several pages
+  with impressions for the same search may be competing for it.
 
 ## What it counts
 

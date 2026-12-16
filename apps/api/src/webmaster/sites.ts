@@ -11,7 +11,7 @@ import {
 } from '@sitewright/schema';
 import type { Database } from '../db/client.js';
 import { projects, webmasterSites } from '../db/schema.js';
-import { bingRemoveSite, bingSameUser, bingSearchStats, bingSiteCode, bingSubmitSitemap, bingVerifySite } from './bing.js';
+import { bingRemoveSite, bingSameUser, bingSearchStats, bingSiteCode, bingSubjectStats, bingSubmitSitemap, bingVerifySite } from './bing.js';
 import {
   googleRegisterSite,
   googleSearchAnalytics,
@@ -25,7 +25,7 @@ import {
 import type { SearchDataSource } from './performance.js';
 import type { WebmasterRepository } from './repo.js';
 import { forgetRegistration, NO_SITEMAP, RemovalQueue, type Registration } from './removals.js';
-import { bingData, googleReport, type SearchPerformanceData, type SearchPeriod } from './search-data.js';
+import { bingData, bingDetails, googleDetails, googleReport, type SearchDetailsData, type SearchPerformanceData, type SearchPeriod, type SearchSubject } from './search-data.js';
 import { WebmasterError, type WebmasterIo } from './request.js';
 
 /**
@@ -80,6 +80,8 @@ interface Account {
   setOwners?: (siteUrl: string, change: GoogleOwnersChange) => Promise<string[]>;
   /** The site's search numbers for one period (Statistics → Search performance). */
   searchData: (siteUrl: string, period: SearchPeriod, expectedEnd?: string) => Promise<SearchPerformanceData>;
+  /** One page's or one search's numbers for one period. */
+  searchDetails: (siteUrl: string, period: SearchPeriod, subject: SearchSubject) => Promise<SearchDetailsData>;
   done: string;
 }
 
@@ -201,6 +203,7 @@ export class SiteRegistrar {
         submitSitemap: (siteUrl, sitemapUrl) => googleSubmitSitemap(key, siteUrl, sitemapUrl, io, this.now()),
         setOwners: (siteUrl, change) => googleSetOwners(key, siteUrl, change, io, this.now()),
         searchData: (siteUrl, period, expectedEnd) => googleReport((queries) => googleSearchAnalytics(key, siteUrl, queries, io, this.now()), period, expectedEnd),
+        searchDetails: (siteUrl, period, subject) => googleDetails((queries) => googleSearchAnalytics(key, siteUrl, queries, io, this.now()), period, subject),
         done: 'Verified and added to Search Console',
       };
     }
@@ -214,6 +217,10 @@ export class SiteRegistrar {
       unregister: (siteUrl) => bingRemoveSite(apiKey, siteUrl, io),
       submitSitemap: (siteUrl, sitemapUrl) => bingSubmitSitemap(apiKey, siteUrl, sitemapUrl, io),
       searchData: async (siteUrl, period) => bingData(await this.bingStatsOf(apiKey, siteUrl, io), period),
+      searchDetails: async (siteUrl, period, subject) => {
+        const [history, listed] = await Promise.all([this.bingStatsOf(apiKey, siteUrl, io), bingSubjectStats(apiKey, siteUrl, subject, io)]);
+        return bingDetails(listed, subject.by === 'page' ? history.pages : history.queries, period, subject);
+      },
       done: 'Verified in Bing Webmaster Tools',
     };
   }
@@ -795,7 +802,7 @@ export class SiteRegistrar {
         if (!row.enabled || row.status !== 'verified' || row.siteUrl !== siteUrl) continue;
         const account = await this.account(row.service, this.deps.dataIo);
         if (!account || account.id !== row.account) continue;
-        sources.push({ service: row.service, siteUrl, accountId: account.id, read: (period, expectedEnd) => account.searchData(siteUrl, period, expectedEnd) });
+        sources.push({ service: row.service, siteUrl, accountId: account.id, read: (period, expectedEnd) => account.searchData(siteUrl, period, expectedEnd), details: (period, subject) => account.searchDetails(siteUrl, period, subject) });
       }
       return sources.sort((a, b) => WEBMASTER_SERVICES.indexOf(a.service) - WEBMASTER_SERVICES.indexOf(b.service));
     } catch (err) {

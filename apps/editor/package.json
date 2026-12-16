@@ -37,6 +37,7 @@
     "vanilla-calendar-pro": "3.4.2"
   },
   "devDependencies": {
+    "@fontsource-variable/roboto": "^5.3.1",
     "@playwright/test": "^1.65",
     "@tailwindcss/vite": "^4",
     "@testing-library/jest-dom": "^8.0",

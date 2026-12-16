@@ -59,6 +59,10 @@ The running version of an instance is reported at `GET /version` (baked into the
 - **The menu button of the built-in navigation is three lines again**, not a dark square with lines cut out. New
   projects and the library copy get it; a site that already has the navigation keeps its own source (change
   `{{sw-icon "list"` to `{{sw-icon "list:bold"` there).
+- **A long company name fits the built-in navigation.** On a phone it ran over the menu button and off both edges of
+  the screen. It now wraps onto a second line, and what is longer still ends in "…". New projects and the library copy
+  get it; a site that already has the navigation keeps its own source. The closed phone menu also no longer casts a shadow
+  over the left edge of the page.
 
 ### Deprecated
 

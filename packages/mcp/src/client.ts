@@ -1236,9 +1236,17 @@ export class SitewrightClient {
   }
 
   /** One search engine's numbers for the site over the last `days` (`GET /projects/:id/search-performance`). */
-  async searchPerformance(q: { service: 'google' | 'bing'; days: number }): Promise<unknown> {
+  async searchPerformance(q: { service: 'google' | 'bing'; days: number; limit?: number }): Promise<unknown> {
     const params = new URLSearchParams({ service: q.service, days: String(q.days) });
+    if (q.limit !== undefined) params.set('limit', String(q.limit));
     return this.request('GET', this.projectPath(`/search-performance?${params.toString()}`));
+  }
+
+  /** One page's or one search's numbers (`GET /projects/:id/search-performance/details`). */
+  async searchPerformanceDetails(q: { service: 'google' | 'bing'; days: number; limit?: number } & ({ page: string } | { query: string })): Promise<unknown> {
+    const params = new URLSearchParams({ service: q.service, days: String(q.days), ...('page' in q ? { page: q.page } : { query: q.query }) });
+    if (q.limit !== undefined) params.set('limit', String(q.limit));
+    return this.request('GET', this.projectPath(`/search-performance/details?${params.toString()}`));
   }
 
   async listSubmissions(opts: { formId?: string; limit?: number; offset?: number } = {}): Promise<unknown> {

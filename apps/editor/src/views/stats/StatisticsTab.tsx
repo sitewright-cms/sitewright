@@ -150,7 +150,7 @@ export function StatisticsTab({
         )
       ) : shown === 'search' ? (
         !isStaff || searchServices.length ? (
-          <SearchPerformanceView projectId={project.id} services={searchServices} />
+          <SearchPerformanceView key={project.id} projectId={project.id} services={searchServices} />
         ) : access.search === undefined || registration === undefined ? null : (
           <SearchGuide configured={searchConfigured} registration={registration} onOpenSystemSettings={onOpenSystemSettings} onOpenSettings={onOpenSettings} />
         )

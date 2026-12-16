@@ -50,11 +50,17 @@ describe('SitewrightClient', () => {
     await client.rankings({ from: '2026-09-01', to: '2026-09-30' });
     expect(await client.searchPerformanceAvailable()).toEqual({ services: ['google'] });
     await client.searchPerformance({ service: 'bing', days: 90 });
+    await client.searchPerformance({ service: 'google', days: 28, limit: 100 });
+    await client.searchPerformanceDetails({ service: 'google', days: 28, page: 'https://www.example.com/a?b=1&c=2' });
+    await client.searchPerformanceDetails({ service: 'bing', days: 7, query: 'roof & gutter', limit: 50 });
     expect(fake.calls.map((c) => c.input)).toEqual([
       'https://cms.test/projects/p1/rankings',
       'https://cms.test/projects/p1/rankings?from=2026-09-01&to=2026-09-30',
       'https://cms.test/projects/p1/search-performance/available',
       'https://cms.test/projects/p1/search-performance?service=bing&days=90',
+      'https://cms.test/projects/p1/search-performance?service=google&days=28&limit=100',
+      'https://cms.test/projects/p1/search-performance/details?service=google&days=28&page=https%3A%2F%2Fwww.example.com%2Fa%3Fb%3D1%26c%3D2',
+      'https://cms.test/projects/p1/search-performance/details?service=bing&days=7&query=roof+%26+gutter&limit=50',
     ]);
   });
 

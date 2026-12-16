@@ -1,3 +1,4 @@
+import { SEARCH_PERFORMANCE_MAX } from '@sitewright/schema';
 import type {
   ImageGenAdminInput,
   ImageGenAdminView,
@@ -7,6 +8,7 @@ import type {
   CaptchaPublic,
   ProjectRankings,
   SearchPerformanceAvailability,
+  SearchPerformanceDetails,
   SearchPerformancePeriod,
   SearchPerformanceView,
   RankingsQuery,
@@ -1961,9 +1963,15 @@ export const api = {
   // --- keyword rank tracking: anyone on the project reads; agency staff manage (the server enforces it) ---
   /** Which search engines have numbers for the project's site (verified in the Search engines tile). Asks none of them. */
   getSearchPerformanceAvailability: (projectId: string) => request<SearchPerformanceAvailability>('GET', `/projects/${projectId}/search-performance/available`),
-  /** The site's search numbers at one search engine for the last `days` days (kept by the server for an hour). */
+  /** The site's search numbers at one search engine for the last `days` days (kept by the server for an hour), with every row it read. */
   getSearchPerformance: (projectId: string, service: WebmasterService, days: SearchPerformancePeriod) =>
-    request<SearchPerformanceView>('GET', `/projects/${projectId}/search-performance?service=${service}&days=${days}`),
+    request<SearchPerformanceView>('GET', `/projects/${projectId}/search-performance?service=${service}&days=${days}&limit=${SEARCH_PERFORMANCE_MAX}`),
+  /** One page's or one search's numbers over the same days. */
+  getSearchPerformanceDetails: (projectId: string, service: WebmasterService, days: SearchPerformancePeriod, subject: { by: 'page' | 'query'; key: string }) =>
+    request<SearchPerformanceDetails>(
+      'GET',
+      `/projects/${projectId}/search-performance/details?${new URLSearchParams({ service, days: String(days), limit: String(SEARCH_PERFORMANCE_MAX), [subject.by]: subject.key }).toString()}`,
+    ),
   getRankings: (projectId: string, q: RankingsQuery = {}) => {
     const params = new URLSearchParams();
     if (q.from) params.set('from', q.from);

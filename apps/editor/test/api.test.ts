@@ -1596,6 +1596,42 @@ describe('project transfer api', () => {
     expect(JSON.parse((fetchMock.mock.calls[11]![1] as RequestInit).body as string)).toEqual({ purposes: ['social'] });
   });
 
+  it('search performance: the site, one page and one search, with every row the server read', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, {}));
+    await api.getSearchPerformanceAvailability('p1');
+    await api.getSearchPerformance('p1', 'google', 28);
+    await api.getSearchPerformanceDetails('p1', 'google', 7, { by: 'page', key: 'https://www.example.com/a?b=1&c=2' });
+    await api.getSearchPerformanceDetails('p1', 'bing', 90, { by: 'query', key: 'roof & gutter' });
+    expect(fetchMock.mock.calls.map(([url]) => url as string)).toEqual([
+      '/projects/p1/search-performance/available',
+      '/projects/p1/search-performance?service=google&days=28&limit=250',
+      '/projects/p1/search-performance/details?service=google&days=7&limit=250&page=https%3A%2F%2Fwww.example.com%2Fa%3Fb%3D1%26c%3D2',
+      '/projects/p1/search-performance/details?service=bing&days=90&limit=250&query=roof+%26+gutter',
+    ]);
+  });
+
+  it('agent notes, preview links and scheduled deploys hit their routes', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, {}));
+    await api.getAgentNotes('p1');
+    await api.putAgentNotes('p1', { text: 'Use formal German.' }, 'v1');
+    await api.listPreviewShares('p1');
+    await api.createPreviewShare('p1', 'For the client', { expiryDays: 7 });
+    await api.deletePreviewShare('p1', 's1');
+    await api.getSchedule('p1');
+    await api.retryScheduleRun('p1', 'run/1');
+    const calls = fetchMock.mock.calls.map(([url, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${url as string}`);
+    expect(calls).toEqual([
+      'GET /projects/p1/content/agent_notes/agent_notes',
+      'PUT /projects/p1/content/agent_notes/agent_notes',
+      'GET /projects/p1/preview-shares',
+      'POST /projects/p1/preview-shares',
+      'DELETE /projects/p1/preview-shares/s1',
+      'GET /projects/p1/schedule',
+      'POST /projects/p1/schedule/runs/run%2F1/retry',
+    ]);
+    expect(JSON.parse((fetchMock.mock.calls[3]![1] as RequestInit).body as string)).toEqual({ label: 'For the client', expiryDays: 7 });
+  });
+
   it('AI images: the admin set-up and the project switch hit their routes', async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, {}));
     await api.getImageGenAdmin();

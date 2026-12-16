@@ -2324,6 +2324,16 @@ SEARCH PERFORMANCE (get_search_performance) — from Google Search Console and B
   no data that old.
 - Search engines report a day or two late, so the period ends on the newest day they have. Answers are kept for an
   hour; asking again within it costs nothing.
+- \`counts\` = how many \`queries\` and \`pages\` there are; raise \`limit\` (25 by default, 250 at most) for more.
+  \`more: true\` = the search engine has further ones beyond the 250 that are read.
+- \`page\` or \`query\` = a closer look at one page or one search, for the same days: \`totals\`, \`previous\`, \`trend\` (per day at
+  Google, per week at Bing), \`list\`, and at Google \`countries\` (ISO codes, ZZ unknown) and \`devices\`. A \`null\` = the search
+  engine does not give it, not zero.
+  - A page's \`list\` can add up to LESS than its \`totals\`: Google leaves out searches few people made. Say so.
+  - A search's \`list\` can add up to MORE: two pages shown for one search count twice. Several pages with impressions for one
+    search may be competing for it.
+  - Why a page lost visitors: compare \`totals\` with \`previous\`. Fewer impressions = shown less often; same impressions, worse
+    \`position\` = it moved down; same position, lower \`ctr\` = fewer people picked it, so look at its title and description.
 - Without \`service\` the reply has \`services\` + one result each; one with no data yet, or that could not be reached,
   carries \`error\` instead. After the site is verified, numbers follow a few days later.
 `,

@@ -46,6 +46,7 @@ async function fakeSearchConsole(page) {
       row('https://northwindstudio.com/services/pricing/', 167, 7240, 8.8), row('https://northwindstudio.com/services/web-design/', 96, 3510, 9.6),
       row('https://northwindstudio.com/about/', 74, 1460, 6.1), row('https://northwindstudio.com/services/seo/', 51, 3660, 13.9),
     ],
+    counts: { queries: { total: 8, more: false }, pages: { total: 6, more: false } },
     fetchedAt: new Date().toISOString(),
   };
   await page.route('**/search-performance/available', (r) => r.fulfill({ json: { services: ['google'] } }));

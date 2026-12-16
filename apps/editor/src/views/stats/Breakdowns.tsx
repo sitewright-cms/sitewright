@@ -4,12 +4,12 @@ import { X } from 'lucide-react';
 import type { SiteStats, StatsDevice } from '@sitewright/schema';
 import { BOT_LABELS, countryFlag, countryName, fmt, longDay, pct, SOURCE_LABELS } from './format';
 
-/** A titled panel inside the Statistics tab. `action` sits at the right of its heading. */
-export function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+/** A titled panel inside the Statistics tab. `action` sits at the right of its heading; `heading`: its level, under an `h3` of its own. */
+export function Panel({ title, action, heading: Heading = 'h3', children }: { title: string; action?: ReactNode; heading?: 'h3' | 'h4'; children: ReactNode }) {
   return (
     <section className="min-w-0 rounded-xl border border-slate-200/70 bg-white/60 p-4 dark:border-white/10 dark:bg-white/5" aria-label={title}>
       <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">{title}</h3>
+        <Heading className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">{title}</Heading>
         {action && <span className="flex flex-wrap items-center gap-2">{action}</span>}
       </header>
       {children}

@@ -85,6 +85,7 @@ const searchView = {
   daily: [],
   queries: [],
   pages: [],
+  counts: { queries: { total: 0, more: false }, pages: { total: 0, more: false } },
   fetchedAt: '2026-10-21T10:00:00.000Z',
 };
 

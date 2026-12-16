@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { bingDay, type BingStat } from '../src/webmaster/bing.js';
-import type { GoogleSearchRow } from '../src/webmaster/google.js';
+import { COUNTRY_CODES } from '@sitewright/schema';
+import { bingDay, bingSubjectStats, type BingStat } from '../src/webmaster/bing.js';
+import { alpha2 } from '../src/webmaster/country-codes.js';
+import type { GoogleSearchQuery, GoogleSearchRow } from '../src/webmaster/google.js';
 import { SearchPerformance, type SearchDataSource } from '../src/webmaster/performance.js';
-import { bingData, googleReport, reportedPeriod, searchPeriod, type GoogleAsk } from '../src/webmaster/search-data.js';
+import { WebmasterError } from '../src/webmaster/request.js';
+import { bingData, bingDetails, googleDetails, googleReport, periodEnding, reportedPeriod, searchPeriod, type GoogleAsk, type SearchDetailsData } from '../src/webmaster/search-data.js';
 
 /**
  * Search performance, shaped: the period (Pacific days, as both search engines count them), Google's and Bing's
@@ -46,7 +49,7 @@ describe('googleReport', () => {
 
   /** Google's answers, by the dimension asked for; every query asked is kept, and every round (one `ask`) counted. */
   function google(byDimension: Record<string, GoogleSearchRow[]>) {
-    const asked: Array<{ dimensions?: string[]; startDate: string; endDate: string }> = [];
+    const asked: GoogleSearchQuery[] = [];
     let rounds = 0;
     const ask: GoogleAsk = async (queries) => {
       rounds++;
@@ -121,7 +124,81 @@ describe('googleReport', () => {
       daily: [],
       queries: [],
       pages: [],
+      counts: { queries: { total: 0, more: false }, pages: { total: 0, more: false } },
     });
+  });
+
+  // Google answers at most what it is asked for, so one row more than a list holds tells whether there are further ones.
+  it('reads up to 250 searches and pages in the same round, and says when Google has more', async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => g(`search ${i}`, 0, 1000 - i, 5));
+    const full = google({ ...answers, query: many(251), page: many(250) });
+    const data = await googleReport(full.ask, p, '2026-10-19');
+    expect(full.rounds()).toBe(1);
+    expect(full.asked.slice(1).map((q) => q.rowLimit)).toEqual([251, 251]);
+    expect(data.queries).toHaveLength(250);
+    expect(data.pages).toHaveLength(250);
+    expect(data.counts).toEqual({ queries: { total: 250, more: true }, pages: { total: 250, more: false } });
+  });
+});
+
+describe('googleDetails', () => {
+  const p = periodEnding(7, '2026-10-19'); // 2026-10-13 … 2026-10-19
+  const page = 'https://www.example.com/Roofing/';
+  const answers: Record<string, GoogleSearchRow[]> = {
+    date: [g('2026-10-08', 4, 100, 8), g('2026-10-13', 2, 50, 4), g('2026-10-19', 1, 50, 6)],
+    query: [g('roof repair', 0, 20, 7), g('roofing windhoek', 2, 60, 3)],
+    page: [g(page, 2, 60, 3), g('https://www.example.com/', 0, 40, 9)],
+    country: [g('nam', 3, 80, 5), g('zzz', 0, 5, 9), g('xxx', 0, 15, 5)],
+    device: [g('MOBILE', 2, 70, 5), g('DESKTOP', 1, 30, 5)],
+  };
+  function google() {
+    const rounds: GoogleSearchQuery[][] = [];
+    const ask: GoogleAsk = async (queries) => {
+      rounds.push([...queries]);
+      return queries.map((q) => answers[q.dimensions![0]!] ?? []);
+    };
+    return { ask, rounds };
+  }
+
+  it('reads one page in one round: its days against the period before, its searches, countries and devices', async () => {
+    const { ask, rounds } = google();
+    const d = await googleDetails(ask, p, { by: 'page', key: page });
+    expect(rounds).toHaveLength(1);
+    expect(rounds[0]!.map((q) => [q.dimensions, q.startDate, q.endDate])).toEqual([
+      [['date'], '2026-10-06', '2026-10-19'],
+      [['query'], '2026-10-13', '2026-10-19'],
+      [['country'], '2026-10-13', '2026-10-19'],
+      [['device'], '2026-10-13', '2026-10-19'],
+    ]);
+    // Every question is about this page only: one without the filter would show the whole site's numbers as the page's.
+    for (const q of rounds[0]!) expect(q.dimensionFilterGroups).toEqual([{ filters: [{ dimension: 'page', operator: 'equals', expression: page }] }]);
+    expect(d.totals).toEqual({ clicks: 3, impressions: 100, ctr: 0.03, position: 5 });
+    expect(d.previous).toEqual({ clicks: 4, impressions: 100, ctr: 0.04, position: 8 });
+    expect(d.trend.every).toBe('day');
+    expect(d.trend.points).toHaveLength(7);
+    expect(d.trend.points[0]).toEqual({ date: '2026-10-13', clicks: 2, impressions: 50 });
+    expect(d.list).toMatchObject({ rows: [{ key: 'roofing windhoek' }, { key: 'roof repair' }], total: 2, more: false });
+    // Three-letter codes become the two-letter ones; the ones nobody knows are ONE row.
+    expect(d.countries!.rows).toEqual([
+      { key: 'NA', clicks: 3, impressions: 80, ctr: 3 / 80, position: 5 },
+      { key: 'ZZ', clicks: 0, impressions: 20, ctr: 0, position: 6 },
+    ]);
+    expect(d.devices!.map((r) => r.key)).toEqual(['mobile', 'desktop']);
+  });
+
+  it('reads one search the same way, with the pages shown for it', async () => {
+    const { ask, rounds } = google();
+    const d = await googleDetails(ask, p, { by: 'query', key: 'roofing windhoek' });
+    expect(rounds[0]!.map((q) => q.dimensions![0])).toEqual(['date', 'page', 'country', 'device']);
+    for (const q of rounds[0]!) expect(q.dimensionFilterGroups![0]!.filters[0]).toEqual({ dimension: 'query', operator: 'equals', expression: 'roofing windhoek' });
+    expect(d.list!.rows.map((r) => r.key)).toEqual([page, 'https://www.example.com/']);
+  });
+
+  it('knows a three-letter code for every country', () => {
+    expect([alpha2('nam'), alpha2('DEU'), alpha2('xkk'), alpha2('zzz'), alpha2('')]).toEqual(['NA', 'DE', 'XK', 'ZZ', 'ZZ']);
+    const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    const known = new Set(letters.flatMap((a) => letters.flatMap((b) => letters.map((c) => alpha2(a + b + c)))));
+    expect([...known].filter((c) => c !== 'ZZ').sort()).toEqual([...COUNTRY_CODES].sort());
   });
 });
 
@@ -166,13 +243,86 @@ describe('bingData', () => {
   });
 });
 
+describe('bingDetails', () => {
+  const p = periodEnding(28, '2026-10-19'); // 2026-09-22 … 2026-10-19
+  const page = 'https://www.example.com/roofing/';
+
+  it('takes a page’s weeks from Bing’s page history and its searches from the answer about it', () => {
+    const history = [
+      b('2026-10-01', page, 2, 40, 5),
+      b('2026-10-08', 'https://www.example.com/', 9, 90, 1), // a week this page was not shown in
+      b('2026-10-15', page, 1, 60, 7),
+      b('2026-09-01', page, 50, 500, 1), // before the period
+    ];
+    const d = bingDetails([b('2026-10-01', 'roofing', 2, 30, 4), b('2026-10-15', 'roofing', 1, 10, 8), b('2026-10-15', 'gutters', 0, 5, null), b('2026-09-01', 'old', 9, 90, 1)], history, p, { by: 'page', key: page });
+    expect(d.totals).toEqual({ clicks: 3, impressions: 100, ctr: 0.03, position: (5 * 40 + 7 * 60) / 100 });
+    expect(d.trend).toEqual({
+      every: 'week',
+      points: [
+        { date: '2026-10-01', clicks: 2, impressions: 40 },
+        { date: '2026-10-08', clicks: 0, impressions: 0 },
+        { date: '2026-10-15', clicks: 1, impressions: 60 },
+      ],
+    });
+    expect(d.list).toEqual({
+      rows: [
+        { key: 'roofing', clicks: 3, impressions: 40, ctr: 0.075, position: 5 },
+        { key: 'gutters', clicks: 0, impressions: 5, ctr: 0, position: null },
+      ],
+      total: 2,
+      more: false,
+    });
+    // Bing gives none of these for one page: not zeros, nothing.
+    expect([d.previous, d.countries, d.devices]).toEqual([null, null, null]);
+  });
+
+  it('adds up the answer itself for a page Bing’s history leaves out', () => {
+    const d = bingDetails([b('2026-10-15', 'roofing', 1, 10, 8), b('2026-10-15', 'gutters', 1, 30, 4)], [b('2026-10-15', 'https://www.example.com/', 9, 90, 1)], p, { by: 'page', key: page });
+    expect(d.totals).toEqual({ clicks: 2, impressions: 40, ctr: 0.05, position: 5 });
+    expect(d.trend.points).toEqual([{ date: '2026-10-15', clicks: 2, impressions: 40 }]);
+  });
+
+  it('lists a search’s pages, and says so when Bing names none of them', () => {
+    const history = [b('2026-10-15', 'roofing', 3, 40, 5)];
+    expect(bingDetails([b('2026-10-15', page, 3, 40, 5)], history, p, { by: 'query', key: 'roofing' }).list).toMatchObject({ rows: [{ key: page, clicks: 3 }], total: 1 });
+    // The answer repeats the search where the page belongs: that is no page, and not "no pages" either.
+    expect(bingDetails([b('2026-10-15', 'roofing', 3, 40, 5)], history, p, { by: 'query', key: 'roofing' }).list).toBeNull();
+    expect(bingDetails([], history, p, { by: 'query', key: 'roofing' }).list).toEqual({ rows: [], total: 0, more: false });
+  });
+
+  it('asks about a page or a search as Bing’s samples do, quotation marks in a search included', async () => {
+    const asked: URL[] = [];
+    const io = { fetch: async (url: string) => (asked.push(new URL(url)), { ok: true, status: 200, text: async () => '{"d":[]}' }) };
+    await bingSubjectStats('k'.repeat(32), 'https://www.example.com/', { by: 'page', key: `${page}?a=1&b=2` }, io);
+    await bingSubjectStats('k'.repeat(32), 'https://www.example.com/', { by: 'query', key: '"roof repair" windhoek' }, io);
+    expect(asked.map((u) => u.pathname.split('/').pop())).toEqual(['GetPageQueryStats', 'GetQueryPageStats']);
+    expect(asked[0]!.searchParams.get('page')).toBe(`"${page}?a=1&b=2"`);
+    expect(asked[0]!.searchParams.get('siteUrl')).toBe('https://www.example.com/');
+    // Bing knows nothing about a page it never showed. That is no data, and says nothing about the site being verified.
+    const unknown = { fetch: async () => ({ ok: false, status: 400, text: async () => '{"ErrorCode":11,"Message":"ERROR!!! NotFound"}' }) };
+    expect(await bingSubjectStats('k'.repeat(32), 'https://www.example.com/', { by: 'page', key: page }, unknown)).toEqual([]);
+    expect(asked[1]!.searchParams.get('query')).toBe('"\\"roof repair\\" windhoek"');
+  });
+});
+
 describe('SearchPerformance (the cache)', () => {
-  const data = { period: { start: '2026-09-21', end: '2026-10-18' }, totals: { clicks: 1, impressions: 2, ctr: 0.5, position: 3 }, previous: null, daily: [], queries: [], pages: [] };
+  const none = { total: 0, more: false };
+  const data = {
+    period: { start: '2026-09-21', end: '2026-10-18' },
+    totals: { clicks: 1, impressions: 2, ctr: 0.5, position: 3 },
+    previous: null,
+    daily: [],
+    queries: [],
+    pages: [],
+    counts: { queries: none, pages: none },
+  };
+  const detail: SearchDetailsData = { totals: data.totals, previous: null, trend: { every: 'day', points: [] }, list: { rows: [], ...none }, countries: null, devices: null };
   const source = (read: SearchDataSource['read'], over: Partial<SearchDataSource> = {}): SearchDataSource => ({
     service: 'google',
     siteUrl: 'https://www.example.com/',
     accountId: 'sa@x.iam.gserviceaccount.com',
     read,
+    details: async () => detail,
     ...over,
   });
 
@@ -277,7 +427,7 @@ describe('SearchPerformance (the cache)', () => {
     let now = NOW;
     const read = vi.fn<SearchDataSource['read']>().mockRejectedValueOnce(new Error('down')).mockResolvedValue(data);
     const perf = new SearchPerformance({ sources: async () => [source(read)], now: () => now });
-    const kept = perf as unknown as { answers: Map<string, unknown>; failures: Map<string, unknown> };
+    const kept = (perf as unknown as { views: { answers: Map<string, unknown>; failures: Map<string, unknown> } }).views;
     await expect(perf.view('p1', 'x', 'google', 7)).rejects.toThrow('down');
     await perf.view('p2', 'x', 'google', 28);
     expect([kept.answers.size, kept.failures.size]).toEqual([1, 1]);
@@ -285,5 +435,98 @@ describe('SearchPerformance (the cache)', () => {
     await perf.view('p3', 'x', 'google', 28);
     expect([...kept.answers.keys()].map((k) => k.split('\n')[0])).toEqual(['p3']);
     expect(kept.failures.size).toBe(0);
+  });
+
+  describe('one page or one search', () => {
+    const row = (key: string) => ({ key, clicks: 1, impressions: 2, ctr: 0.5, position: 3 });
+    const listed = { ...data, pages: [row('https://www.example.com/Roofing/')], queries: [row('roofing windhoek')] };
+    const make = (over: Partial<SearchDataSource> = {}, now: () => Date = () => NOW) => {
+      const read = vi.fn<SearchDataSource['read']>(async () => listed);
+      const details = vi.fn<SearchDataSource['details']>(async () => detail);
+      return { read, details, perf: new SearchPerformance({ sources: async () => [source(read, { details, ...over })], now }) };
+    };
+
+    it('covers the days the site’s own numbers cover, and is asked for once an hour', async () => {
+      let now = NOW;
+      const { read, details, perf } = make({}, () => now);
+      const subject = { by: 'query', key: 'roofing windhoek' } as const;
+      const [a, b2] = await Promise.all([perf.detailsOf('p1', 'x', 'google', 28, subject), perf.detailsOf('p1', 'x', 'google', 28, subject)]);
+      expect(a).toMatchObject({ service: 'google', by: 'query', key: 'roofing windhoek', period: { days: 28, start: '2026-09-21', end: '2026-10-18' }, totals: detail.totals });
+      expect(a).toBe(b2);
+      expect(details.mock.calls).toEqual([[periodEnding(28, '2026-10-18'), subject]]);
+      await perf.view('p1', 'x', 'google', 28);
+      expect(read).toHaveBeenCalledTimes(1); // the site's own numbers are the kept ones
+      now = new Date(NOW.getTime() + 61 * 60_000);
+      await perf.detailsOf('p1', 'x', 'google', 28, subject);
+      expect(details).toHaveBeenCalledTimes(2);
+    });
+
+    it('never takes one page’s answer for another page, search or period', async () => {
+      const { details, perf } = make();
+      await perf.detailsOf('p1', 'x', 'google', 28, { by: 'page', key: 'https://www.example.com/a' });
+      await perf.detailsOf('p1', 'x', 'google', 28, { by: 'page', key: 'https://www.example.com/b' });
+      await perf.detailsOf('p1', 'x', 'google', 28, { by: 'query', key: 'https://www.example.com/a' });
+      expect(details).toHaveBeenCalledTimes(3);
+    });
+
+    it('asks the way the search engine writes the page or search', async () => {
+      const { details, perf } = make();
+      const asked = async (by: 'page' | 'query', key: string) => {
+        await perf.detailsOf('p1', 'x', 'google', 28, { by, key });
+        return details.mock.calls.at(-1)![1].key;
+      };
+      expect(await asked('page', '/Roofing')).toBe('https://www.example.com/Roofing/'); // a path, without its slash
+      expect(await asked('page', 'https://www.example.com/Roofing')).toBe('https://www.example.com/Roofing/');
+      expect(await asked('query', ' Roofing  Windhoek ')).toBe('roofing windhoek');
+      expect(details).toHaveBeenCalledTimes(2);
+      expect(await asked('page', '/roofing/')).toBe('https://www.example.com/roofing/'); // capitals count in an address
+      expect(await asked('page', '/dächer/')).toBe('https://www.example.com/d%C3%A4cher/');
+      expect(await asked('query', 'New Roof')).toBe('new roof'); // not in the list: search engines write lower case
+    });
+
+    it('asks the search engine nothing more while it limits requests, whichever project asks — but only then', async () => {
+      const subject = (key: string) => ({ by: 'query', key }) as const;
+      let now = NOW;
+      const limited = make({}, () => now);
+      limited.details.mockRejectedValueOnce(new WebmasterError('slow down', 'rate'));
+      await expect(limited.perf.detailsOf('p1', 'x', 'google', 28, subject('a'))).rejects.toThrow('slow down');
+      await expect(limited.perf.detailsOf('p1', 'x', 'google', 28, subject('b'))).rejects.toThrow('slow down');
+      // It limits the platform's one account: another project's numbers would be refused too, and make it last longer.
+      await expect(limited.perf.view('p2', 'x', 'google', 28)).rejects.toThrow('slow down');
+      expect([limited.details.mock.calls.length, limited.read.mock.calls.length]).toEqual([1, 1]);
+      expect(await limited.perf.view('p1', 'x', 'google', 28)).not.toBeNull(); // what is kept is still shown
+      now = new Date(NOW.getTime() + 2 * 60_000 + 1);
+      expect(await limited.perf.detailsOf('p1', 'x', 'google', 28, subject('b'))).not.toBeNull();
+      const odd = make();
+      odd.details.mockRejectedValueOnce(new WebmasterError('HTTP 400', 'unavailable'));
+      await expect(odd.perf.detailsOf('p1', 'x', 'google', 28, subject('a'))).rejects.toThrow('HTTP 400');
+      await odd.perf.detailsOf('p1', 'x', 'google', 28, subject('b'));
+      expect(odd.details).toHaveBeenCalledTimes(2);
+    });
+
+    it('limits the new pages and searches a project, and all projects together, can ask about in a minute', async () => {
+      let now = NOW;
+      const { details, perf } = make({}, () => now);
+      const ask = (project: string, key: string) => perf.detailsOf(project, 'x', 'google', 28, { by: 'query', key });
+      for (let i = 0; i < 30; i++) await ask('p1', `search ${i}`);
+      await expect(ask('p1', 'one more')).rejects.toMatchObject({ kind: 'rate' });
+      await ask('p1', 'search 3'); // kept: costs nothing
+      for (const p of ['p2', 'p3']) for (let i = 0; i < 30; i++) await ask(p, `search ${i}`); // the others are not held up by p1
+      await expect(ask('p4', 'a')).rejects.toMatchObject({ kind: 'rate' });
+      expect(details).toHaveBeenCalledTimes(90);
+      now = new Date(NOW.getTime() + 60_000); // the next minute, not two later: it was the platform that said no
+      await ask('p1', 'one more');
+      expect(details).toHaveBeenCalledTimes(91);
+    });
+
+    it('is null without data at the search engine, and forgotten with its project', async () => {
+      const { details, perf } = make();
+      const subject = { by: 'query', key: 'a' } as const;
+      expect(await perf.detailsOf('p1', 'x', 'bing', 28, subject)).toBeNull();
+      await perf.detailsOf('p1', 'x', 'google', 28, subject);
+      perf.forgetProject('p1');
+      await perf.detailsOf('p1', 'x', 'google', 28, subject);
+      expect(details).toHaveBeenCalledTimes(2);
+    });
   });
 });

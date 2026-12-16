@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { makeTestDb } from './helpers.js';
 import { createApp } from '../src/http/app.js';
 import { registerAccount } from '../src/repo/accounts.js';
+import { ContentRepository } from '../src/repo/content.js';
 
 let app: FastifyInstance;
 let db: Awaited<ReturnType<typeof makeTestDb>>;
@@ -98,13 +99,12 @@ describe('fonts as media assets', () => {
   });
 
   it('POST /fonts/select re-selecting a family merges the new weights into the same asset (no duplicate)', async () => {
-    // css2 mock: emit one @font-face per weight in the request's `:wght@` list, so the second
-    // (missing-weight-only) download returns just the 700 face.
+    // css2 mock: emit one @font-face per face in the request's `:ital,wght@` list, so the second
+    // (missing-faces-only) download returns just the 700 ones.
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('css2')) {
-        const weights = (url.match(/wght@([\d;]+)/)?.[1] ?? '400').split(';');
-        const css = weights
-          .map((w) => `@font-face{font-family:'Inter';font-weight:${w};src:url(https://fonts.gstatic.com/s/inter/${w}.woff2) format('woff2');}`)
+        const css = [...url.matchAll(/([01]),(\d+)/g)]
+          .map(([, ital, w]) => `@font-face{font-family:'Inter';font-style:${ital === '1' ? 'italic' : 'normal'};font-weight:${w};src:url(https://fonts.gstatic.com/s/inter/${ital}-${w}.woff2) format('woff2');}`)
           .join('\n');
         return new Response(css, { headers: { 'content-type': 'text/css' } });
       }
@@ -116,17 +116,55 @@ describe('fonts as media assets', () => {
     const fontCount = async () =>
       ((await app.inject({ method: 'GET', url: `/projects/${projectId}/media`, cookies: { sw_session: t } })).json().items as Array<{ kind: string }>).filter((x) => x.kind === 'font').length;
 
-    const first = (await sel([400])).json().item as { id: string; files: Array<{ weight: number }> };
-    const second = (await sel([400, 700])).json().item as { id: string; files: Array<{ weight: number }> };
+    const first = (await sel([400])).json().item as { id: string; files: Array<{ weight: number; style: string }> };
+    const second = (await sel([400, 700])).json().item as { id: string; files: Array<{ weight: number; style: string }> };
     // Same library asset, now carrying BOTH weights — and still exactly one font in the library.
     expect(second.id).toBe(first.id);
-    expect(second.files.map((f) => f.weight).sort()).toEqual([400, 700]);
+    expect(second.files.map((f) => `${f.weight} ${f.style}`).sort()).toEqual(['400 italic', '400 normal', '700 italic', '700 normal']);
     expect(await fontCount()).toBe(1);
     // Re-selecting an already-present weight is a no-op reuse (no extra Google contact, no new file).
     const third = (await sel([400])).json().item as { id: string; files: unknown[] };
     expect(third.id).toBe(first.id);
-    expect(third.files).toHaveLength(2);
+    expect(third.files).toHaveLength(4);
     expect(await fontCount()).toBe(1);
+  });
+
+  it('★ POST /fonts/select brings the italics, also into a font picked before they were fetched', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url);
+      if (!url.includes('css2')) return new Response(Buffer.from(url.includes('-i.') ? 'ITALIC' : 'UPRIGHT'), { headers: { 'content-type': 'font/woff2' } });
+      const tuples = /ital,wght@([\d,;]+)/.exec(url)?.[1]?.split(';') ?? [];
+      const css = [...tuples].reverse().map((t) => {
+        const [ital, w] = t.split(',');
+        return `@font-face{font-family:'Inter';font-style:${ital === '1' ? 'italic' : 'normal'};font-weight:${w};src:url(https://fonts.gstatic.com/s/inter/${w}${ital === '1' ? '-i' : ''}.woff2) format('woff2');}`;
+      }).join('\n');
+      return new Response(css, { headers: { 'content-type': 'text/css' } });
+    }));
+    const { t, projectId, slug } = await setup();
+    const select = async (weights: number[]) => {
+      const res = await app.inject({ method: 'POST', url: `/projects/${projectId}/fonts/select`, cookies: { sw_session: t }, payload: { family: 'Inter', weights } });
+      expect(res.statusCode).toBe(200);
+      return res.json().item as { id: string; url: string; files: Array<{ weight: number; style: string; file: string }> };
+    };
+    const first = await select([400]);
+    expect(first.files.map((f) => f.file)).toEqual(['inter-400.woff2', 'inter-400-italic.woff2']);
+    expect(first.url).toContain('inter-400.woff2'); // the card and its preview show the upright face
+    const italic = await app.inject({ method: 'GET', url: `/media/${slug}/${first.id}-inter-400-italic.woff2` });
+    expect(italic.rawPayload.toString()).toBe('ITALIC');
+
+    // A font stored by an older release: the same asset with its upright face only.
+    const stored = (await app.inject({ method: 'GET', url: `/projects/${projectId}/media`, cookies: { sw_session: t } })).json().items.find((m: { id: string }) => m.id === first.id);
+    await new ContentRepository(db).put({ userId: 'test', projectId, role: 'owner' }, 'media', first.id, { ...stored, files: [stored.files[0]] });
+    urls.length = 0;
+    const again = await select([400]);
+    expect(again.id).toBe(first.id);
+    expect(again.files.map((f) => f.style)).toEqual(['normal', 'italic']);
+    expect(urls).toEqual(['https://fonts.googleapis.com/css2?family=Inter:ital,wght@1,400&display=swap', 'https://fonts.gstatic.com/s/inter/400-i.woff2']); // only what was missing
+
+    urls.length = 0;
+    await select([400]);
+    expect(urls).toEqual([]); // complete: Google is not asked
   });
 
   it('POST /fonts/select is 400 for an unknown family, 403 for a non-writer (cross-tenant)', async () => {

@@ -91,7 +91,7 @@ import {
   unservedFontWarnings,
   mergeLegacyTranslations,
 } from '@sitewright/schema';
-import { downloadGoogleFont, FontFetchError } from '../fonts/service.js';
+import { downloadGoogleFont, FontFetchError, googleFaces } from '../fonts/service.js';
 import { detectFontFormat, MAX_FONT_BYTES } from '../fonts/upload.js';
 import { createFontAsset as storeFontAsset, mergeFontFaces, correctFontMetadata } from '../fonts/asset.js';
 import {
@@ -12177,7 +12177,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     });
   }
 
-  // Google Fonts: download a family's weights server-side (the only Google contact) and self-host
+  // Google Fonts: download a family's weights (upright and italic) server-side (the only Google contact) and self-host
   // them as a `kind:'font'` library asset; the editor adds a slot referencing it. The published
   // site then bundles the font like any media, so neither preview nor a published page loads Google.
   if (mediaStorage) {
@@ -12192,22 +12192,22 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       const parsed = SelectFontBody.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid request' });
       try {
-        // Re-selecting a family already in the library merges the new weights into that asset (one
-        // library entry per family) rather than creating a duplicate. Only the MISSING weights are
-        // downloaded; if every requested weight is already self-hosted, Google is never contacted.
+        // Re-selecting a family already in the library merges the new faces into that asset (one
+        // library entry per family) rather than creating a duplicate. Only the MISSING faces are
+        // downloaded — for a font picked before italics were fetched, those are its italics; if every
+        // one is already self-hosted, Google is never contacted.
         const fonts = ((await contentRepo.list(ctx, 'media')) as MediaAsset[]).filter(
           (m): m is Extract<MediaAsset, { kind: 'font' }> => m.kind === 'font',
         );
         const family = parsed.data.family;
         const existing = fonts.find((f) => f.source === 'google' && f.family.toLowerCase() === family.toLowerCase());
-        // A Google select only ever yields NORMAL-style faces (DownloadedFont), so a google-source
-        // asset holds only normal faces and a missing weight is identified by weight alone — filter to
-        // normal faces explicitly to stay aligned with mergeFontFaces' weight×style dedup.
-        const have = new Set(existing?.files.filter((f) => f.style === 'normal').map((f) => f.weight) ?? []);
-        const need = parsed.data.weights.filter((w) => !have.has(w));
-        if (existing && need.length === 0) return reply.send({ item: existing });
+        const offered = googleFaces(existing?.family ?? family, parsed.data.weights);
+        const need = offered.filter((o) => !existing?.files.some((f) => f.weight === o.weight && f.style === o.style));
+        // Nothing offered at all is not "nothing missing": the download below says why.
+        if (existing && offered.length > 0 && need.length === 0) return reply.send({ item: existing });
 
-        const dl = await downloadGoogleFont(family, need);
+        const dl = await downloadGoogleFont(existing?.family ?? family, need);
+        if (dl.missing.length > 0) req.log.warn({ family: dl.family, missing: dl.missing }, 'google font: some faces were not delivered');
         const faces = dl.faces.map((f) => ({ weight: f.weight, style: f.style, format: f.format, bytes: f.bytes }));
         const item = existing
           ? // Merge into the existing family asset, keeping its stored family/fallback (identical to the

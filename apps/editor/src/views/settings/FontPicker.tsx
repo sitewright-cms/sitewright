@@ -93,7 +93,7 @@ export function FontPicker({
         </div>
       ) : tab === 'google' ? (
         <GoogleFontGallery
-          intro="Search Google Fonts. Selecting a weight downloads it into your library — your site loads it locally (never from Google)."
+          intro="Search Google Fonts. Selecting a weight downloads it, with its italic where there is one, into your library — your site loads it locally (never from Google)."
           renderAction={(font) =>
             font.weights.map((w) => (
               <Tooltip key={w} tip={`Use ${font.family} ${w}`}>

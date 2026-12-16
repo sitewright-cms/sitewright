@@ -51,14 +51,17 @@ export function contentColorFor(bg: string): string | undefined {
 /**
  * Brand colors/fonts as Tailwind theme vars (`--color-<token>`, `--font-<token>`); unsafe keys
  * dropped. Each overridden contrast role (primary/secondary/accent/neutral) also gets an auto-derived
- * readable `--color-<role>-content` — so a brand color never yields unreadable component/effect text,
- * in BOTH the daisy and pure-Tailwind compile branches.
+ * readable `--color-<role>-content`, unless the brand sets that text colour itself — so a brand color
+ * never yields unreadable component/effect text by accident, in BOTH the daisy and pure-Tailwind
+ * compile branches.
  */
 export function brandVars(theme: TailwindTheme): Record<string, string> {
   const vars: Record<string, string> = {};
   for (const [k, v] of Object.entries(theme.colors ?? {})) if (SAFE_TOKEN.test(k)) vars[`--color-${k}`] = v;
   for (const [k, v] of Object.entries(theme.fonts ?? {})) if (SAFE_TOKEN.test(k)) vars[`--font-${k}`] = v;
   for (const role of CONTRAST_ROLES) {
+    const own = theme.colors?.[`${role}-content`];
+    if (own && safeThemeValue(own)) continue;
     const value = theme.colors?.[role];
     const content = value ? contentColorFor(value) : undefined;
     if (content) vars[`--color-${role}-content`] = content;

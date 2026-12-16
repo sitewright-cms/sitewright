@@ -311,10 +311,8 @@ describe('a clobbered transition heals itself', () => {
     // stagger. Measured on a clone: four tiles at 0 -> 1 opacity inside 80ms with their 0/90/180/270ms
     // delays doing nothing. Reads as "the animation is broken", never as "my CSS did that".
     expect(js).toContain('transitionProperty');
-    expect(js).toMatch(/indexOf\('opacity'\)<0/);
-    // An author who names opacity or transform themselves is a deliberate retune — left alone.
-    expect(js).toMatch(/indexOf\('transform'\)<0/);
-    expect(js).toMatch(/indexOf\('all'\)<0/);
+    expect(js).toContain("indexOf(',opacity,')<0");
+    // What each author transition leads to is run for real in animations.behavior.test.ts.
   });
 });
 

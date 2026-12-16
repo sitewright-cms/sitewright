@@ -790,7 +790,7 @@ export const GLOBAL_SNIPPETS: readonly GlobalSnippet[] = [
   <div class="navbar relative border-b border-base-200 bg-base-100 px-3 lg:hidden">
     <input type="checkbox" id="sw-nav-drawer" class="peer sr-only" aria-label="{{sw-translate "mobile_menu" default='Menu'}}" />
     <div class="navbar-start">
-      <label for="sw-nav-drawer" class="btn btn-ghost btn-square" aria-hidden="true">{{sw-icon "list" "h-6 w-6"}}</label>
+      <label for="sw-nav-drawer" class="btn btn-ghost btn-square" aria-hidden="true">{{sw-icon "list:bold" "h-6 w-6"}}</label>
       <a class="btn btn-ghost gap-2 px-1 text-base font-bold tracking-tight" href="{{sw-url '/'}}">
         {{#if company.icon}}<img class="h-7 w-7 rounded-lg object-cover" src="{{sw-url company.icon}}" alt="" aria-hidden="true" />{{else}}<span class="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-secondary text-primary-content">{{sw-icon "compass" "h-4 w-4"}}</span>{{/if}}
         {{ company.name }}

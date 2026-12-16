@@ -66,7 +66,8 @@ IN \`source\` (the full rules are get_guide("authoring") — read it before you 
   {{#each dataset.<slug>}} with a row's fields by name ({{title}}). URLs go through {{sw-url …}}, icons are
   {{sw-icon "name"}} (search_icons finds names). Helpers compare, calculate, join strings, and filter, sort
   or slice lists.
-- NO JavaScript: no <script>, no on* handlers, no {{{triple-stache}}}. Analytics and other third-party
+- NO JavaScript of your own: write a <script> only when the user asks for one. on* handlers and
+  {{{triple-stache}}} are always refused. Analytics and other third-party
   tools are website.consent.integrations entries, never a script (get_guide("consent")).
 - NO <nav>, <main>, <footer> or <aside>: the page skeleton owns those landmarks and the validator rejects
   them. Use <div>/<section>/<ul>.
@@ -239,8 +240,8 @@ OPTIONAL, plain Tailwind works too. get_reference({ name }) has the exact syntax
 - COLORS — USE THEME TOKENS, NOT FIXED COLORS (this is what makes light/dark work). The theme exposes
   the standard DaisyUI/Tailwind color roles as utilities: \`primary\`, \`secondary\`, \`accent\`, \`neutral\`,
   \`info\`/\`success\`/\`warning\`/\`error\`, the surfaces \`base-100\` (page bg) / \`base-200\` / \`base-300\`, and
-  \`base-content\` (body text) — each with an auto-derived \`*-content\` for legible text on top
-  (\`bg-primary text-primary-content\`). Use them as ordinary utilities (\`bg-base-100\`, \`text-base-content\`,
+  \`base-content\` (body text) — each with a \`*-content\` for legible text on top
+  (\`bg-primary text-primary-content\`), derived unless identity.colors sets it (\`"primary-content": "#12262c"\`). Use them as ordinary utilities (\`bg-base-100\`, \`text-base-content\`,
   \`bg-primary\`, \`border-base-300\`); DaisyUI components read the SAME tokens, so they theme automatically.
   AVOID hardcoded hex and fixed Tailwind palette colors for surfaces / text / borders (\`bg-white\`,
   \`bg-slate-900\`, \`text-gray-700\`, \`#fff\`) — they do NOT adapt. (A fixed colour on an always-coloured
@@ -312,8 +313,10 @@ OPTIONAL, plain Tailwind works too. get_reference({ name }) has the exact syntax
   <h1 data-sw-text="headline">Default text</h1> (rich text: data-sw-html; image: data-sw-src, or
   {{sw-image url editable="key"}} to stay responsive; link: data-sw-href; background: data-sw-bg).
   The override is stored on the page as page.data.<key>.
-- NO JavaScript: no <script>, no on* handlers, no {{{triple-stache}}}. For interactivity use the platform's
-  components (get_components) or DaisyUI's CSS-only patterns (<details>, the popover attribute, checkbox).
+- NO JavaScript of your own. For interactivity use the platform's components (get_components) or DaisyUI's
+  CSS-only patterns (<details>, the popover attribute, checkbox). on* handlers and {{{triple-stache}}} are
+  always refused. A <script> works, but write one only when the USER asks for it: an inline <script> in the
+  source, with no {{…}} inside (it reads data from data-* attributes or {{sw-json-data}}).
 - BACKSLASHES are stored exactly as you send them. In a pattern="" or a regex write classes that need none:
   [.] for a dot, [0-9] for a digit. A doubled backslash is kept doubled and matches nothing.
 - A class that only appears at runtime gets no CSS, because the stylesheet is built from what the source and the
@@ -1888,7 +1891,7 @@ to rebuild, the platform's mainNav skeleton is already responsive (its own hambu
 LISTS: a <ul> needs list-none pl-0 or items sit indented.
 
 SAFETY: <script> tags were REMOVED and <form>s converted to inert <div>s on import. Do NOT re-add raw
-JavaScript — rebuild interactivity with platform components (step 5) and real Forms (create a form entity,
+JavaScript unless the user asks for it — rebuild interactivity with platform components (step 5) and real Forms (create a form entity,
 embed with {{sw-form}}).
 FORM ENTITY SHAPE (put_content "form" { … }): { id, name, recipient (REQUIRED — the email that receives
 submissions), fields: [ { name, label, type, required?, placeholder?, options? } … ], plus optional

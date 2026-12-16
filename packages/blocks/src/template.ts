@@ -498,8 +498,8 @@ function validateTemplateUncached(source: string): void {
   function reject(reason: string, atIndex: number = i): never {
     throw new TemplateError(
       `unsafe template: ${reason}. Bind values only in element text or QUOTED attributes; ` +
-        'use the {{sw-url …}} helper for href/src; no <script>, inline on* handlers, {{{ raw }}}, ' +
-        'or interpolation in an unquoted attribute, style/<style>, or an HTML comment.',
+        'use the {{sw-url …}} helper for href/src; no inline on* handlers, {{{ raw }}}, ' +
+        'or interpolation in an unquoted attribute, style/<style>, <script>, or an HTML comment.',
       lineCol(source, atIndex),
     );
   }

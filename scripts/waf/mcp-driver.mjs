@@ -89,7 +89,7 @@ await call('get_scope', {});
 await call('get_capabilities', {});
 await call('get_guide', { topic: 'templates' });
 await call('get_reference', {});
-await call('get_components', {});
+await call('get_components', { type: 'all' });
 await call('search_icons', { query: 'arrow right' });
 const pages = await call('list_pages', {});
 const pageList = (pages?.pages ?? pages?.items ?? (Array.isArray(pages) ? pages : [])).slice(0, 60);

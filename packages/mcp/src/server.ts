@@ -959,7 +959,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'get_components',
     {
       description:
-        'The authoring contracts of the first-party interactive components (carousel, tabs, lightbox, modal, banner, form …): markers, data-sw-part roles, config attributes, and copy-paste markup skeletons. Pass type (one or more, comma-separated, by name or marker) for just those, and fields (e.g. ["skeleton","attributes"]) to trim each entry. With no type it returns every component (~19k tokens).',
+        'The authoring contracts of the first-party interactive components (carousel, tabs, lightbox, modal, banner, form …): markers, data-sw-part roles, config attributes, and copy-paste markup skeletons. A plain call returns the INDEX (each component and what it is for); then pass type (one or more, comma-separated, by name or marker) for those contracts, and fields (e.g. ["skeleton","attributes"]) to trim each entry. type "all" returns everything (~17k tokens).',
       inputSchema: {
         type: z.string().max(400).optional(),
         fields: z.array(z.string().max(40)).max(20).optional().describe('Only these fields of each entry (type and marker always come back).'),
@@ -973,7 +973,15 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
       };
       // Deduplicated: a repeated name is one entry, not the same contract again and again.
       const wanted = [...new Set(type?.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean) ?? [])];
-      if (wanted.length === 0) return ok({ components: COMPONENT_CATALOG.map(trim) });
+      // `fields` without a type asks for those fields of every component; a plain call gets the index, like
+      // get_reference: the whole catalog is ~17k tokens, and a page uses one or two of its entries.
+      if (wanted.includes('all') || (wanted.length === 0 && fields?.length)) return ok({ components: COMPONENT_CATALOG.map(trim) });
+      if (wanted.length === 0) {
+        return ok({
+          components: COMPONENT_CATALOG.map(({ type: name, marker, summary }) => ({ type: name, marker, summary })),
+          next: 'This is the index. Call get_components again with type ("carousel, tabs") for the markup contract, skeleton and examples of those, or type:"all" for everything.',
+        });
+      }
       const found = [];
       for (const w of wanted) {
         const entry = COMPONENT_CATALOG.find((c) => c.type.toLowerCase() === w || c.marker === w);

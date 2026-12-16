@@ -19,6 +19,7 @@ const BUDGETS: Record<string, number> = {
   'get_page {id, knownVersion} (unchanged)': 50,
   'get_reference {}': 700,
   'get_reference {name:"sw-icon, sw-url"}': 500,
+  'get_components {}': 1_400,
   'get_components {type:"carousel", fields:[skeleton]}': 300,
   'get_guide {}': 1_000,
   'get_guide {topic:"import"}': 1_300,
@@ -93,8 +94,9 @@ describe('MCP tool result sizes (one test per tool, so one regression does not h
     await within('get_reference {section:"all"}', 'get_reference', { section: 'all' });
   });
 
-  it('get_components: all, one, one with fields', async () => {
+  it('get_components: the index, all, one, one with fields', async () => {
     await within('get_components {}', 'get_components');
+    await within('get_components {type:"all"}', 'get_components', { type: 'all' });
     await within('get_components {type:"carousel"}', 'get_components', { type: 'carousel' });
     await within('get_components {type:"carousel", fields:[skeleton]}', 'get_components', { type: 'carousel', fields: ['skeleton'] });
   });

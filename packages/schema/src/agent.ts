@@ -39,7 +39,7 @@ LOOK IT UP, DON'T GUESS:
 - get_guide({ topic }) is the how-to for one area (topics at the end).
 - get_reference() indexes every {{sw-*}} helper, data-sw-* directive and binding; name:"sw-icon, sw-url"
   returns those entries. An UNREGISTERED helper hard-fails the render, so never invent one.
-- get_components({ type:"carousel, tabs" }) returns the markup contracts of the interactive components.
+- get_components() indexes the interactive components; type:"carousel, tabs" returns those markup contracts.
 
 PAGES. A page renders from its Handlebars \`source\` (HTML + Tailwind CSS + DaisyUI v5 classes); with no
 \`source\`/\`template\` its body is empty. \`path\` is the page's OWN SLUG: one lowercase token, NO slashes
@@ -346,8 +346,8 @@ before laying out a page.
 INTERACTIVE COMPONENTS: the platform ships audited, first-party runtimes you activate with
 data-sw-component="carousel|tabs|lightbox|modal|banner|datetimepicker" — author semantic HTML with
 data-sw-part roles and the runtime wires the behavior (each ships only when used, and degrades
-to usable HTML without JS — never add your own script). Call the \`get_components\` tool for the
-machine-readable contracts: markers, parts, config attributes, and copy-paste markup skeletons.
+to usable HTML without JS — never add your own script). Call \`get_components({ type })\` for the
+machine-readable contracts of the ones you use: markers, parts, config attributes, and copy-paste markup skeletons.
 Quick rules vs the similar-looking DaisyUI classes:
 - Slideshow/slider → data-sw-component="carousel" (Embla-powered): fade (default) or slide
   effect, arrows + dot indicators (platform icons via {{sw-icon}}), swipe + keyboard, looping,
@@ -2360,7 +2360,7 @@ export const MCP_TOOL_CATALOG: readonly McpToolMeta[] = [
   { name: 'get_scope', description: "Show whether the agent is connected and, if so, the project, role, and capabilities." },
   { name: 'login', description: "Connect the agent to a project — returns a URL + code for the user to approve in their browser." },
   { name: 'switch_project', description: "Re-authenticate to connect to a DIFFERENT project (scope is fixed per connection). Only in the CLI bridge (sitewright mcp); over the remote /mcp endpoint, reconnect the agent instead." },
-  { name: 'get_components', description: "The machine-readable authoring contracts of the first-party interactive components (markers, parts, attributes, markup skeletons). type:\"carousel, tabs\" for just those." },
+  { name: 'get_components', description: "The machine-readable authoring contracts of the first-party interactive components (markers, parts, attributes, markup skeletons). A plain call returns the index; type:\"carousel, tabs\" returns those contracts." },
   { name: 'search_icons', description: "Find icon names for {{sw-icon \"name\"}} (Phosphor, filled by default; add a \":weight\" like \":bold\"/\":duotone\"). Pass one or more terms, comma- or whitespace-separated." },
   { name: 'search_textures', description: "Find transparent background textures (tileable PNG overlays) to set as an element background. Pass one or more terms, comma- or whitespace-separated; returns matching names + ready-to-paste CSS (colour comes from a var(--sw-color-*) token; resolves in preview + exports)." },
   { name: 'search_google_fonts', description: "Find Google font families by name and/or category (serif, sans-serif, monospace, cursive) in the catalog the platform bundles — no request is made. Returns each family's fallback and available weights; self-host one with select_google_font." },

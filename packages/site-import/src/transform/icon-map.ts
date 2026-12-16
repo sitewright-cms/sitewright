@@ -29,26 +29,32 @@ export type IconMapping = { icon: string; weight?: IconWeight } | { brand: strin
  * Foreign icon name → Lucide name, ONLY where the names genuinely differ (a direct name match needs no
  * entry). Pooled across ecosystems — the keys are distinct enough that FA/Bootstrap/Material never collide
  * (e.g. `envelope` is FA/Bootstrap, `email`/`call`/`place` are Material) and every value is a real Lucide name.
+ *
+ * ★ An entry WINS over a Lucide icon of the same name (see resolveName). Lucide keeps adding names, and a foreign
+ * name it later adopts can mean a different picture: Lucide 1.89 added `person`, a full figure, while Bootstrap's
+ * and Material's `person` is the head-and-shoulders bust that is our `user` — every imported `bi-person` switched
+ * glyphs. A key that is also a Lucide name therefore maps AWAY from that icon on purpose (`person` does); never add
+ * one for a name that should resolve to itself. (Fifteen such entries, `home` → `house` among them, had never taken
+ * effect while the Lucide name was checked first; they were removed with this ordering, so nothing changed.)
  */
 const ICON_ALIAS: Readonly<Record<string, string>> = {
   // FontAwesome
   suitcase: 'briefcase', envelope: 'mail', 'paper-plane': 'send', 'map-marker': 'map-pin',
   'location-arrow': 'navigation', 'location-dot': 'map-pin', bars: 'menu', times: 'x', close: 'x', xmark: 'x',
-  'check-circle': 'circle-check', 'times-circle': 'circle-x', 'pencil-square': 'square-pen', edit: 'square-pen',
-  'pen-to-square': 'square-pen', cog: 'settings', gear: 'settings', cogs: 'settings', tachometer: 'gauge',
-  'life-ring': 'life-buoy', home: 'house', trash: 'trash-2', 'info-circle': 'info',
+  'times-circle': 'circle-x', 'pencil-square': 'square-pen',
+  'pen-to-square': 'square-pen', gear: 'settings', cogs: 'settings', tachometer: 'gauge',
+  'life-ring': 'life-buoy', 'info-circle': 'info',
   'exclamation-circle': 'circle-alert', 'exclamation-triangle': 'triangle-alert', 'question-circle': 'circle-help',
   comment: 'message-square', comments: 'message-square', mobile: 'smartphone', 'mobile-screen': 'smartphone',
-  'eye-slash': 'eye-off', unlock: 'lock-open', 'bar-chart': 'chart-column', 'line-chart': 'chart-line',
-  'pie-chart': 'chart-pie', 'quote-left': 'quote', 'quote-right': 'quote', headset: 'headphones',
+  'eye-slash': 'eye-off', 'quote-left': 'quote', 'quote-right': 'quote',
   'angle-right': 'chevron-right', 'angle-left': 'chevron-left', 'angle-up': 'chevron-up', 'angle-down': 'chevron-down',
   'angle-double-right': 'chevrons-right', 'angle-double-left': 'chevrons-left', 'sign-in': 'log-in',
-  'sign-out': 'log-out', 'plus-circle': 'circle-plus', 'minus-circle': 'circle-minus', dollar: 'dollar-sign',
+  'sign-out': 'log-out', dollar: 'dollar-sign',
   usd: 'dollar-sign', picture: 'image', photo: 'image', 'paint-brush': 'paintbrush', magic: 'wand-sparkles',
-  bolt: 'zap', flash: 'zap', file: 'file-text', 'thumbs-o-up': 'thumbs-up', 'cart-shopping': 'shopping-cart',
+  flash: 'zap', 'thumbs-o-up': 'thumbs-up', 'cart-shopping': 'shopping-cart',
   // Bootstrap Icons
   telephone: 'phone', 'geo-alt': 'map-pin', geo: 'map-pin', person: 'user', people: 'users', cart: 'shopping-cart',
-  'chat-dots': 'message-square', chat: 'message-square', 'x-circle': 'circle-x',
+  'chat-dots': 'message-square', chat: 'message-square',
   'box-arrow-right': 'log-out', 'box-arrow-in-right': 'log-in',
   // Material Icons ligatures (underscores are normalized to hyphens before lookup)
   email: 'mail', call: 'phone', place: 'map-pin', 'location-on': 'map-pin', favorite: 'heart',
@@ -100,11 +106,12 @@ function resolveName(raw: string, weight?: IconWeight): IconMapping | null {
   if (brandAlias && BRANDS.has(brandAlias)) return { brand: brandAlias };
   if (BRANDS.has(name)) return { brand: name };
   if (BRANDS.has(base)) return { brand: base };
-  if (LUCIDE.has(name)) return icon(name);
-  if (LUCIDE.has(base)) return icon(base);
+  // The curated alias first: it says what the FOREIGN set's picture is, which a same-named Lucide icon may not be.
   /* eslint-disable-next-line security/detect-object-injection -- static alias Record read; the key is a normalized icon token, not attacker-controlled property access */
   const iconAlias = ICON_ALIAS[name] ?? ICON_ALIAS[base];
   if (iconAlias && LUCIDE.has(iconAlias)) return icon(iconAlias);
+  if (LUCIDE.has(name)) return icon(name);
+  if (LUCIDE.has(base)) return icon(base);
   if (LUCIDE.has(`${base}s`)) return icon(`${base}s`); // fuzzy plural
   if (base.endsWith('s') && LUCIDE.has(base.slice(0, -1))) return icon(base.slice(0, -1)); // fuzzy singular
   return null;
@@ -171,7 +178,7 @@ export function mapIconClass(classStr: string | null | undefined): IconMapping |
  * platform default).
  * @example mapMaterialLigature('shopping_cart') // { icon: 'shopping-cart' }
  * @example mapMaterialLigature('call')          // { icon: 'phone' }
- * @example mapMaterialLigature('home', 'material-icons-outlined') // { icon: 'house', weight: 'regular' }
+ * @example mapMaterialLigature('home', 'material-icons-outlined') // { icon: 'home', weight: 'regular' }
  */
 export function mapMaterialLigature(text: string | null | undefined, classStr?: string | null): IconMapping | null {
   if (!text) return null;

@@ -74,6 +74,17 @@ describe('mapIconClass — catalog-aware foreign icon → {{sw-icon}}', () => {
     expect(mapIconClass('bi bi-house')).toEqual({ icon: 'house', weight: 'regular' });
   });
 
+  it('keeps a curated alias over a Lucide icon of the same name — Lucide 1.89 added a full-figure `person`', () => {
+    // Bootstrap's and Material's `person` is the head-and-shoulders bust (our `user`). When the Lucide name was
+    // checked first, the new `person` icon took every imported `bi-person` and turned the bust into a stick figure.
+    expect(mapIconClass('bi bi-person-fill')).toEqual({ icon: 'user' });
+    expect(mapMaterialLigature('person')).toEqual({ icon: 'user' });
+    expect(mapMaterialLigature('person', 'material-icons-outlined')).toEqual({ icon: 'user', weight: 'regular' });
+    expect(mapIconClass('fa-solid fa-person')).toEqual({ icon: 'user' }); // as before the bump
+    // A name only Lucide has still resolves to itself.
+    expect(mapIconClass('fa-solid fa-person-walking')).toEqual({ icon: 'person-walking' });
+  });
+
   it('maps Ionicons (ion-*, ion-md-*, ion-logo-*)', () => {
     expect(mapIconClass('ion ion-md-call')).toEqual({ icon: 'phone' });
     expect(mapIconClass('ion-ios-mail')).toEqual({ icon: 'mail' });

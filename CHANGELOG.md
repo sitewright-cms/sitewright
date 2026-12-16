@@ -85,6 +85,29 @@ The running version of an instance is reported at `GET /version` (baked into the
 - **Agents no longer read "a list" as "a grid of cards".** The core agent instructions listed repeating content in
   layout words ("service cards", "pricing tiers"), and the lists agents built became one card repeated in a grid. They
   now say that a dataset is how content is stored, not how it looks: its rows take whatever form the page calls for.
+- **Dependency refresh** (Dependabot #1358, #1360 and #1364). Each resolves to the version Dependabot proposed:
+  `@fastify/static` 11.0.0, `dom-serializer` 3.2.0, `domutils` 4.1.2, `lighthouse` 13.7.0, `isomorphic-git` 1.45.3,
+  `nodemailer` 10.6.4, `playwright-core` and `@playwright/test` 1.65.2 (the same Chromium 159 build), `isbot` 5.2.5,
+  `crawler-user-agents` 1.89.0, `lucide-react` 1.88.0, `lucide-static` 1.89.0, `simple-icons` 16.40.0, `jose` 6.3.1,
+  `vite` 8.4.2, `@vitejs/plugin-react` 6.3.1, `typescript-eslint` 8.75.0, `turbo` 2.11.14, `globals` 17.15.0,
+  `@testing-library/user-event` 14.6.14, and the editor's Inter and Space Grotesk fonts 5.3.1 (same font files).
+  - Published pages: the HTML writer now writes a `>` inside an attribute as `&gt;`, as in a class like
+    `[&>[data-sw-part=tablist]]:flex-col` on an element the build rewrites. Browsers read both as the same class. The
+    SiteWright website and the Northwind fixture were built with both versions and compared file by file: that
+    escape is the only difference in the HTML, and every stylesheet and script is byte-identical.
+  - lucide-static 1.89 adds 41 icons and removes none. Of the 550 icons whose markup changed, 511 draw the same
+    pixels. 15 that sites draw as Lucide outlines are redrawn: the navigation arrows and mouse pointers get rounder
+    corners, and bike, person-standing, accessibility, unlink, send-horizontal, bug-play and app-window-minus are
+    refined. Icon search finds the same icons for 234 common words; "divide" no longer finds the two split-square
+    icons, because Lucide moved that word to new icons, but "split" still does.
+  - Site import: a Bootstrap or Material `person` icon still becomes the head-and-shoulders user icon. Lucide 1.89
+    adds an icon of its own named `person`, a full figure, and the importer would have used it instead. The
+    importer's own list of icon names now comes before a Lucide icon of the same name. Of 23,230 icon names
+    checked, no other name that mapped before maps differently.
+  - Statistics: OpenAI's Codex CLI now counts as a bot, and Google's feed fetcher is recognised in one more spelling.
+    No browser is counted differently.
+  - Lighthouse 13.7 no longer depends on Sentry's packages. `@fastify/static` 11 changes one default, `dotfiles`,
+    which the editor's file server already sets explicitly.
 
 ### Fixed
 

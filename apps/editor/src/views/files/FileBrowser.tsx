@@ -790,9 +790,9 @@ export function FileBrowser({ projectId, mode = 'manage', accept, onPick, intro,
             );
           })}
         </nav>
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           <SearchField
-            className="w-44"
+            className="w-44 max-sm:w-full"
             ariaLabel="Search assets by name"
             value={query}
             onChange={setQuery}

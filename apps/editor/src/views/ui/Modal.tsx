@@ -352,11 +352,12 @@ export function Modal({ title, onClose, onSave, saving = false, saveDisabled = f
 
                 Skipped when `titleHidden` — the page editor deliberately gives its title's width AWAY
                 on mobile, so stacking would add an empty row to buy back nothing. */}
-            <header className={`flex border-b border-slate-200/70 px-5 py-3 dark:border-white/10 ${
+            <header className={`flex border-b border-slate-200/70 py-3 dark:border-white/10 ${isMobile && !stackHeader ? 'px-3' : 'px-5'} ${
               // Centred once stacked: with the title on its own row there is no left-hand anchor left to
               // align to, and a left-aligned title over a right-aligned button row reads as two unrelated
               // strips rather than one header.
-              stackHeader ? 'flex-col items-center gap-2' : 'items-center gap-3'
+              // An unstacked phone header is a row of 44px buttons (the page editor has six): they need the gutters.
+              stackHeader ? 'flex-col items-center gap-2' : isMobile ? 'items-center gap-2 max-[359px]:gap-1' : 'items-center gap-3'
             }`}>
               {stackHeader && (
                 <div className="flex min-w-0 flex-col items-center text-center">

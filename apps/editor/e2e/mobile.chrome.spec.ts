@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 import { signUp } from './helpers.js';
-import { expectPinnedFont, pinFont } from './pin-font.js';
 
 const stamp = Date.now();
 
@@ -12,9 +11,21 @@ const stamp = Date.now();
 // action toolbar for the long-press menu. Unit tests cover WHICH parts mount; only a real browser can
 // answer whether the result actually fits on the screen.
 
-// These specs measure widths, and a width is only as stable as the font it is measured in (see pin-font.ts).
-test.beforeEach(({ page }) => pinFont(page));
-test.afterEach(({ page }) => expectPinnedFont(page));
+/**
+ * These specs measure widths, so the interface must be in the font the editor SHIPS (Inter), never in whatever the
+ * machine running the browser calls `sans-serif`: that is what once made two of them pass or fail by host. Called
+ * before a width is read, and after every test.
+ */
+async function expectInter(page: Page): Promise<void> {
+  const state = await page.evaluate(async () => {
+    const faces = await document.fonts.load("500 14px 'Inter'");
+    await document.fonts.ready;
+    return { loaded: faces.map((f) => f.status), body: getComputedStyle(document.body).fontFamily };
+  });
+  expect(state.loaded, "the editor's own font must load").toEqual(['loaded']);
+  expect(state.body, 'the interface must be set in it').toMatch(/^['"]?Inter['"]?,/);
+}
+test.afterEach(({ page }) => expectInter(page));
 
 /**
  * ★ THE GUARD THAT MATTERS MOST. Horizontal overflow is the classic mobile regression: one element
@@ -67,6 +78,7 @@ test('mobile: only the Datasets and File Manager rails, one per bottom corner', 
   await expect(files).toBeVisible();
 
   // One per corner, both on the bottom edge — and neither overlapping the other.
+  await expectInter(page);
   const [d, f, viewport] = await Promise.all([
     data.boundingBox(),
     files.boundingBox(),
@@ -136,13 +148,19 @@ test('mobile: the tablist scrolls in its own row, and modals arrive as bottom sh
   const [tabs, acct] = await Promise.all([tablist.boundingBox(), account.boundingBox()]);
   expect(tabs!.y, 'the tab strip must start below the control row').toBeGreaterThanOrEqual(acct!.y + acct!.height - 2);
 
-  // The strip is BUILT to scroll, but shortening the two long labels ("Corporate Identity" → "Identity",
-  // "Website Settings" → "Website") bought back enough width that all of them fit at 412px — the
-  // better outcome, and worth pinning so a future long label does not quietly reintroduce the scroll.
-  // (It caught exactly that when Statistics became the sixth tab: 441px of tabs in a 412px strip.)
+  // The strip is BUILT to scroll, but short labels and a text size that follows the screen's width let all six
+  // fit on every common phone — the better outcome, and worth pinning so a future long label does not quietly
+  // reintroduce the scroll. (It caught exactly that when Statistics became the sixth tab: 441px in a 412px strip.)
+  await expectInter(page);
   const strip = page.locator('div.sw-scroll-none').filter({ has: tablist });
-  const [content, visible] = await strip.evaluate((el) => [el.scrollWidth, el.clientWidth]);
-  expect(content, 'the six tabs should fit without scrolling at this width').toBeLessThanOrEqual(visible + 1);
+  const full = page.viewportSize()!;
+  for (const width of [360, 375, 390, 412]) {
+    await page.setViewportSize({ width, height: full.height });
+    const [content, visible] = await strip.evaluate((el) => [el.scrollWidth, el.clientWidth]);
+    expect(content, `the six tabs should fit without scrolling at ${width}px`).toBeLessThanOrEqual(visible + 1);
+    await expectNoHorizontalOverflow(page, `${width}px wide`);
+  }
+  await page.setViewportSize(full);
   // And if a longer label ever does overflow it, scrolling the strip must still not drag the PAGE.
   await strip.evaluate((el) => el.scrollBy({ left: 400 }));
   await expectNoHorizontalOverflow(page, 'tab strip scrolled');
@@ -162,6 +180,65 @@ test('mobile: the tablist scrolls in its own row, and modals arrive as bottom sh
   expect(box!.y + box!.height).toBeGreaterThan(viewport.h * 0.75);
   expect(box!.y + box!.height).toBeLessThan(viewport.h);
   await expectNoHorizontalOverflow(page, 'bottom sheet open');
+});
+
+test('mobile: the smallest common phone (360px) shows names, icons and controls whole', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await signUp(page, `mobsmall-${stamp}@e2e.test`);
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Small Site');
+  await page.getByLabel('Project slug').fill(`mobsmall-${stamp}`);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByRole('button', { name: /^Home \// })).toBeVisible();
+  await expectInter(page);
+
+  // The header names the project instead of "Sm…".
+  const name = page.getByRole('button', { name: 'Switch project', exact: true }).locator('span.truncate');
+  const [needs, has] = await name.evaluate((el) => [el.scrollWidth, el.clientWidth]);
+  expect(needs, 'a short project name must not be cut').toBeLessThanOrEqual(has);
+
+  // A settings tile's "?" stays a 44px tap area without pushing the tile's head apart.
+  await page.getByRole('tab', { name: 'Website' }).click();
+  const tile = page.getByRole('group', { name: 'Site tile' });
+  const help = tile.getByRole('button').first();
+  // The tiles scale in, and a box measured on the way is a little small: at rest it is the full 44px.
+  await expect.poll(async () => (await help.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.99);
+  const [tileBox, icon, state] = await Promise.all([
+    tile.boundingBox(),
+    help.locator('svg').boundingBox(),
+    tile.locator('[data-state]').first().boundingBox(),
+  ]);
+  expect(icon!.y, 'the icon must not be clipped by the top of the tile').toBeGreaterThan(tileBox!.y + 4);
+  expect(state!.y + state!.height, 'the state line must stay inside the 56px head').toBeLessThan(tileBox!.y + 56);
+
+  // …and a tap on the field below it, even at its top edge, is the field's and not the icon's.
+  const field = page.getByRole('combobox', { name: 'Daily rebuild' });
+  await field.scrollIntoViewIfNeeded();
+  const fieldHelp = page.getByRole('button', { name: /^Builds and deploys the site once a/ });
+  const [f, h] = await Promise.all([field.boundingBox(), fieldHelp.boundingBox()]);
+  expect(h!.y + h!.height, 'the two must overlap, or this proves nothing').toBeGreaterThan(f!.y + 2);
+  const taken = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.tagName, [h!.x + h!.width / 2, f!.y + 2]);
+  expect(taken).toBe('SELECT');
+
+  // Nothing at the right-hand end of a toolbar is off the screen.
+  const onScreen = async (label: string, width = 360) => {
+    const box = await page.getByRole('button', { name: label, exact: true }).last().boundingBox();
+    expect(box!.x + box!.width, `${label} must be on the screen at ${width}px`).toBeLessThanOrEqual(width - 4);
+  };
+  await page.getByRole('button', { name: 'Open File Manager' }).click();
+  await expect(page.getByRole('button', { name: 'grid view' })).toBeVisible();
+  // The rail slides in: measure it at rest.
+  await expect.poll(async () => (await page.getByRole('button', { name: 'grid view' }).boundingBox())!.x).toBeLessThan(320);
+  await onScreen('grid view');
+  await page.getByRole('button', { name: 'Close File Manager' }).click();
+
+  await page.getByRole('tab', { name: 'Pages' }).click();
+  await page.getByRole('button', { name: /^Home \// }).click();
+  await expect(page.getByTitle('Preview')).toBeVisible();
+  await onScreen('Close');
+  // Its six buttons also fit the smallest screen there is.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await onScreen('Close', 320);
 });
 
 test('mobile: every visible control clears the 44px touch floor', async ({ page }) => {

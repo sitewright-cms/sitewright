@@ -33,6 +33,13 @@ The running version of an instance is reported at `GET /version` (baked into the
   lightens the brand colour. Nothing changes for a site that sets none.
 - **Agents write a `<script>` only when you ask for one.** The instructions forbade it outright, although the
   platform allows it. `on*` handlers and `{{{triple-stache}}}` stay refused.
+- **The editor is set in Inter on every computer.** It used whatever font the operating system offered, so labels were
+  wider on one machine than on the next. The font ships with the editor; nothing is loaded from elsewhere.
+- **All six project tabs fit on a phone**, from 360 pixels wide: the tabs sit closer together and their text scales with
+  the screen (12 to 14 pixels). Their touch height stays at 44 pixels.
+- **The editor is tidier on small phones.** The header shows the project's name instead of its first two letters, the
+  "?" icons sit beside their headings instead of pushing the settings tiles out of shape, and the List/Grid switch of
+  the File Manager, the buttons of the page editor and the brand colours in System Settings stay on the screen.
 
 ### Fixed
 

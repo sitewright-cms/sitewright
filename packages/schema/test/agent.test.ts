@@ -27,56 +27,68 @@ describe('DEFAULT_AGENT_INSTRUCTIONS', () => {
   });
 
   it('is a SMALL core (feature how-tos moved to on-demand guides)', () => {
-    // The served instructions are the core + a generated topic index — kept well under the old ~24k
-    // monolith (and the 32k admin-override max) so it isn't a heavy up-front prompt. (Ceiling covers the
-    // general behaviour directives — build-in-stages, editable, datasets, components, icons,
-    // preview-sparingly, snappy-chat, the explicit write-tool argument shapes that keep weaker models from
-    // omitting required args, the chrome-slot vs page distinction, the get_capabilities discovery index,
-    // and the dataset write-shape gotcha — core rules that shape EVERY session, not feature how-tos.)
-    // 18_800 -> 19_200 when patch_page joined the core: put_page is a TOTAL replace that silently deletes
-    // omitted fields (data.swImport included, which makes a page un-auditable), so which of the two to
-    // reach for is a destructive-write rule that has to be in the always-loaded core, not a guide.
-    // 19_200 -> 19_800 for the authorization line: an agent stopped a clone half-way and handed back 16
-    // pages of raw scaffold because nothing told it that a connected project IS the authorization. That
-    // is a directive shaping whether a session COMPLETES AT ALL, so it belongs in the core, not a guide.
-    // 19_800 -> 20_200 for the null-clears-a-field line: it is the same class of destructive-write rule
-    // that put patch_page in the core in the first place. A field can only be REMOVED by sending it as
-    // `null` (omitting means "leave unchanged", and `template:""` fails validation), and not knowing that
-    // is precisely what sent three clone agents to put_page — the total replace that wipes data.swImport
-    // and leaves the page un-auditable. The feature how-tos this unlocks room for stay in their guides.
-    // 20_200 -> 20_600 for arithmetic + list windows. Not a how-to (the archive recipe stayed in the
-    // templates guide) but a CAPABILITY BOUNDARY: the core previously stated outright that the engine has
-    // no arithmetic and that gt/lt do not exist. An agent that believes a helper is absent never calls it
-    // and never checks — so this is the one line that has to be in the always-loaded core, correcting a
-    // claim the core itself made.
-    // 20_600 -> 21_000 for string BUILDING + list FILTERING, on exactly that rule. The core (and the
-    // sw-flag reference entry) said outright that "a template cannot concatenate strings", and nothing
-    // anywhere hinted a list could be filtered by value — so agents hard-coded hrefs and rendered
-    // whatever happened to be first. Both are one line; the how-tos stayed in the templates guide.
-    // 21_000 -> 21_200 for ONE line: "SAVE ALL CODE PRETTY-PRINTED (…) — never minified." Not a how-to
-    // and not a capability boundary — a rule about how OUTPUT IS WRITTEN, which is why it cannot live
-    // only in a guide. An agent that never calls get_guide still writes a page source, a criticalCss and
-    // a footer slot, and a minified blob in any of them is stored verbatim as the file the OWNER opens:
-    // unreadable, undiffable in a revision, and re-derived from scratch on the next edit. It fails
-    // nothing at write time, so it is invisible until someone tries to change one line. The rationale
-    // and the per-surface detail stayed in the design / templates / import guides.
-    // 21_200 -> 21_600 for the pagespeed_audit FINISHING STEP (+ the images guide's summary naming
-    // sizing). Same test as every raise above: is it a how-to, or a rule about the WORK ITSELF? An
-    // agent that never calls get_guide still decides when a page is DONE, and the audit is the only
-    // check that reads what was actually shipped — a screenshot cannot show weight. A page shipped
-    // with every background at the largest rung passed preview_page, a human review AND Lighthouse's
-    // own image audit; nothing in the flow asked the one question that would have caught it. The
-    // how-to (rungs, {{sw-image}}, ?size=) stayed in the images guide.
-    // 21_600 -> 21_800 for a new guide TOPIC, not a core rule: the payments guide (writing a payment
-    // provider definition) is read by one audience — an instance admin's agent — so it is its own topic
-    // rather than ~4k characters every shop-building agent pays for inside the shop guide. A topic is
-    // discoverable only through its index line, which is what this costs; the core itself did not grow.
-    expect(DEFAULT_AGENT_INSTRUCTIONS.length).toBeLessThan(21_800);
+    // Every session pays for this text before it does anything, so it holds only what an agent needs BEFORE it
+    // would think to look something up: 12,000 characters is ~3k tokens, core plus topic index. To add
+    // a rule, ask: does a session that never calls get_guide break something without it? If not, it belongs in a
+    // guide. If it does, add a probe below and make room. The ceiling is not the thing to raise.
+    expect(DEFAULT_AGENT_INSTRUCTIONS.length).toBeLessThan(12_000);
     // and it advertises the on-demand guide mechanism + every topic with its (drift-free) summary.
     expect(DEFAULT_AGENT_INSTRUCTIONS).toContain('get_guide');
     for (const t of GUIDE_TOPICS) {
       expect(DEFAULT_AGENT_INSTRUCTIONS).toContain(`- ${t} — ${AGENT_GUIDES[t].summary}`);
     }
+  });
+
+  // Trimmed from ~21k characters. Each probe is a rule whose absence broke real sessions, and none of them is
+  // something an agent would go and look up, because it does not know that it does not know.
+  it.each([
+    ['a total replace deletes what you omit', 'every field you omit is DELETED, including data.swImport'],
+    ['the partial write', 'patch_page({ page: { id'],
+    ['null is the only way to clear a field', 'is CLEARED — the only way to REMOVE one'],
+    ['a settings write without merge replaces everything', 'merge:true, which PATCHES just the fields you send'],
+    ['an entry written flat saves empty', 'flat saves EMPTY'],
+    ['a dropped connection can come back on another project', 'reconnect, call it again before your first write'],
+    ['"it cannot do that" is checked first', 'get_capabilities()'],
+    ['helpers are looked up, never invented', 'UNREGISTERED helper hard-fails the render'],
+    ['what the engine can compute (agents hard-code what they believe is impossible)', 'compare, calculate, join strings, and filter, sort'],
+    ['chrome is a settings slot, not a page', 'are NOT pages and NOT templates'],
+    ['a new page goes in the menu', 'PUT A NEW PAGE IN THE MAIN MENU by default'],
+    ['code the owner opens is readable', 'SAVE ALL CODE PRETTY-PRINTED'],
+    ['landmarks belong to the skeleton', 'NO <nav>, <main>, <footer> or <aside>'],
+    ['a URL to clone is fetched by the server', 'import_website(url) FIRST'],
+    ['a page is done after the audit, not the screenshot', 'RUN pagespeed_audit ON EVERY PAGE YOU FINISH'],
+    ['images are generated only on request', 'ONLY when the user asks for them'],
+    ['a giant write is lost at the output limit', 'BUILD BIG PAGES IN STAGES'],
+    ['where the source rules are', 'get_guide("authoring") — read it before you write your first page'],
+  ])('★ the core keeps: %s', (_why, text) => {
+    expect(DEFAULT_AGENT_INSTRUCTIONS).toContain(text);
+  });
+
+  it('★ the authoring guide holds the source rules that left the core', () => {
+    const body = AGENT_GUIDES.authoring.body;
+    for (const probe of [
+      'class="prose"',
+      '--sw-color-<role>',
+      '{{sw-theme-toggle}}',
+      'company.mapUrl',
+      '._attributes.data.',
+      '(sw-concat a b …)',
+      'never a NaN',
+      '(sw-paginate list pageNo',
+      'A MISSING count leaves the list INTACT',
+      '(sw-where list "field" ["op"] value)',
+      '{{#sw-folder "folder"',
+      '{{sw-control target=',
+      'data-sw-text="key"',
+      '{{{triple-stache}}}',
+      'PAGE SETTINGS',
+      'publishAt/unpublishAt',
+      'parent:"home-de"',
+    ]) {
+      expect(body, probe).toContain(probe);
+    }
+    // The dropdown recipe moved with the rest of the menu material.
+    expect(AGENT_GUIDES.nav.body).toContain('--sw-dropdown-gap');
   });
 
   // The core described repeating content in layout words ("service cards", "pricing tiers"), and every list the
@@ -227,7 +239,7 @@ describe('DEFAULT_AGENT_INSTRUCTIONS', () => {
   });
 
   it('every guide has a title, summary, and non-trivial body', () => {
-    expect(GUIDE_TOPICS).toEqual(['design', 'components', 'images', 'effects', 'i18n', 'shop', 'payments', 'consent', 'templates', 'icons', 'nav', 'import', 'datasets']);
+    expect(GUIDE_TOPICS).toEqual(['design', 'authoring', 'components', 'images', 'effects', 'i18n', 'shop', 'payments', 'consent', 'templates', 'icons', 'nav', 'import', 'datasets']);
     for (const t of GUIDE_TOPICS) {
       const g = AGENT_GUIDES[t];
       expect(g.title).toBeTruthy();

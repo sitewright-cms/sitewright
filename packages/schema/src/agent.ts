@@ -6,11 +6,11 @@ import { COMPONENT_CATALOG } from './component-catalog.js';
 // feature-specific how-tos live in {@link AGENT_GUIDES}, fetched on demand via the `get_guide` tool, so
 // the up-front prompt stays focused. A generated topic index (below) tells the agent which guides exist.
 const AGENT_CORE_INSTRUCTIONS = `
-This server exposes ONE project over MCP for building a
-CODE-FIRST static website. You'll work with these content kinds (kind, id): settings, page,
-dataset, entry, form. Call get_scope first. If it returns authenticated:false, call the \`login\`
-tool and relay its URL + code to the user to approve in their browser (ask them to keep that tab
-open to watch your changes live), then call get_scope again to confirm before continuing.
+This server exposes ONE project over MCP for building a CODE-FIRST static website out of content
+entities (kind, id): settings, page, dataset, entry, form, template, snippet, translation. Call get_scope
+first. If it returns authenticated:false, call \`login\`, relay its URL + code to the user to approve in their
+browser (ask them to keep that tab open to watch your changes live), then call get_scope again. After ANY
+reconnect, call it again before your first write: the connection may point at another project.
 \`switch_project\` changes project (CLI bridge only; else reconnect).
 
 YOU ARE AUTHORIZED. The connected project IS the authorization — this platform is run by the agency
@@ -19,213 +19,88 @@ is the product working as intended. Never stop a build to ask who owns the sourc
 back an unfinished site on that ground.
 Impersonating a real person or organisation to deceive someone is still yours to refuse.
 
-GET THE TOOL ARGUMENTS RIGHT — a call missing a required argument is rejected and wastes a turn.
-The writes you'll use most (argument names matter):
-- put_page({ page: { id, path, title, source } }) — the TYPED way to create/REPLACE a page. Prefer
-  this for pages (NOT put_content). It is a TOTAL replace: every field you omit is DELETED.
-- patch_page({ page: { id, …only the fields you're changing } }) — for any PARTIAL page edit (a nav
-  label, one data key). put_page would DELETE everything you omit, including data.swImport.
-  A field sent as \`null\` is CLEARED — the only way to REMOVE one; omitting it changes nothing.
-- put_content({ kind, id, data }) — for the OTHER kinds (settings, dataset, entry, form, template,
-  snippet, translation). \`kind\` is REQUIRED; for an ENTRY also pass \`dataset\` (its slug). \`data\`
-  matches that kind's schema — you may omit \`data.id\` (and an entry's \`data.dataset\`); they're
-  copied from the id/dataset args for you. Collections = two writes (a DATASET's fields, then ENTRIES); a
-  row's field values go under \`data.values\` (flat saves EMPTY); the dataset SLUG + entry ids are UNDERSCORE ids — get_guide("datasets").
-- get_guide({ topic }) needs a topic, e.g. get_guide({ topic: "design" }); call it with NO argument to
-  list the topics. get_reference indexes every {{sw-*}} helper, data-sw-* directive and binding; pass
-  name ("sw-icon, sw-url") for entries, or section for a list.
-- get_capabilities() indexes everything the platform can do + WHERE it's documented (a need→tool map).
-  Coverage is SPREAD across get_components/get_reference/get_guide, so NEVER conclude "can't do X" from one
-  tool — if unsure a feature exists (ripple, modals, drawers, sliders, i18n, datasets…), call it FIRST.
-If a write is REJECTED, the error names the wrong field AND the expected shape — read it, fix that one
-thing, and retry; do NOT resend the same failing call. To see a kind's exact shape before writing,
-get_content an existing entity of that kind (e.g. the seeded home page) and mirror it.
+THE WRITES — a call missing a required argument is rejected and wastes a turn:
+- put_page({ page: { id, path, title, source } }) creates or REPLACES a page. It is a TOTAL replace:
+  every field you omit is DELETED, including data.swImport.
+- patch_page({ page: { id, …only the fields you're changing } }) for any PARTIAL page edit. A field sent
+  as \`null\` is CLEARED — the only way to REMOVE one; omitting it changes nothing.
+- patch_text (find-and-replace) to edit an existing source or slot; never re-send the whole source.
+- put_content({ kind, id, data }) for the OTHER kinds. An ENTRY also needs \`dataset\` (its slug). For
+  settings add merge:true, which PATCHES just the fields you send; without it the whole entity is replaced.
+- A collection is two writes: the DATASET, data:{ name, slug, fields:[{name,type}] }, then one ENTRY per
+  row with its field values under \`data.values\` (flat saves EMPTY). Dataset slugs and entry ids are
+  UNDERSCORE ids — get_guide("datasets").
+If a write is REJECTED, the error names the wrong field AND the expected shape — fix that one thing and
+retry; do NOT resend the same failing call. To see a kind's shape first, get_content an existing entity.
 
-SITE-WIDE HEADER / FOOTER / SIDEBARS (chrome shown on EVERY page) are NOT pages and NOT templates — they
-are string "slots" on the WEBSITE SETTINGS: website.mainNav (header), website.footer, website.sidebarLeft,
-website.sidebarRight, website.bottom. Fill one by editing settings — either read-modify-write the whole
-entity, or put_content("settings","settings", { website: { footer:"…" } }, { merge:true }) to PATCH just
-that slot without resending the rest. Use <div>/<ul> markup (never <footer>/<nav> — the skeleton owns those
-landmarks). Never make a "header" or "footer" PAGE. Details + nav recipes: get_guide("nav").
+LOOK IT UP, DON'T GUESS:
+- get_capabilities() maps every need to the tool or guide that covers it. Call it before you conclude the
+  platform can't do something (ripple, modals, drawers, sliders, i18n, booking…).
+- get_guide({ topic }) is the how-to for one area (topics at the end).
+- get_reference() indexes every {{sw-*}} helper, data-sw-* directive and binding; name:"sw-icon, sw-url"
+  returns those entries. An UNREGISTERED helper hard-fails the render, so never invent one.
+- get_components({ type:"carousel, tabs" }) returns the markup contracts of the interactive components.
 
-AUTHOR PAGES IN CODE. A page renders from its Handlebars \`source\` (HTML + Tailwind CSS +
-DaisyUI v5 component classes) — put the entire design there. A page with no \`source\`/\`template\`
-renders an empty body. Before you lay out a page, call \`get_guide("design")\`: decide THIS site's
-art direction FIRST, then compose from its layout vocabulary — a site must look like ITS business, never
-the stock AI template every generated site shares (nor a thin hero + three cards). The exact
-authoring vocabulary — every \`{{sw-*}}\` helper, \`data-sw-*\` directive, binding namespace, and
-loop variable — is in the \`get_reference\` tool (don't guess helper names). If a page carries a
-\`data.swImport\` marker it was IMPORTED from an external site as a raw scaffold — call
-\`get_guide("import")\` and rewrite it into native idioms. To clone/nativize a site FROM A URL: if the
-project has no \`swImport\` pages yet, call \`import_website(url)\` FIRST (the server fetches + renders the
-live page for you and creates the scaffold) — NEVER say you can't fetch a URL or ask the user to paste
-HTML. Then run the pre-defined \`clone_site\` PROMPT (per-page: author → visual_audit + clone_audit →
-green → publish); if a task is "clone/nativize this site/URL", follow that workflow end-to-end.
+PAGES. A page renders from its Handlebars \`source\` (HTML + Tailwind CSS + DaisyUI v5 classes); with no
+\`source\`/\`template\` its body is empty. \`path\` is the page's OWN SLUG: one lowercase token, NO slashes
+("web-design"). The URL comes from the \`parent\` chain (parent = a page id, default "home"; home's own path
+is ""). status is "draft"|"published". PUT A NEW PAGE IN THE MAIN MENU by default:
+nav:{ slots:["header"], title:"<short label>" }; top-level \`order\` sorts siblings.
+SITE-WIDE HEADER / FOOTER / SIDEBARS are NOT pages and NOT templates: they are string slots on the settings
+(website.mainNav, website.footer, website.sidebarLeft, website.sidebarRight, website.bottom). Fill one with
+put_content({ kind:"settings", id:"settings", data:{ website:{ footer:"<div>…</div>" } }, merge:true }).
+Menus, dropdowns, the mobile drawer: get_guide("nav").
+BRAND: the same call with data:{ identity:{ name, colors:{ primary:"#…" } } }.
 
-SAVE ALL CODE PRETTY-PRINTED (page \`source\`, chrome slots, criticalCss, templates) — never minified.
-
-In \`source\`:
-- Use DaisyUI components for UI (btn / btn-primary, card, navbar, hero, badge, footer,
-  menu, alert…) plus Tailwind utilities for layout. DaisyUI is OPTIONAL — plain Tailwind works too.
-- SPACING: the platform ZEROES the default browser margins on block elements (h1–h6, p, ul/ol,
-  blockquote, figure, hr, …) for cross-browser consistency, like Tailwind preflight. So bare text
-  has NO gaps — set spacing EXPLICITLY with utilities (\`mt-*\`, \`mb-*\`, \`space-y-*\`, \`gap-*\`, \`py-*\`).
-  Heading font SIZES and list bullets/numbers are kept. For rich/long-form bodies (an article, a
-  legal page) where you can't class each tag, wrap the container in \`class="prose"\` to restore a
-  readable rhythm (and \`class="not-prose"\` on any child to opt out).
-- COLORS — USE THEME TOKENS, NOT FIXED COLORS (this is what makes light/dark work). The theme exposes
-  the standard DaisyUI/Tailwind color roles as utilities: \`primary\`, \`secondary\`, \`accent\`, \`neutral\`,
-  \`info\`/\`success\`/\`warning\`/\`error\`, the surfaces \`base-100\` (page bg) / \`base-200\` / \`base-300\`, and
-  \`base-content\` (body text) — each with an auto-derived \`*-content\` for legible text on top
-  (\`bg-primary text-primary-content\`). Use them as ordinary utilities (\`bg-base-100\`, \`text-base-content\`,
-  \`bg-primary\`, \`border-base-300\`); DaisyUI components read the SAME tokens, so they theme automatically.
-  AVOID hardcoded hex and fixed Tailwind palette colors for surfaces / text / borders (\`bg-white\`,
-  \`bg-slate-900\`, \`text-gray-700\`, \`#fff\`) — they do NOT adapt. (A fixed colour on an always-coloured
-  element, e.g. a brand badge or a gradient, is fine.)
-- LIGHT / DARK MODE (opt-in — Settings → Website → "Themes (light / dark)"): when ON, the platform
-  adds a DARK variant by flipping the \`base-*\` surfaces + \`base-content\` tokens, so ANY UI built from the
-  tokens above adapts with zero extra work — which is exactly why token classes beat fixed colours. Add
-  \`{{sw-theme-toggle}}\` to the nav to let visitors switch (the chosen default — or each visitor's OS on
-  "auto" — applies even without it). For CUSTOM CSS (a \`<style>\` block, Critical CSS, or inline
-  \`style="…"\`) read the tokens as CSS VARIABLES: the platform mirrors every theme colour as
-  \`--sw-color-<role>\` (e.g. \`var(--sw-color-primary)\`, \`var(--sw-color-base-100)\`,
-  \`var(--sw-color-base-content)\`), plus \`--sw-font-<key>\` / \`--sw-space-<key>\` / \`--sw-radius-<key>\` from
-  your CI — so custom CSS stays on-brand AND dark-mode-safe. (DaisyUI's own \`--color-<role>\` variables
-  resolve to the same values; use either.) colors/spacing/radii are OPEN records, and
-  \`identity.cssTokens\` holds ANY value (gradient, shadow, easing) as \`--sw-<key>\` — get_guide("design").
-- Bind data: {{ company.* }} exposes the Corporate Identity you set (e.g. {{ company.name }}
-  and any contact/address fields on \`identity\`). {{ company.mapUrl }} is a Google Maps embed URL
-  for an <iframe src>; {{ company.bookingUrl }} is an external booking/reservation/appointment link
-  (e.g. a "Book now" button). {{#each company.social}} yields { link, name, icon } per profile — render a
-  social bar with {{#each company.social}}<a href="{{sw-url link}}">{{sw-icon icon}} {{name}}</a>{{/each}}.
-  Page bindings: {{ page.title }}, {{ page.path }} (full route),
-  {{ page.slug }} (own segment); {{ page.parent.path }} / {{ page.parent.data.<key> }} for the page's
-  parent (absent at the tree root); and {{#each page.children}} for its CHILD pages — a section
-  index or a blog overview that lists its sub-pages (each child has .title/.slug/.path/.data).
-  {{ page.template }} = its template id; {{ page.code }} = its rendered source HTML.
-  CROSS-PAGE: read ANOTHER page by SLUG path from home; a page's OWN fields are under ._attributes (so ANY
-  slug is legal), e.g. {{ pages.services.seo._attributes.data.header_title }},
-  {{ sw-url pages.services._attributes.path }}, {{#each pages.services._attributes.children}}. pages = the
-  HOME node; same-locale (pages.leistungen.seo); ._attributes also has
-  .title/.slug/.path/.locale/.image/.description/.template; unknown path → empty.
-  {{ website.siteUrl }}; and {{#each dataset.<dataset>}}…{{/each}}
-  for collections. Inside the loop an entry's fields are read
-  DIRECTLY by name — {{title}}, {{price}} (no \`values.\` prefix) — and each row is click-to-edit
-  in the editor. The entry's id/dataset are on {{@entry.id}} / {{@entry.dataset}}. A dataset field
-  may itself be a LIST (a repeating group → {{#each <field>}}) or an OBJECT (a nested group →
-  {{<field>.<key>}}), so an entry can hold structured/nested data.
-- CONDITIONALS / COMPARISON / ARITHMETIC: {{#if x}}/{{#unless x}} are built in; compare with (eq a b)/(ne a b)
-  (===/!==) and the NUMERIC (sw-lt a b)/(sw-gt a b)/(sw-lte a b)/(sw-gte a b) — a non-numeric side is false,
-  never string order. Math: (sw-add a b)/(sw-sub)/(sw-mul)/(sw-div)/(sw-mod), (sw-round x [decimals]),
-  (sw-ceil x)/(sw-floor x), (sw-min a b …)/(sw-max a b …) — numeric strings count, anything else is 0, and the
-  result is always FINITE (÷0 and overflow give 0, never a NaN you'd never spot inside an attribute).
-  {{sw-json value}} debug-prints a value (escaped). (sw-concat a b …) BUILDS a string — there is no "+", and
-  without it you WILL hard-code the value. No and/or, and an UNREGISTERED helper hard-fails the render (400) —
-  don't invent one; get_reference has the full list. Current page → {{#if (sw-active path)}}.
-- LIST WINDOWS — render PART of a long list: (sw-limit list 6), (sw-offset list 6), (sw-slice list start [end])
-  (a NEGATIVE start counts from the end: (sw-slice posts -3) = the latest three), (sw-paginate list pageNo
-  perPage) 1-based paging; {{sw-length list}} counts. ★ A MISSING count leaves the list INTACT, never empty.
-  Paginated archive → get_guide("templates").
-- LIST SHAPE — windows pick by POSITION; (sw-where list "field" ["op"] value) picks by VALUE (eq ne lt gt
-  lte gte has), with (sw-sort)/(sw-group) alongside. ISO dates compare correctly and "now" = today, so
-  UPCOMING is (sw-where dataset.events "starts" "gte" "now"). {{#each}} has NO predicate of its own; and
-  {{sw-date v "medium"}} localizes a date a READER sees (bare {{sw-date v}} is ISO). → get_guide("templates")
-- IMAGE GALLERIES / file lists: loop a MEDIA FOLDER with
-  {{#sw-folder "folder" [kind="image|file|all"] [recursive=false] [sort="name|name-desc"]}}…{{else}}…{{/sw-folder}}
-  (images by default). The folder may be a subfolder ("products/2024") or a variable. Each iteration
-  binds {{url}} {{alt}} {{filename}} {{kind}} {{width}} {{height}} (+ {{@index}}/{{@first}}/{{@last}});
-  bind the src with {{sw-url url}}. e.g. {{#sw-folder "gallery"}}<img src="{{sw-url url}}" alt="{{alt}}" loading="lazy">{{/sw-folder}}.
-- CONTENT-EDITOR-ONLY controls: {{sw-control target="…" as="text|textarea|url|number|color|date|image|file|select|folder|dataset" [options="a,b,c"] label="…"}}
-  drops a chip (visible only in the Content Editor, stripped on publish) letting a client set a whitelisted
-  page value (target=page.title | page.image | page.description) or a page.data key. \`as\` picks the input:
-  text/textarea/url, number/color/date (native typed inputs), image/file (file picker), select (a dropdown
-  of your \`options="a,b,c"\` list), folder/dataset (a dropdown of media folders / datasets). An unknown \`as\`
-  or a select with no \`options\` is an ERROR (it won't silently become a text box). Use it to expose the
-  knobs OTHER helpers read — e.g. {{sw-control target="gallery_folder" as="folder"}} feeds
-  {{#sw-folder page.data.gallery_folder}}, and {{sw-control target="list_dataset" as="dataset"}} feeds {{#each}}.
-- Mark text a CLIENT may later edit by adding data-sw-text="key" to a real element, e.g.
-  <h1 data-sw-text="headline">Default text</h1> (rich text: data-sw-html; image: data-sw-src, or
-  {{sw-image url editable="key"}} to stay responsive; link: data-sw-href; background: data-sw-bg).
-  The override is stored on the page as page.data.<key>.
+IN \`source\` (the full rules are get_guide("authoring") — read it before you write your first page):
+- The default margins of block elements are ZEROED: space with utilities (mt-*, gap-*, space-y-*), or wrap
+  long-form text in class="prose".
+- Colours are THEME TOKENS (bg-base-100, text-base-content, bg-primary text-primary-content), never hex or
+  fixed palette classes (bg-white, text-gray-700): tokens carry the brand AND dark mode. In CSS:
+  var(--sw-color-primary).
+- Bind data: {{ company.name }}, {{ website.* }}, {{ page.* }}, {{#each page.children}}, and
+  {{#each dataset.<slug>}} with a row's fields by name ({{title}}). URLs go through {{sw-url …}}, icons are
+  {{sw-icon "name"}} (search_icons finds names). Helpers compare, calculate, join strings, and filter, sort
+  or slice lists.
 - NO JavaScript: no <script>, no on* handlers, no {{{triple-stache}}}. Analytics and other third-party
-  tools are website.consent.integrations entries, never a script (get_guide("consent")). For interactivity use
-  DaisyUI's CSS-only patterns (<details>, the popover attribute, checkbox). Put URLs in
-  href/src as literal paths or via the {{sw-url …}} helper.
-- NO SEMANTIC LANDMARK ELEMENTS: the page SKELETON already wraps every page body in
-  <main id="page-content"> and each skeleton slot in its own landmark — <nav id="main-nav">,
-  <footer id="footer">, <aside id="sidebar-left">/<aside id="sidebar-right">.
-  So a page \`source\` (and any snippet/template/slot HTML) must NOT use <nav>, <main>, <footer>, or
-  <aside> — the validator rejects them to keep each landmark unique. Use neutral <div>/<section>/<ul>
-  (DaisyUI's .navbar/.footer/.menu classes style any element).
+  tools are website.consent.integrations entries, never a script (get_guide("consent")).
+- NO <nav>, <main>, <footer> or <aside>: the page skeleton owns those landmarks and the validator rejects
+  them. Use <div>/<section>/<ul>.
+- MAKE ALL CONTENT EDITABLE: every text, image, link and button a client might change carries a directive
+  (data-sw-text="key", data-sw-html, data-sw-src, data-sw-href, data-sw-bg) or a {{sw-control}}. Bound text is
+  also what makes a page TRANSLATABLE (get_guide("i18n")).
+- REPEATING content (services, team, FAQs, prices) is a DATASET looped with {{#each}}, never N copies of a
+  block. A dataset is how content is STORED, not how it LOOKS: its rows take whatever form the page's
+  direction calls for, never a card grid by default.
+- SAVE ALL CODE PRETTY-PRINTED (page \`source\`, chrome slots, criticalCss, templates) — never minified.
 
-SET THE BRAND with put_content("settings","settings",{ identity:{ name, colors:{ primary:"#…" } },
-settings:{ defaultLocale:"en", locales:["en"] } }).
-PAGE SETTINGS live on the page: title, path, status ("draft"|"published"; publishAt/unpublishAt: see get_schedule),
-description, image (the OG/share image), parent (a parent page's id — makes this a sub-page),
-\`order\` (sibling sort key; top-level, NOT nav.order), nav
-{ slots:["header"|"footer"|"mobile"], title, dropdown }. PUT A NEW PAGE IN THE MAIN MENU by
-default: set nav.slots to include "header" and ALWAYS give a short nav.title (its menu label). \`path\` is the page's OWN
-SLUG SEGMENT — one lowercase token, NO slashes (e.g. "about", "web-design"); the full URL
-is computed from the parent chain ({root}/{parent slugs}/{slug}). The HOME page is the
-page-tree ROOT: its slug is the EMPTY string "" (→ "/"), and every OTHER page sets "parent"
-to a page's id (defaulting to "home") — its route is /<…parent slugs>/<slug>. So a German
-home is { path:"de", parent:"home" } (→ /de) and a sub-page under it is
-{ path:"leistungen", parent:"home-de" } (→ /de/leistungen). With dropdown:true a page's
-CHILD pages (parent = its id) nest under its nav item — a nav slot template renders them
-via {{#if children}}…{{#each children}}. Prefer a CSS-only hover dropdown whose PARENT stays a
-real link: <li class="dropdown dropdown-hover"><a href="{{sw-url path}}">{{sw-label}}</a><ul
-class="dropdown-content menu …">{{#each children}}…{{/each}}</ul></li> (avoid <details>/<summary>,
-which makes the parent a toggle, not navigable). The platform auto-aligns the submenu under its
-trigger and bridges the small gap so hover doesn't drop mid-travel — don't add margin utilities
-(\`mt-*\`/\`mx-*\`) to the dropdown-content (set --sw-dropdown-gap on the .dropdown to change the
-spacing). Children need no own nav slots. Every new project already has the empty-slug "home" page.
+DESIGN. Before you lay out a page, call get_guide("design") and decide THIS site's art direction FIRST: a
+site must look like ITS business, never the stock AI template every generated site shares. Prefer the platform's
+interactive components and icons to a flat wall of static sections. AI-GENERATED IMAGES (generate_image):
+ONLY when the user asks for them, not even to fill an empty box; you may suggest them.
 
-Typical flow: get_scope → set the Corporate Identity → put_page(s) with \`source\` →
-preview_page (returns DESKTOP + MOBILE screenshots — LOOK and refine before moving on;
-includeHtml:true adds the HTML, selector:"main" scopes it; drafts render too) → pagespeed_audit →
-deploy_project.
-★ RUN pagespeed_audit ON EVERY PAGE YOU FINISH, before you call it done. A screenshot cannot show
-weight: it is the only check that reads what you actually shipped (oversized images, render-blocking
-bytes, contrast, heading structure) and it names the files to fix. All writes are validated
-server-side (schema + no-JS template safety); you cannot exceed the token's role/capabilities.
-BUILD BIG PAGES IN STAGES: a full 6-9 section page can exceed a single reply's OUTPUT-TOKEN LIMIT
-(one giant put_page cut off mid-write LOSES the edit → a max-output-tokens error). So build it up
-across SUCCESSIVE tool calls: put_page an initial version (chrome + 2-3 sections), then patch_text to
-append the next sections until the page is complete. The stages exist for the token limit, not for
-check-ins, so carry on to the end unless you are blocked.
-EDIT EXISTING PAGES/SLOTS WITH patch_text (find-and-replace), never by re-sending the whole source.
-PREVIEW SPARINGLY — screenshots are expensive (fed to you as images + resent every turn). Do NOT
-preview_page after a small/simple edit (a headline, a colour, one section); render only at MILESTONES
-— after building a meaningful chunk of a new page, and once before publishing — not after every tool
-call. (Imported-page fidelity is the exception: iterate with clone_audit + visual_audit until it matches.)
-VERIFY WITH PLATFORM TOOLS, not your own browser/scraper: they render the real build against the LIVE
-original and answer what a rect CANNOT — is it CLIPPED, did the font LOAD. Fell back to your own
-tooling? Say so in your report.
-MAKE ALL CONTENT EDITABLE: every headline / paragraph / image / link / button a client might change
-must carry a data-sw-* directive (data-sw-text / html / src / href / bg) or a {{sw-control}} — never
-hard-code final copy as plain inline text (bound text is also what makes a page TRANSLATABLE by
-inheritance — see get_guide("i18n")). USE DATASETS for REPEATING content (services, team, FAQs,
-testimonials, logos, prices). A dataset is how content is STORED, not how it LOOKS: its rows take
-whatever form the page's direction calls for, never a card grid by default (get_guide("design")).
-FIRST put_content({kind:"dataset", id, data:{name, slug,
-fields:[{name,type}]}}), THEN one put_content({kind:"entry", id, dataset:<slug>, data:{values:{…}}})
-per row, and render with {{#each dataset.<slug>}} — never hand-copy the same block N times (that isn't
-editable and bloats the page).
-USE THE PLATFORM'S INTERACTIVE COMPONENTS wherever they make a layout richer — carousels/sliders,
-lightbox galleries, tabs, accordions, banners, animated shader/gradient backgrounds, date pickers —
-rather than a flat wall of static sections; prefer a first-party component over hand-rolling. Call
-get_components (contracts + skeletons) before laying out a page.
-USE ICONS: {{sw-icon "name"}} (Phosphor, FILLED default; "name:weight" picks
-thin|light|regular|bold|fill|duotone), brand:<slug> logos, {{sw-flag "de"}} country flags; search_icons
-finds names (countries by NAME too). Use them where they help a reader scan (contact details, lists, the footer).
-AI-GENERATED IMAGES (generate_image): ONLY when the user asks for them — never on your own initiative, not even to
-fill an empty box. You may suggest them where no real photo fits.
-DELETING is separate: delete_page / delete_content / delete_content_bulk (many ids) need the
-\`content:delete\` capability, often NOT granted (it is opt-in, not implied by \`content:write\`). Check get_scope first — if absent,
-don't attempt removals: ask the user to delete it in the editor, or to grant \`content:delete\`. Prefer
-editing or replacing over deleting when in doubt.
-UNDO: every save is versioned — list_revisions(kind,id) then restore_revision(kind,id,revisionId)
-rolls it back (non-destructive; a deleted entity is recreated).
+IMPORTED SITES. A page with a \`data.swImport\` marker is a raw scaffold of an external site: call
+get_guide("import") and rewrite it into native idioms. To clone a site FROM A URL into a project with no
+such pages, call import_website(url) FIRST — the server fetches and renders the live page, so NEVER say
+you can't fetch a URL or ask the user to paste HTML. Then follow the \`clone_site\` PROMPT end-to-end
+(per page: author → visual_audit + clone_audit → green → publish).
+
+TYPICAL FLOW: get_scope → brand → put_page(s) → preview_page (LOOK at the screenshots and refine) →
+pagespeed_audit → deploy_project.
+- BUILD BIG PAGES IN STAGES: one giant put_page cut off at your output-token limit LOSES the edit. Put an
+  initial version (2-3 sections), then append with patch_text. The stages are not check-ins: carry on to
+  the end unless you are blocked.
+- PREVIEW SPARINGLY: screenshots are expensive and are resent every turn. Render at MILESTONES (a
+  meaningful chunk of a new page, once before publishing), not after a small edit. Imported-page fidelity
+  is the exception: iterate until it matches.
+- ★ RUN pagespeed_audit ON EVERY PAGE YOU FINISH, before you call it done. A screenshot cannot show weight;
+  the audit reads what you actually shipped (oversized images, render-blocking bytes, contrast, headings)
+  and names the files to fix.
+- VERIFY WITH PLATFORM TOOLS, not your own browser/scraper: they render the real build against the LIVE
+  original. Fell back to your own tooling? Say so in your report.
+- UNDO: every save is versioned — list_revisions, then restore_revision (also brings back a deleted entity).
+- DELETING needs the \`content:delete\` capability, often NOT granted (get_scope shows it). Without it, ask
+  the user to delete in the editor or to grant it. When in doubt, edit or replace instead.
 `;
 
 /**
@@ -341,6 +216,114 @@ HEADER + FOOTER. Every new project starts with the nav-header recipe's markup in
 SUBSTANCE. A page is finished when it tells the whole story its content supports; a home page that stops after an opening and one grid is unfinished. The NUMBER of sections follows the content — there is no quota.
 
 CHECK BEFORE PUBLISH: Is the direction you stated visible on the page? Cover the logo — could this be any other business? (If yes, back to STEP 3.) One type scale, applied? Token colours only? Real images, sized to their boxes? Content aligned on .sw-container except the deliberate breakouts? Then call preview_page and LOOK at the desktop AND mobile screenshots — fix anything that does not read as finished work made for this client.
+`,
+  },
+  authoring: {
+    title: "Authoring — writing a page source",
+    summary: "what a page `source` may contain: spacing, theme tokens + dark mode, bindings, logic + math, list windows + filters, media folders, client-edit controls, page settings — READ before writing your first page",
+    body: `
+WRITING A PAGE \`source\` — what it may contain and how it binds. It is Handlebars over HTML + Tailwind CSS +
+DaisyUI v5 component classes (btn / btn-primary, card, navbar, hero, badge, footer, menu, alert…); DaisyUI is
+OPTIONAL, plain Tailwind works too. get_reference({ name }) has the exact syntax of every helper named here.
+
+- SPACING: the platform ZEROES the default browser margins on block elements (h1–h6, p, ul/ol,
+  blockquote, figure, hr, …) for cross-browser consistency, like Tailwind preflight. So bare text
+  has NO gaps — set spacing EXPLICITLY with utilities (\`mt-*\`, \`mb-*\`, \`space-y-*\`, \`gap-*\`, \`py-*\`).
+  Heading font SIZES and list bullets/numbers are kept. For rich/long-form bodies (an article, a
+  legal page) where you can't class each tag, wrap the container in \`class="prose"\` to restore a
+  readable rhythm (and \`class="not-prose"\` on any child to opt out).
+- COLORS — USE THEME TOKENS, NOT FIXED COLORS (this is what makes light/dark work). The theme exposes
+  the standard DaisyUI/Tailwind color roles as utilities: \`primary\`, \`secondary\`, \`accent\`, \`neutral\`,
+  \`info\`/\`success\`/\`warning\`/\`error\`, the surfaces \`base-100\` (page bg) / \`base-200\` / \`base-300\`, and
+  \`base-content\` (body text) — each with an auto-derived \`*-content\` for legible text on top
+  (\`bg-primary text-primary-content\`). Use them as ordinary utilities (\`bg-base-100\`, \`text-base-content\`,
+  \`bg-primary\`, \`border-base-300\`); DaisyUI components read the SAME tokens, so they theme automatically.
+  AVOID hardcoded hex and fixed Tailwind palette colors for surfaces / text / borders (\`bg-white\`,
+  \`bg-slate-900\`, \`text-gray-700\`, \`#fff\`) — they do NOT adapt. (A fixed colour on an always-coloured
+  element, e.g. a brand badge or a gradient, is fine.)
+- LIGHT / DARK MODE (opt-in — Settings → Website → "Themes (light / dark)"): when ON, the platform
+  adds a DARK variant by flipping the \`base-*\` surfaces + \`base-content\` tokens, so ANY UI built from the
+  tokens above adapts with zero extra work — which is exactly why token classes beat fixed colours. Add
+  \`{{sw-theme-toggle}}\` to the nav to let visitors switch (the chosen default — or each visitor's OS on
+  "auto" — applies even without it). For CUSTOM CSS (a \`<style>\` block, Critical CSS, or inline
+  \`style="…"\`) read the tokens as CSS VARIABLES: the platform mirrors every theme colour as
+  \`--sw-color-<role>\` (e.g. \`var(--sw-color-primary)\`, \`var(--sw-color-base-100)\`,
+  \`var(--sw-color-base-content)\`), plus \`--sw-font-<key>\` / \`--sw-space-<key>\` / \`--sw-radius-<key>\` from
+  your CI — so custom CSS stays on-brand AND dark-mode-safe. (DaisyUI's own \`--color-<role>\` variables
+  resolve to the same values; use either.) colors/spacing/radii are OPEN records, and
+  \`identity.cssTokens\` holds ANY value (gradient, shadow, easing) as \`--sw-<key>\` — get_guide("design").
+- Bind data: {{ company.* }} exposes the Corporate Identity you set (e.g. {{ company.name }}
+  and any contact/address fields on \`identity\`). {{ company.mapUrl }} is a Google Maps embed URL
+  for an <iframe src>; {{ company.bookingUrl }} is an external booking/reservation/appointment link
+  (e.g. a "Book now" button). {{#each company.social}} yields { link, name, icon } per profile — render a
+  social bar with {{#each company.social}}<a href="{{sw-url link}}">{{sw-icon icon}} {{name}}</a>{{/each}}.
+  Page bindings: {{ page.title }}, {{ page.path }} (full route),
+  {{ page.slug }} (own segment); {{ page.parent.path }} / {{ page.parent.data.<key> }} for the page's
+  parent (absent at the tree root); and {{#each page.children}} for its CHILD pages — a section
+  index or a blog overview that lists its sub-pages (each child has .title/.slug/.path/.data).
+  {{ page.template }} = its template id; {{ page.code }} = its rendered source HTML.
+  CROSS-PAGE: read ANOTHER page by SLUG path from home; a page's OWN fields are under ._attributes (so ANY
+  slug is legal), e.g. {{ pages.services.seo._attributes.data.header_title }},
+  {{ sw-url pages.services._attributes.path }}, {{#each pages.services._attributes.children}}. pages = the
+  HOME node; same-locale (pages.leistungen.seo); ._attributes also has
+  .title/.slug/.path/.locale/.image/.description/.template; unknown path → empty.
+  {{ website.siteUrl }}; and {{#each dataset.<dataset>}}…{{/each}}
+  for collections. Inside the loop an entry's fields are read
+  DIRECTLY by name — {{title}}, {{price}} (no \`values.\` prefix) — and each row is click-to-edit
+  in the editor. The entry's id/dataset are on {{@entry.id}} / {{@entry.dataset}}. A dataset field
+  may itself be a LIST (a repeating group → {{#each <field>}}) or an OBJECT (a nested group →
+  {{<field>.<key>}}), so an entry can hold structured/nested data.
+- CONDITIONALS / COMPARISON / ARITHMETIC: {{#if x}}/{{#unless x}} are built in; compare with (eq a b)/(ne a b)
+  (===/!==) and the NUMERIC (sw-lt a b)/(sw-gt a b)/(sw-lte a b)/(sw-gte a b) — a non-numeric side is false,
+  never string order. Math: (sw-add a b)/(sw-sub)/(sw-mul)/(sw-div)/(sw-mod), (sw-round x [decimals]),
+  (sw-ceil x)/(sw-floor x), (sw-min a b …)/(sw-max a b …) — numeric strings count, anything else is 0, and the
+  result is always FINITE (÷0 and overflow give 0, never a NaN you'd never spot inside an attribute).
+  {{sw-json value}} debug-prints a value (escaped). (sw-concat a b …) BUILDS a string — there is no "+", and
+  without it you WILL hard-code the value. No and/or, and an UNREGISTERED helper hard-fails the render (400) —
+  don't invent one; get_reference has the full list. Current page → {{#if (sw-active path)}}.
+- LIST WINDOWS — render PART of a long list: (sw-limit list 6), (sw-offset list 6), (sw-slice list start [end])
+  (a NEGATIVE start counts from the end: (sw-slice posts -3) = the latest three), (sw-paginate list pageNo
+  perPage) 1-based paging; {{sw-length list}} counts. ★ A MISSING count leaves the list INTACT, never empty.
+  Paginated archive → get_guide("templates").
+- LIST SHAPE — windows pick by POSITION; (sw-where list "field" ["op"] value) picks by VALUE (eq ne lt gt
+  lte gte has), with (sw-sort)/(sw-group) alongside. ISO dates compare correctly and "now" = today, so
+  UPCOMING is (sw-where dataset.events "starts" "gte" "now"). {{#each}} has NO predicate of its own; and
+  {{sw-date v "medium"}} localizes a date a READER sees (bare {{sw-date v}} is ISO). → get_guide("templates")
+- IMAGE GALLERIES / file lists: loop a MEDIA FOLDER with
+  {{#sw-folder "folder" [kind="image|file|all"] [recursive=false] [sort="name|name-desc"]}}…{{else}}…{{/sw-folder}}
+  (images by default). The folder may be a subfolder ("products/2024") or a variable. Each iteration
+  binds {{url}} {{alt}} {{filename}} {{kind}} {{width}} {{height}} (+ {{@index}}/{{@first}}/{{@last}});
+  bind the src with {{sw-url url}}. e.g. {{#sw-folder "gallery"}}<img src="{{sw-url url}}" alt="{{alt}}" loading="lazy">{{/sw-folder}}.
+- CONTENT-EDITOR-ONLY controls: {{sw-control target="…" as="text|textarea|url|number|color|date|image|file|select|folder|dataset" [options="a,b,c"] label="…"}}
+  drops a chip (visible only in the Content Editor, stripped on publish) letting a client set a whitelisted
+  page value (target=page.title | page.image | page.description) or a page.data key. \`as\` picks the input:
+  text/textarea/url, number/color/date (native typed inputs), image/file (file picker), select (a dropdown
+  of your \`options="a,b,c"\` list), folder/dataset (a dropdown of media folders / datasets). An unknown \`as\`
+  or a select with no \`options\` is an ERROR (it won't silently become a text box). Use it to expose the
+  knobs OTHER helpers read — e.g. {{sw-control target="gallery_folder" as="folder"}} feeds
+  {{#sw-folder page.data.gallery_folder}}, and {{sw-control target="list_dataset" as="dataset"}} feeds {{#each}}.
+- Mark text a CLIENT may later edit by adding data-sw-text="key" to a real element, e.g.
+  <h1 data-sw-text="headline">Default text</h1> (rich text: data-sw-html; image: data-sw-src, or
+  {{sw-image url editable="key"}} to stay responsive; link: data-sw-href; background: data-sw-bg).
+  The override is stored on the page as page.data.<key>.
+- NO JavaScript: no <script>, no on* handlers, no {{{triple-stache}}}. For interactivity use the platform's
+  components (get_components) or DaisyUI's CSS-only patterns (<details>, the popover attribute, checkbox).
+  Put URLs in href/src as literal paths or via the {{sw-url …}} helper.
+- NO SEMANTIC LANDMARK ELEMENTS: the page SKELETON already wraps every page body in
+  <main id="page-content"> and each skeleton slot in its own landmark — <nav id="main-nav">,
+  <footer id="footer">, <aside id="sidebar-left">/<aside id="sidebar-right">.
+  So a page \`source\` (and any snippet/template/slot HTML) must NOT use <nav>, <main>, <footer>, or
+  <aside> — the validator rejects them to keep each landmark unique. Use neutral <div>/<section>/<ul>
+  (DaisyUI's .navbar/.footer/.menu classes style any element).
+
+PAGE SETTINGS live on the page itself: title, path, status ("draft"|"published"; publishAt/unpublishAt: see
+get_schedule), description, image (the OG/share image), parent (a parent page's id — makes this a sub-page),
+\`order\` (sibling sort key; top-level, NOT nav.order) and nav { slots:["header"|"footer"|"mobile"], title,
+dropdown }. The URL is {root}/{parent slugs}/{slug}. The HOME page is the page-tree ROOT: its slug is the
+EMPTY string "" (→ "/") and every new project already has it. A German home is { path:"de", parent:"home" }
+(→ /de), and a sub-page under it is { path:"leistungen", parent:"home-de" } (→ /de/leistungen). With
+nav.dropdown:true a page's CHILD pages nest under its menu item; they need no nav slots of their own.
+Menus: get_guide("nav"). Languages: settings:{ defaultLocale:"en", locales:["en"] } and get_guide("i18n").
 `,
   },
   components: {
@@ -1471,7 +1454,9 @@ current page is home) instead.
 CHILD-PAGE DROPDOWN (desktop): a CSS hover dropdown whose PARENT STAYS A REAL LINK — <li class="dropdown
 dropdown-hover"><a href="{{sw-url path}}">{{sw-label}}</a><ul class="dropdown-content menu …">{{#each
 children}}<li><a href="{{sw-url path}}">{{sw-label}}</a></li>{{/each}}</ul></li>. Do NOT use
-<details>/<summary> for a desktop dropdown (it makes the parent a toggle, not navigable).
+<details>/<summary> for a desktop dropdown (it makes the parent a toggle, not navigable). The platform
+auto-aligns the submenu under its trigger and bridges the small gap so hover doesn't drop mid-travel: add no
+margin utilities (\`mt-*\`/\`mx-*\`) to the dropdown-content; --sw-dropdown-gap on the .dropdown sets the spacing.
 ★ THAT \`menu\` CLASS BRINGS daisyUI RULES YOU DID NOT ASK FOR — the one that bites is
 \`.menu :where(li ul,li menu){white-space:nowrap}\`, which hits the NESTED submenu. So a long child
 label cannot wrap: give the panel a fixed width and the text silently overflows — no error, and the

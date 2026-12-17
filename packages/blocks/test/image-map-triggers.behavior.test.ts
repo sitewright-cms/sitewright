@@ -23,7 +23,16 @@ const artboard = (id: string, title: string, children: Obj[]): Obj => ({
   id, title, background_type: 'color', width: 800, height: 600, children,
 });
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/**
+ * At least `ms`, and as many animation frames as fit into it. The map hides one tooltip and shows the next over several
+ * frames in a row: when a busy machine stalls the process once, the clock alone runs out after a single frame.
+ */
+const wait = async (ms: number): Promise<void> => {
+  const frames = async (): Promise<void> => {
+    for (let i = 0; i < ms / 16; i++) await new Promise((r) => requestAnimationFrame(r));
+  };
+  await Promise.all([new Promise((r) => setTimeout(r, ms)), frames()]);
+};
 
 /** Mount one map + trigger buttons, run the runtime, and wait until the map has initialised. */
 async function mount(config: Obj, triggers: string): Promise<void> {

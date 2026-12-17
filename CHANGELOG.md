@@ -9,6 +9,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.93.0] — 2026-12-17
+
 ### Added
 
 - **Notes for agents.** A project can carry its own conventions for AI agents (how to address visitors, how pages are
@@ -26,8 +28,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 - **Search performance: a closer look at one page or search.** In Statistics → Search performance, click a page to see its
   own clicks, impressions and position against the period before, its days, the searches that show it, and the countries
   and devices they came from. Click a search to see which pages are shown for it. Each opens the next. Bing gives these per
-  week, without a comparison, countries or devices. The link to a live page is now the small
-  arrow beside its name (on a phone, in the closer look).
+  week, without a comparison, countries or devices. The link to a live page is now the small arrow beside its name (on a
+  phone, in the closer look).
 - **Search performance lists up to 250 searches and pages**, 25 at a time with **Show more**, and says how many there are.
   Sorting a column covers all of them, not only the ones on screen.
 - **Agents get both** through `get_search_performance`: `page` or `query` for the closer look, `limit` for longer lists.
@@ -40,6 +42,17 @@ The running version of an instance is reported at `GET /version` (baked into the
   They now win, on buttons and in `text-primary-content` alike. ★ A site that sets one changes at its next publish:
   text on that colour takes the colour you chose. Dark mode still picks the text colour by itself where it
   lightens the brand colour. Nothing changes for a site that sets none.
+- **Agent sessions cost far fewer tokens.** The instructions sent on connect are about half as long and the tool
+  descriptions a third shorter; the rest is one `get_guide` away (new topics: `authoring`, `reports`). Tool results are
+  compact, and four answer with less by default. ★ An agent or script that relied on the long answers asks for them:
+  - `get_reference` lists names; pass `name` for entries or `section: "all"` for everything.
+  - `get_components` lists the components; pass `type` for the contracts you need, or `"all"`.
+  - `list_revisions` returns 10 per page as `{ revisions, total, next }`; pass `limit` (up to 100) and `before`. A row's
+    author is `by`, and the author's user id is no longer sent.
+  - `preview_page` sends one image per viewport; pass `images: 2` for two.
+  - New: `get_page` takes `fields`, and `knownVersion` to skip a page that has not changed.
+- **The agent guides are corrected:** archive links on translated sites, consent and cart texts, image options and
+  one-page menus. They also explain icons, menus, shop, consent and import better.
 - **Agents write a `<script>` only when you ask for one.** The instructions forbade it outright, although the
   platform allows it. `on*` handlers and `{{{triple-stache}}}` stay refused.
 - **The editor is set in Inter on every computer.** It used whatever font the operating system offered, so labels were
@@ -49,8 +62,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 - **The editor is tidier on small phones.** The header shows the project's name instead of its first two letters, the
   "?" icons sit beside their headings instead of pushing the settings tiles out of shape, and the List/Grid switch of
   the File Manager, the buttons of the page editor and the brand colours in System Settings stay on the screen.
-- **The built-in website's docs list today's MCP tools:** the merged tools under their current names, and the tools for
-  schedules, data feeds and image generation.
+- **The built-in website's docs cover what is new:** scheduled publishing, data feeds and the `sw-feed` helper, AI images,
+  notes for agents, search performance details, and today's MCP tools under their current names.
 - **Rank tracking reads the top 30 at most.** Since 16 December 2026, Google shows page 4 and later only to people who are
   signed in, so no provider can read further. The depths are now Top 10, 20 and 30 (the new default), and projects set
   to Top 50 or 100 are moved to Top 30. With Bright Data and Apify, checks would otherwise have kept asking, and possibly
@@ -59,6 +72,18 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Fixed
 
+- **YouTube videos play on hosted sites.** YouTube refuses to play when it cannot see which site embeds it ("Error 153"),
+  and the platform withheld that. Sites served by the platform now send their address, never the path of the page
+  (`Referrer-Policy: strict-origin-when-cross-origin`). The editor keeps the stricter setting.
+- **Content with an entrance animation shows inside a dialog.** On a scrolled page it stayed invisible.
+- **The consent banner shows up** on a site with a script in the head that waits for consent.
+- **Merging into a draft entry over MCP no longer publishes it.**
+- **The draft preview notices** an image moved to the Recycle Bin, and a shared snippet or template an admin edits.
+- **Smaller fixes for site builders.** `sw-sort`, `sw-where` and `sw-group` take a nested field (`"data.date"`);
+  `sizes="(max-width: 768px) 100vw, 50vw"` is accepted; a select field shows its placeholder; an SVG file with its
+  animation on its own `<svg>` plays; a settings merge with an old key (`consent_title`) replaces the stored text.
+- **Cloning a site is more accurate.** Captures leave out a closed side menu, `fidelity_check` compares a menu's links, and
+  an imported font starts with the file for Latin text.
 - **Editing a shared snippet or template marks the sites that use it.** The "changes to deploy" hint looked only at the
   project's own content, so a site kept showing as up to date while a changed library snippet waited to be published.
   Only sites that render the edited item are marked. The daily rebuild asks the same question, so it waits for a

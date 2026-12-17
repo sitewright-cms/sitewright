@@ -180,8 +180,9 @@ describe('Verify now', () => {
     await open(both);
     await waitFor(() => expect(api.deployTargetStream).toHaveBeenCalledWith('p1', 't2', expect.anything(), expect.anything()));
     expect(api.testDeployTarget).toHaveBeenCalledWith('p1', { id: 't2' });
-    expect(screen.getByText('SFTP · webspace.example answers')).toBeInTheDocument();
-    expect(screen.getByText('Google: Tag ready · Bing: Tag ready')).toBeInTheDocument();
+    // The run sets these steps and starts the deploy in one go; React draws them a step later.
+    expect(await screen.findByText('SFTP · webspace.example answers')).toBeInTheDocument();
+    expect(await screen.findByText('Google: Tag ready · Bing: Tag ready')).toBeInTheDocument();
     stream.progress({ phase: 'uploading', index: 5, total: 12 });
     expect(await screen.findByRole('progressbar', { name: 'Deploy progress' })).toHaveAttribute('aria-valuenow', '50');
     expect(screen.getByText('6 of 12 files')).toBeInTheDocument();

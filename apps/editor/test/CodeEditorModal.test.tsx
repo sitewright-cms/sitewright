@@ -78,9 +78,12 @@ describe('CodeEditorModal', () => {
     open();
     type('<p>b</p>');
     fireEvent.click(saveBtn());
+    // Busy while the save runs; the rejection is drawn a step after it lands. Enabled again = still dirty, the
+    // baseline did not move (a save taken as stored would leave it disabled, and this wait would time out).
+    expect(saveBtn()).toBeDisabled();
     await waitFor(() => expect(onSave).toHaveBeenCalled());
+    await waitFor(() => expect(saveBtn()).toBeEnabled());
     expect(onClose).not.toHaveBeenCalled();
-    expect(saveBtn()).toBeEnabled(); // still dirty — the baseline did not move
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
     expect(screen.queryByText('Saved')).not.toBeInTheDocument(); // never claims a write that failed
   });

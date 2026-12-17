@@ -39,7 +39,8 @@ export function WorldMap({
   filter?: ReactNode;
 }) {
   const [paths, setPaths] = useState<Paths | null>(null);
-  const { showAtPointer, hide, bubble } = useChartTip();
+  // The bubble quotes THESE figures: a refresh that brings new ones closes it rather than leave it stale.
+  const { showAtPointer, hide, bubble } = useChartTip(countries);
   useEffect(() => {
     let live = true;
     void import('./world-paths').then((m) => {
@@ -49,8 +50,6 @@ export function WorldMap({
       live = false;
     };
   }, []);
-  // The bubble quotes THESE figures: a refresh that brings new ones closes it rather than leave it stale.
-  useEffect(() => hide(), [countries, hide]);
 
   // ★ Memoised: the bubble follows the pointer, so this component re-renders on every mouse move — and
   // without this, every move would rebuild ~200 country paths and their handlers.

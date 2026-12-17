@@ -8,8 +8,11 @@ import { place, TooltipBubble, type Placed } from '../ui/Tooltip';
  * ★ Replaces an SVG `<title>` — the browser's native tooltip, which is plain, slow to appear and puts the
  * whole description on one line. Remove the `<title>` wherever this is used, or both tooltips show.
  * The chart's own `aria-label` summary is what a screen reader gets; these bubbles are visual only.
+ *
+ * `figures` is the data the bubbles quote (the chart's days, series or countries): when a refresh brings new
+ * ones, an open bubble closes rather than show stale numbers.
  */
-export function useChartTip(): {
+export function useChartTip(figures: readonly unknown[]): {
   /** Above `el` (a day's bar), flipping below when there is no room. */
   showAt: (el: Element, lines: readonly string[]) => void;
   /** Just above the pointer, for a shape whose box is no guide to where it was hovered (a country). */
@@ -18,6 +21,15 @@ export function useChartTip(): {
   bubble: ReactNode;
 } {
   const [tip, setTip] = useState<{ lines: readonly string[]; placed: Placed } | null>(null);
+  // ★ Compared while rendering, not in an effect. The charts used to close the bubble in
+  // `useEffect(() => hide(), [figures])`, which also ran once on mount, a scheduler step after the chart was
+  // painted. React runs a pending effect before it applies the next update, so a hover landing in that gap
+  // was undone at once: the first hover over a freshly loaded chart showed nothing.
+  const [quoted, setQuoted] = useState(figures);
+  if (quoted !== figures) {
+    setQuoted(figures);
+    setTip(null);
+  }
   const showAt = useCallback((el: Element, lines: readonly string[]) => {
     setTip({ lines, placed: place(el.getBoundingClientRect(), 'top', window.innerWidth, window.innerHeight) });
   }, []);

@@ -15,7 +15,7 @@ second deploy would `docker rm -f` the first, fail on the in-use port, and clobb
 
 | Resource    | Per-slot value                |
 |-------------|-------------------------------|
-| Host port   | first free in `2005–2010`     |
+| Host port   | first free in `2005–2009`     |
 | Container   | `sitewright-api-<port>`       |
 | Image tag   | `sitewright-api:e2e-<port>`   |
 | Deploy dir  | `/tmp/sw-deploy-<port>`       |
@@ -23,8 +23,9 @@ second deploy would `docker rm -f` the first, fail on the in-use port, and clobb
 
 The port claim is **atomic** — `docker run` is the arbiter, so two racing `up`s land on
 different ports (the loser retries the next one). The bare `sitewright-api` container/image
-(dev/preview + build-worker image) is **never** touched. dind.local only maps `2000–2010`;
-`2000–2004` stay reserved for dev/preview, leaving `2005–2010` (6 concurrent slots).
+(dev/preview + build-worker image) is **never** touched. The Docker host publishes only `2000–2030`,
+shared with other projects (`2010` and up are theirs); `2000–2004` stay reserved for dev/preview,
+leaving `2005–2009` (5 concurrent slots).
 
 ### Use
 
@@ -125,8 +126,8 @@ scripts/waf/run.sh --image ghcr.io/sitewright-cms/sitewright:0.81.0 --mode block
 ```
 
 The WAF blocks at paranoia level 1 and also LOGS level-2 matches (tagged `PL2` in the summary), so one
-run shows both. Sign-in and setup go to the API directly (port + 1000), so only the traffic under test is
-measured. Both containers and the throwaway admin are removed afterwards unless `--keep`.
+run shows both. Sign-in and setup go to the API directly, on a second pool port (`--direct-port`), so only
+the traffic under test is measured. A WAF run therefore holds two of the five slot ports while it runs. Both containers and the throwaway admin are removed afterwards unless `--keep`.
 
 ## `docs-media/` — the website's screenshots and screen videos
 

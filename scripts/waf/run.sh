@@ -7,7 +7,7 @@
 # summary (`summary.txt`) into the results directory. See docs/waf.md for what the findings mean.
 #
 #   scripts/waf/run.sh --image <ref> [--mode detect|block] [--exclusions] [--crs <ref>] [--port <p>]
-#                      [--out <dir>] [--suites mcp,public,probes,api,editor] [--keep]
+#                      [--direct-port <p>] [--out <dir>] [--suites mcp,public,probes,api,editor] [--keep]
 #
 #   --image       SiteWright image to test (e.g. ghcr.io/sitewright-cms/sitewright:0.81.0)
 #   --mode        detect = log only, every request reaches SiteWright and the suites run to the end
@@ -15,6 +15,8 @@
 #   --exclusions  load docs/waf/sitewright-before.conf as a CRS plugin
 #   --crs         WAF image (default owasp/modsecurity-crs:4.30.0-nginx-alpine-202610180210)
 #   --port        host port for the WAF (default: the first free E2E pool port)
+#   --direct-port host port for SiteWright itself, where the drivers sign in and set up, so only the
+#                 traffic under test crosses the WAF (default: the next free E2E pool port)
 #   --suites      what to drive through the WAF, in order (default mcp,public,probes): `mcp` an agent
 #                 session over /mcp, `public` site visitors / forms / bookings / checkout / webhooks /
 #                 OAuth / sign-in, `probes` attacks the WAF must still block, `api` and `editor` the
@@ -35,7 +37,7 @@ log() { printf '\033[36m[waf]\033[0m %s\n' "$*" >&2; }
 die() { log "error: $*"; exit 1; }
 
 image="" mode=detect exclusions=0 crs="owasp/modsecurity-crs:4.30.0-nginx-alpine-202610180210"
-port="" out="" suites="mcp,public,probes" keep=0
+port="" direct_port="" out="" suites="mcp,public,probes" keep=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --image) image="$2"; shift 2 ;;
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
     --exclusions) exclusions=1; shift ;;
     --crs) crs="$2"; shift 2 ;;
     --port) port="$2"; shift 2 ;;
+    --direct-port) direct_port="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
     --suites) suites="$2"; shift 2 ;;
     --keep) keep=1; shift ;;
@@ -57,7 +60,14 @@ docker_host="${SW_WAF_DOCKER_HOST:-}"
 if [ -z "$docker_host" ]; then
   case "${DOCKER_HOST:-}" in tcp://*) docker_host="${DOCKER_HOST#tcp://}"; docker_host="${docker_host%%:*}" ;; *) docker_host="$host" ;; esac
 fi
-port="${port:-$("$repo/scripts/e2e-deploy.sh" free)}"
+for p in "$port" "$direct_port"; do
+  [ -z "$p" ] || [[ "$p" =~ ^[1-9][0-9]{0,4}$ && "$p" -le 65535 ]] || die "not a port number: $p"
+done
+# Two ports from the same pool, each default skipping the other one: the Docker host publishes only
+# 2000–2030, so no fixed offset works. A WAF run therefore holds two pool ports.
+port="${port:-$("$repo/scripts/e2e-deploy.sh" free ${direct_port:+"$direct_port"})}"
+direct_port="${direct_port:-$("$repo/scripts/e2e-deploy.sh" free "$port")}"
+[ "$direct_port" != "$port" ] || die "--port and --direct-port must differ"
 out="${out:-$(mktemp -d "${TMPDIR:-/tmp}/sw-waf-XXXXXX")}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
@@ -73,11 +83,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-log "starting $image behind $crs ($engine, exclusions=$exclusions) on port $port"
+log "starting $image behind $crs ($engine, exclusions=$exclusions) on port $port (direct: $direct_port)"
 docker network create "$net" >/dev/null
-# The API is also published directly on port+1000: the drivers sign in and set up there, so only the
-# traffic under test crosses the WAF.
-direct_port=$((port + 1000))
+# The API is also published directly on its own port: the drivers sign in and set up there, so only
+# the traffic under test crosses the WAF.
 docker run -d --name "$api" --network "$net" -p "$direct_port:80" \
   -e COOKIE_SECRET="$(secret)" -e SW_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
   -e SW_ADMIN_EMAIL="$SW_WAF_ADMIN_EMAIL" -e SW_ADMIN_PASSWORD="$SW_WAF_ADMIN_PASSWORD" \

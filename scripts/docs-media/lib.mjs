@@ -27,7 +27,7 @@ function envPort(name, fallback) {
   return Number(value);
 }
 const SLOT_HOST = process.env.SW_E2E_HOST || 'dind.local';
-const [SLOT_MIN, SLOT_MAX] = [envPort('SW_E2E_PORT_MIN', 2005), envPort('SW_E2E_PORT_MAX', 2010)];
+const [SLOT_MIN, SLOT_MAX] = [envPort('SW_E2E_PORT_MIN', 2005), envPort('SW_E2E_PORT_MAX', 2009)];
 if (!process.env.CAPTURE_BASE) throw new Error(`set CAPTURE_BASE to the capture slot, e.g. http://${SLOT_HOST}:2008 (see README.md)`);
 const slotUrl = new URL(process.env.CAPTURE_BASE);
 const slotPort = Number(slotUrl.port);

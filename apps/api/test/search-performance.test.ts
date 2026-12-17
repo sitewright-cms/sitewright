@@ -290,18 +290,36 @@ describe('bingDetails', () => {
     expect(bingDetails([], history, p, { by: 'query', key: 'roofing' }).list).toEqual({ rows: [], total: 0, more: false });
   });
 
-  it('asks about a page or a search as Bing’s samples do, quotation marks in a search included', async () => {
+  it('★ asks about a page or a search as it is, without the quotation marks of Bing’s samples: Bing refuses those', async () => {
     const asked: URL[] = [];
     const io = { fetch: async (url: string) => (asked.push(new URL(url)), { ok: true, status: 200, text: async () => '{"d":[]}' }) };
     await bingSubjectStats('k'.repeat(32), 'https://www.example.com/', { by: 'page', key: `${page}?a=1&b=2` }, io);
     await bingSubjectStats('k'.repeat(32), 'https://www.example.com/', { by: 'query', key: '"roof repair" windhoek' }, io);
     expect(asked.map((u) => u.pathname.split('/').pop())).toEqual(['GetPageQueryStats', 'GetQueryPageStats']);
-    expect(asked[0]!.searchParams.get('page')).toBe(`"${page}?a=1&b=2"`);
+    expect(asked[0]!.searchParams.get('page')).toBe(`${page}?a=1&b=2`);
     expect(asked[0]!.searchParams.get('siteUrl')).toBe('https://www.example.com/');
     // Bing knows nothing about a page it never showed. That is no data, and says nothing about the site being verified.
     const unknown = { fetch: async () => ({ ok: false, status: 400, text: async () => '{"ErrorCode":11,"Message":"ERROR!!! NotFound"}' }) };
     expect(await bingSubjectStats('k'.repeat(32), 'https://www.example.com/', { by: 'page', key: page }, unknown)).toEqual([]);
-    expect(asked[1]!.searchParams.get('query')).toBe('"\\"roof repair\\" windhoek"');
+    expect(asked[1]!.searchParams.get('query')).toBe('"roof repair" windhoek');
+  });
+
+  it('★ a page Bing refuses keeps its own numbers, and its list says nothing', async () => {
+    const reply = (status: number, body: string) => ({ fetch: async () => ({ ok: status < 400, status, text: async () => body }) });
+    const heard: unknown[] = [];
+    const ask = (status: number, body: string) => bingSubjectStats('k'.repeat(32), 'https://www.example.com/', { by: 'page', key: page }, reply(status, body), (how) => heard.push(how));
+    // Bing does this for single pages it has just listed itself: "InvalidUrl", or an answer with nothing in it.
+    expect(await ask(400, '{"ErrorCode":7,"Message":"ERROR!!! InvalidUrl"}')).toBeNull();
+    expect(await ask(200, '')).toBeNull();
+    expect(heard).toEqual([{ status: 400, code: 7 }, { status: 200 }]); // for the log
+    const d = bingDetails(null, [b('2026-10-15', page, 1, 60, 7)], p, { by: 'page', key: page });
+    expect(d.totals).toMatchObject({ clicks: 1, impressions: 60 });
+    expect(d.list).toBeNull();
+    // Trouble of Bing's own, or with the key, is no answer about the page.
+    await expect(ask(503, '')).rejects.toMatchObject({ kind: 'unavailable' });
+    await expect(ask(400, '{"ErrorCode":3,"Message":"ERROR!!! InvalidApiKey"}')).rejects.toMatchObject({ kind: 'auth' });
+    await expect(ask(400, '{"ErrorCode":8,"Message":"ERROR!!! InvalidParameter"}')).rejects.toMatchObject({ kind: 'unavailable' });
+    await expect(ask(400, '{"ErrorCode":1,"Message":"ERROR!!! InternalError"}')).rejects.toMatchObject({ kind: 'unavailable' });
   });
 });
 

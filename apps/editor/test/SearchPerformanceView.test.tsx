@@ -285,8 +285,9 @@ describe('A closer look at one page or search', () => {
     expect(screen.queryByRole('region', { name: 'Top pages' })).toBeNull();
     const searches = screen.getByRole('region', { name: 'Searches that show this page' });
     expect(within(searches).getByRole('row', { name: /roofing windhoek 20 300/ })).toBeInTheDocument();
-    // The list is short of the totals, and says by how much and why.
-    expect(within(searches).getByText(/Google leaves out searches that only a few people made.* 24 of the 30 clicks and 360 of the 500 impressions\./)).toBeInTheDocument();
+    // The list is short of the totals: a last row adds up the rest, and the note says why.
+    expect(within(searches).getByRole('row', { name: /Searches Google does not name 6 140 4\.3%/ })).toBeInTheDocument();
+    expect(within(searches).getByText(/Google does not name searches that only a few people made/)).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Devices' })).toHaveTextContent(/Mobile25 clicks, 350 impressions ?Desktop5 clicks, 150 impressions/);
     expect(screen.getByRole('region', { name: 'Countries' })).toHaveTextContent(/Namibia27 clicks, 400 impressions ?.*Unknown3 clicks, 100 impressions/);
   });
@@ -364,7 +365,50 @@ describe('A closer look at one page or search', () => {
     expect(await screen.findByRole('img', { name: /Clicks and impressions per week from/ })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Countries' })).toBeNull(); // Bing gives none: no empty box
     expect(screen.getByText(/Bing updates these once a week, and gives no countries or devices for a page\./)).toBeInTheDocument();
-    expect(screen.queryByText(/Google leaves out searches/)).toBeNull();
+    expect(screen.queryByText(/Google does not name/)).toBeNull();
+  });
+
+  it('★ searches without clicks on a page with clicks: the last row says where the clicks are', async () => {
+    api.getSearchPerformance.mockResolvedValue(view());
+    api.getSearchPerformanceDetails.mockResolvedValue(details({ totals: { clicks: 7, impressions: 90, ctr: 7 / 90, position: 5 }, list: { rows: [row('roofing windhoek', 0, 30), row('roof repair', 0, 20)], total: 2, more: false } }));
+    render(<SearchPerformanceView projectId="p1" services={['google']} />);
+    await openPage();
+    const searches = await screen.findByRole('region', { name: 'Searches that show this page' });
+    const rows = within(searches).getAllByRole('row');
+    expect(rows.at(-1)).toHaveTextContent(/^Searches Google does not name74018%—$/);
+    // It stays last whatever the list is sorted by, and is no search to open.
+    fireEvent.click(within(within(searches).getByRole('columnheader', { name: 'Impressions' })).getByRole('button'));
+    expect(within(searches).getAllByRole('row').at(-1)).toHaveTextContent('Searches Google does not name');
+    expect(within(searches).queryByRole('button', { name: /Google does not name/ })).toBeNull();
+  });
+
+  it('adds no last row when the list adds up, or is cut at the most rows read', async () => {
+    api.getSearchPerformance.mockResolvedValue(view());
+    const full = { rows: [row('roofing windhoek', 30, 500)], total: 1, more: false };
+    for (const list of [full, { rows: [row('roofing windhoek', 1, 20)], total: 250, more: true }]) {
+      api.getSearchPerformanceDetails.mockResolvedValue(details({ list }));
+      const { unmount } = render(<SearchPerformanceView projectId="p1" services={['google']} />);
+      await openPage();
+      const searches = await screen.findByRole('region', { name: 'Searches that show this page' });
+      expect(within(searches).getByRole('row', { name: /roofing windhoek/ })).toBeInTheDocument();
+      expect(within(searches).queryByText(/Google does not name/)).toBeNull();
+      unmount();
+    }
+  });
+
+  it('a page or a search whose list Bing does not give says so, and shows its numbers', async () => {
+    api.getSearchPerformance.mockResolvedValue(view({ service: 'bing' }));
+    api.getSearchPerformanceDetails.mockResolvedValue(details({ service: 'bing', previous: null, countries: null, devices: null, list: null }));
+    render(<SearchPerformanceView projectId="p1" services={['bing']} />);
+    await openPage();
+    const searches = await screen.findByRole('region', { name: 'Searches that show this page' });
+    expect(searches).toHaveTextContent('Bing does not say which searches showed it.');
+    expect(screen.getByRole('group', { name: 'Clicks' })).toHaveTextContent('30');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    api.getSearchPerformanceDetails.mockResolvedValue(details({ service: 'bing', by: 'query', key: 'roofing windhoek', previous: null, countries: null, devices: null, list: null }));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Top searches' })).getAllByRole('button', { name: /roof/ })[0]!);
+    expect(await screen.findByRole('region', { name: 'Pages shown for this search' })).toHaveTextContent('Bing does not say which pages it showed.');
   });
 
   it('finds a page as it was left when coming back to it: its order, its rows, and nothing asked again', async () => {
@@ -446,7 +490,7 @@ describe('A closer look at one page or search', () => {
     const cases: Array<[answer: () => Promise<Details>, says: RegExp | string]> = [
       [async () => details({ totals: none, list: { rows: [], total: 0, more: false } }), 'Google did not show this page in this period.'],
       [async () => details({ list: { rows: [], total: 0, more: false } }), 'Google names none of these searches: each was made by only a few people.'],
-      [async () => details({ service: 'bing', by: 'query', list: null, countries: null, devices: null }), 'Bing does not say which pages it showed.'],
+      [async () => details({ service: 'bing', list: null, countries: null, devices: null }), 'Bing does not say which searches showed it.'],
       [() => Promise.reject(new Error('Google is limiting requests; try again in a minute')), 'Google is limiting requests; try again in a minute'],
     ];
     for (const [answer, says] of cases) {

@@ -48,7 +48,8 @@ const NAME = { google: 'Google', bing: 'Bing' } as const;
 function forReaders(err: WebmasterError, name: string): string {
   if (err.kind === 'rate') return `${name} is limiting requests; try again in a minute`;
   if (err.kind === 'unverified') return `The site is no longer verified at ${name}: agency staff can verify it again in Website settings → Search engines`;
-  if (err.kind === 'unavailable') return `${name} could not be reached; try again later`;
+  // No answer, or one it cannot be read from: the log says which.
+  if (err.kind === 'unavailable') return `${name} gave no usable answer; try again later`;
   return `${name}'s search numbers cannot be read at the moment; agency staff can check the platform's ${name} account`;
 }
 

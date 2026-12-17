@@ -77,7 +77,13 @@ const fakeEngines: FetchLike = async (url, init) => {
   if (engines.bingDown && /\/Get(RankAndTrafficStats|QueryStats|PageStats)$/.test(path)) return answer(503, {});
   if (path.endsWith('/GetRankAndTrafficStats')) return answer(200, { d: [{ Date: bingDate(daysAgo(2)), Clicks: 5, Impressions: 70 }] });
   if (path.endsWith('/GetQueryStats')) return answer(200, { d: [{ Date: bingDate(daysAgo(2)), Query: 'roof repair', Clicks: 5, Impressions: 70, AvgClickPosition: 2, AvgImpressionPosition: 3 }] });
-  if (path.endsWith('/GetPageStats')) return answer(200, { d: [] });
+  if (path.endsWith('/GetPageStats')) return answer(200, { d: [{ Date: bingDate(daysAgo(2)), Query: `${SITE}roofs/`, Clicks: 5, Impressions: 70, AvgClickPosition: 2, AvgImpressionPosition: 3 }] });
+  // As the real Bing: a page or search in quotation marks (as in Microsoft's samples) is refused.
+  if (/\/Get(PageQuery|QueryPage)Stats$/.test(path)) {
+    const asked = new URL(url).searchParams;
+    if ((asked.get('page') ?? asked.get('query') ?? '"').startsWith('"')) return answer(400, { ErrorCode: 7, Message: 'ERROR!!! InvalidUrl' });
+  }
+  if (path.endsWith('/GetPageQueryStats')) return answer(200, { d: [{ Date: bingDate(daysAgo(2)), Query: 'roof repair', Clicks: 4, Impressions: 60, AvgClickPosition: 2, AvgImpressionPosition: 3 }] });
   if (path.endsWith('/GetQueryPageStats')) return answer(200, { d: [{ Date: bingDate(daysAgo(2)), Query: `${SITE}roofs/`, Clicks: 5, Impressions: 70, AvgClickPosition: 2, AvgImpressionPosition: 3 }] });
   return answer(404, {});
 };
@@ -259,6 +265,13 @@ describe('search performance', () => {
     });
   });
 
+  it('★ reads one page’s searches at Bing', async () => {
+    await verifyBoth();
+    const r = await details({ service: 'bing', days: '28', page: '/roofs/' });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json()).toMatchObject({ by: 'page', key: `${SITE}roofs/`, totals: { clicks: 5, impressions: 70 }, list: { rows: [{ key: 'roof repair', clicks: 4, impressions: 60 }] } });
+  });
+
   it('refuses what is neither a page nor a search, and answers nobody without access', async () => {
     const asks = async (q: Record<string, string>) => (await details({ service: 'google', ...q })).statusCode;
     expect(await asks({})).toBe(400);
@@ -280,7 +293,7 @@ describe('search performance', () => {
     expect((await details({ service: 'google', query: 'a' }, stranger)).statusCode).toBe(200);
     engines.googleDown = true;
     const down = await details({ service: 'google', query: 'b' });
-    expect([down.statusCode, down.json()]).toEqual([502, { error: 'Google could not be reached; try again later' }]);
+    expect([down.statusCode, down.json()]).toEqual([502, { error: 'Google gave no usable answer; try again later' }]);
   });
 
   it('does not keep a Bing answer that failed: the next period asks again', async () => {
@@ -324,7 +337,7 @@ describe('search performance', () => {
     engines.googleDown = true;
     const r = await read('google', 90);
     expect(r.statusCode).toBe(502);
-    expect(r.json()).toEqual({ error: 'Google could not be reached; try again later' });
+    expect(r.json()).toEqual({ error: 'Google gave no usable answer; try again later' });
     // Remembered for a while: a second reader does not make the server ask a search engine that is down.
     const tries = () => engines.calls.filter((c) => c.endsWith('/searchAnalytics/query')).length;
     const asked = tries();

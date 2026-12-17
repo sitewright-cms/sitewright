@@ -370,9 +370,13 @@ describe('PublishBar — scheduled publishing', () => {
 
   it('★ while a scheduled deploy runs, the targets are re-read — and once more when it ends, which clears the dot', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    const intervals = vi.spyOn(globalThis, 'setInterval');
     getSchedule.mockResolvedValue({ timeZone: null, upcoming: [], runs: [run('running')] });
     render(<PublishBar project={project} />);
     await waitFor(() => expect(listDeployTargets).toHaveBeenCalledTimes(1));
+    // The re-read is armed by an effect once the running schedule has rendered, which nothing on screen
+    // shows: wait for the poll itself, or the clock moves on before there is anything to fire.
+    await waitFor(() => expect(intervals).toHaveBeenCalledWith(expect.any(Function), 10_000));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
@@ -381,13 +385,15 @@ describe('PublishBar — scheduled publishing', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
-    // The poll that saw it end, plus the read for the end itself; then no more polling.
+    // The poll that saw it end, plus the read for the end itself (an effect of that render, so waited for);
+    // then no more polling.
+    await waitFor(() => expect(listDeployTargets.mock.calls.length).toBeGreaterThanOrEqual(4));
     const settled = listDeployTargets.mock.calls.length;
-    expect(settled).toBeGreaterThanOrEqual(4);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
     expect(listDeployTargets).toHaveBeenCalledTimes(settled);
+    intervals.mockRestore();
   });
 
   it('counts only the failures since the last scheduled deploy that went through', () => {

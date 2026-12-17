@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import type { RankPoint } from '@sitewright/schema';
 import { useChartTip } from './ChartTip';
 import { longDay } from './format';
@@ -72,9 +71,8 @@ export function RankChart({
   to: string;
   depth: number;
 }) {
-  const tip = useChartTip();
+  const tip = useChartTip(series);
   const { hide } = tip;
-  useEffect(() => hide(), [series, hide]);
 
   const span = Math.max(1, dayIndex(from, to));
   const floor = axisBottom(series, depth);

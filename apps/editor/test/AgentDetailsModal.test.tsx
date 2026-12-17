@@ -92,7 +92,11 @@ describe('AgentDetailsModal', () => {
     (await screen.findByRole('button', { name: 'Confirm' })).click();
     await waitFor(() => expect(disconnectAgent).toHaveBeenCalledWith('p', 'oauth:u1'));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(await screen.findByText('Connect an agent')).toBeInTheDocument(); // now empty → guide leads
+    // Now empty → the guide leads. The guide also TRAILS a list that has connections, so finding it proves
+    // nothing until the reload has landed: wait for the session to leave the list first.
+    await waitFor(() => expect(screen.queryByText('ChatGPT')).not.toBeInTheDocument());
+    expect(listAgentConnections).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Connect an agent')).toBeInTheDocument();
   });
 
   it('shows a member token with its owner, and offers to revoke it only to someone who may', async () => {

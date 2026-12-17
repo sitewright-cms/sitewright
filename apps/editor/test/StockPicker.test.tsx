@@ -107,10 +107,10 @@ describe('StockPicker', () => {
     });
     renderPicker();
     await runSearch();
-    expect(await screen.findByText('Openverse (CC)')).toBeInTheDocument();
-    // Scoped to the tiles: an option element can carry the same bare provider label.
-    const badges = [...document.querySelectorAll('figure span.uppercase')].map((el) => el.textContent);
-    expect(badges).toEqual(['Openverse (CC)', 'Pexels', 'Pixabay']);
+    // Scoped to the tiles: the provider <select> has an option with the same label, so a findByText for
+    // it returns at once, before any tile is drawn. Wait for the tiles themselves.
+    const badges = (): Array<string | null> => [...document.querySelectorAll('figure span.uppercase')].map((el) => el.textContent);
+    await waitFor(() => expect(badges()).toEqual(['Openverse (CC)', 'Pexels', 'Pixabay']));
   });
 
   it('appends the next page on Load more, keeping what is already on screen', async () => {

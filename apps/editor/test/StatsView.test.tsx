@@ -169,11 +169,16 @@ describe('StatsView', () => {
     render(<StatsView project={project} />);
     const countries = await screen.findByRole('region', { name: 'Countries' });
     fireEvent.click(within(countries).getByRole('button', { name: /Germany/ }));
+    // Refresh is disabled while a load runs, and a click on it then does nothing. The figures from before the
+    // filter can already read "10% of visitors", so that text alone does not say the filtered load is through.
+    const refresh = screen.getByRole('button', { name: 'Refresh statistics' });
+    expect(refresh).toBeDisabled();
     await waitFor(() => expect(getStats).toHaveBeenLastCalledWith('p1', { ...rangeDays('30d'), country: 'DE' }));
+    await waitFor(() => expect(refresh).toBeEnabled());
     await waitFor(() => expect(screen.getByRole('group', { name: 'Goals' })).toHaveTextContent('10% of visitors'));
     // Two submissions from before the breakdown: in no filter, so no rate — and the card says what is missing.
     getStats.mockImplementation(async () => stats({ breakdown: bd({ since: '2026-10-01', goals: 2 }) }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh statistics' }));
+    fireEvent.click(refresh);
     await waitFor(() => expect(screen.getByRole('group', { name: 'Goals' })).toHaveTextContent('+2 not broken down'));
     expect(screen.getByRole('group', { name: 'Goals' })).not.toHaveTextContent('of visitors');
     expect(within(screen.getByRole('region', { name: 'Goals' })).getByText(/2 form submissions in this period are not broken down by device or country \(recorded before Thu, 1 Oct 2026\)/)).toBeInTheDocument();

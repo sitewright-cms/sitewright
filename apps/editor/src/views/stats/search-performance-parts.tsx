@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { SearchPerformanceDay, SearchPerformanceFigures, SearchPerformanceList, SearchPerformanceRow, WebmasterService } from '@sitewright/schema';
 import { Skeleton } from '../ui/Skeleton';
@@ -58,9 +58,7 @@ export function Figures({ totals, before }: { totals: SearchPerformanceFigures; 
  * scale, as Search Console does).
  */
 export function SearchChart({ daily, every = 'day' }: { daily: SearchPerformanceDay[]; every?: 'day' | 'week' }) {
-  const tip = useChartTip();
-  const { hide } = tip;
-  useEffect(() => hide(), [daily, hide]);
+  const tip = useChartTip(daily);
   const W = 720;
   const H = 160;
   const maxImpr = Math.max(1, ...daily.map((d) => d.impressions));

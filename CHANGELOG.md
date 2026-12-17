@@ -9,6 +9,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.93.1] — 2026-12-17
+
 ### Fixed
 
 - **The publish status follows the deploys to every target.** For a site served elsewhere (FTP, SFTP, git) it compared
@@ -7583,7 +7585,9 @@ First tagged release + the production-readiness work.
   retired).
 - **Slow-loris mitigation** — a request-receive timeout on the HTTP server.
 
-[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.92.0...HEAD
+[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.93.1...HEAD
+[0.93.1]: https://github.com/sitewright-cms/sitewright/compare/v0.93.0...v0.93.1
+[0.93.0]: https://github.com/sitewright-cms/sitewright/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/sitewright-cms/sitewright/compare/v0.91.4...v0.92.0
 [0.91.4]: https://github.com/sitewright-cms/sitewright/compare/v0.91.3...v0.91.4
 [0.91.3]: https://github.com/sitewright-cms/sitewright/compare/v0.91.2...v0.91.3

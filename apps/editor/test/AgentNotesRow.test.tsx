@@ -45,7 +45,8 @@ describe("the project's notes for agents", () => {
     fireEvent.click(saveButton());
     expect(await screen.findByText(/^Saved\./)).toBeInTheDocument();
     expect(api.putAgentNotes).toHaveBeenCalledWith('p1', { text: 'Prices include VAT.' }, null);
-    expect(hasUnsavedWork()).toBe(false);
+    // Waited for: React releases it in an effect, a moment after the message is on screen.
+    await waitFor(() => expect(hasUnsavedWork()).toBe(false));
   });
 
   it('saves with the version it read, and a note written meanwhile is offered instead of overwritten', async () => {

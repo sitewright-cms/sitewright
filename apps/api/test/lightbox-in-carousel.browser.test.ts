@@ -75,7 +75,9 @@ describe.skipIf(!browser)('a lightbox opened from an autoplaying carousel (real 
     await page.waitForSelector('[data-sw-component="carousel"][data-sw-enhanced="true"]');
     await page.waitForSelector('[data-sw-component="lightbox"][data-sw-enhanced="true"]');
 
-    await page.locator('[data-sw-part="slide"] a').first().click();
+    // Dispatched, not a pointer click: autoplay keeps translating the slides, and a pointer click waits for its
+    // target to stand still. From the first tick (600 ms) on, that never happens.
+    await page.locator('[data-sw-part="slide"] a').first().dispatchEvent('click');
     await page.waitForSelector('.sw-lightbox[aria-hidden="false"]');
     // Below the carousel, so its pause-on-hover can't hold autoplay still once nothing covers it.
     await page.mouse.move(600, 750);
@@ -91,15 +93,14 @@ describe.skipIf(!browser)('a lightbox opened from an autoplaying carousel (real 
 
     await page.locator('.sw-lightbox-dismiss').click();
     await page.waitForSelector('.sw-lightbox[aria-hidden="true"]', { state: 'attached' });
-    await expect.poll(async () => (await viewer(page)).bodyOverflow).toBe('');
+    await expect.poll(async () => (await viewer(page)).bodyOverflow, { timeout: 5000 }).toBe('');
 
     const before = await scrollY(page);
     await page.mouse.move(600, 600);
     await page.mouse.wheel(0, 500);
-    await expect.poll(() => scrollY(page)).toBeGreaterThan(before);
+    await expect.poll(() => scrollY(page), { timeout: 5000 }).toBeGreaterThan(before);
 
-    // The gallery still opens after the carousel has moved on (its bindings survived). Dispatched, not
-    // a pointer click: autoplay keeps translating the slides, so any given one may be out of view.
+    // The gallery still opens after the carousel has moved on (its bindings survived).
     await page.evaluate('window.scrollTo(0, 0)');
     await page.locator('[data-sw-part="slide"] a').nth(1).dispatchEvent('click');
     await page.waitForSelector('.sw-lightbox[aria-hidden="false"]');

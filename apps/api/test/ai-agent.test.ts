@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AGENT_NOTES_ABOUT } from '@sitewright/schema';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -819,10 +819,13 @@ describe('POST /projects/:id/agent/messages (end-to-end)', () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     let running = 0;
+    let tenRunning!: () => void;
+    const allRunning = new Promise<void>((resolve) => (tenRunning = resolve));
     const blocking: AgentProvider = {
       model: 'test-model',
       async *runTurn(): AsyncIterable<AgentStreamEvent> {
         running += 1;
+        if (running === 10) tenRunning();
         await gate;
         yield { type: 'text_delta', text: 'ok' };
         yield { type: 'stop', reason: 'end_turn' };
@@ -840,7 +843,12 @@ describe('POST /projects/:id/agent/messages (end-to-end)', () => {
       const chat = () => rec.inject({ method: 'POST', url, cookies: { sw_session: cookie }, payload: { message: 'hi' } });
 
       const inFlight = Array.from({ length: 10 }, chat);
-      await vi.waitFor(() => expect(running).toBe(10));
+      // No deadline of its own: ten chats can take longer than a second to start on a busy machine. A chat that
+      // ends before the gate opens was refused, so report that instead of waiting for it.
+      const refused = Promise.race(inFlight).then((res) => {
+        throw new Error(`a chat ended while ${running} of 10 were running: ${res.statusCode} ${res.payload}`);
+      });
+      await Promise.race([allRunning, refused]);
       const eleventh = await chat();
       expect(eleventh.statusCode).toBe(429);
       release();

@@ -125,7 +125,7 @@ describe('PublishBar — deploy split button', () => {
   });
 
   it('CLEARS the deploy dot once that target has received the content — the reported bug', async () => {
-    // ★ The dot came from the project-wide `dirty`, which is derived from the LOCAL release record.
+    // ★ The dot came from the project-wide `dirty`, which was derived from the LOCAL release record.
     // A project deployed only over SFTP has no local release at all, so it stayed green with "changes
     // to deploy" FOREVER — seconds after a successful upload. Confirmed on a real instance: right
     // after a 255-file SFTP deploy the API still reported status "unpublished", dirty true.
@@ -134,7 +134,7 @@ describe('PublishBar — deploy split button', () => {
     publishStatus.mockResolvedValue({
       release: null, // remote-only: there is no local release, and there never will be
       url: '',
-      dirty: true, // the project-wide flag stays true — the button must no longer believe it
+      dirty: true, // the project-wide flag can be true for another target — the button must not believe it
       latestContentAt: '2026-01-01T00:00:00.000Z', // content is OLDER than the deploy
       localHosting: false,
     });
@@ -320,6 +320,23 @@ describe('PublishBar — deploy split button', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose a deploy target' }));
     const view = await screen.findByRole('menuitem', { name: 'View the live site' });
     expect(view).toHaveAttribute('href', '/sites/acme/');
+  });
+
+  it('View-live follows the build here, not another target that still waits', async () => {
+    const at = { ...release, publishedAt: '2026-01-02T00:00:00.000Z' };
+    listDeployTargets.mockResolvedValue({ items: [local, remote] });
+    publishStatus.mockResolvedValue({ release: at, url: '/sites/acme/', dirty: true, latestContentAt: '2026-01-01T00:00:00.000Z', localHosting: true });
+    const { unmount } = render(<PublishBar project={project} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a deploy target' }));
+    expect(await screen.findByRole('menuitem', { name: 'View the live site' })).toBeInTheDocument();
+    unmount();
+
+    publishStatus.mockResolvedValue({ release: at, url: '/sites/acme/', dirty: true, latestContentAt: '2026-01-03T00:00:00.000Z', localHosting: true });
+    render(<PublishBar project={project} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a deploy target' }));
+    await screen.findByRole('menuitem', { name: /Production/ });
+    await waitFor(() => expect(publishStatus).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('menuitem', { name: 'View the live site' })).toBeNull();
   });
 
   it('hides View-live when there is no local hosting target', async () => {

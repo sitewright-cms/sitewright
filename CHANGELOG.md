@@ -9,6 +9,17 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Fixed
+
+- **The publish status follows the deploys to every target.** For a site served elsewhere (FTP, SFTP, git) it compared
+  saved changes with the last build for Local Hosting. `get_publish_status` therefore told agents that the site was
+  unpublished or had changes to deploy right after a successful deploy, and the Scheduled list warned about changes
+  that were live already. A site whose only targets were never deployed no longer reads as published because of an old
+  build. API addition: `targets` on `GET /projects/:id/publish`, each with `lastDeployedAt` and `upToDate`. `dirty` is
+  true while at least one target lacks saved changes.
+- **A page saved while a deploy runs is no longer forgotten.** The target counted as up to date although the save came too
+  late for it, so neither the Deploy button nor the daily rebuild noticed. It now shows as a change to deploy.
+
 ## [0.93.0] — 2026-12-17
 
 ### Added

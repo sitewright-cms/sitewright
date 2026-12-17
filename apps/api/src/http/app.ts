@@ -131,6 +131,7 @@ import {
   escapeHtml,
 } from '@sitewright/blocks';
 import { previewChromeScripts } from '../publish/chrome-runtimes.js';
+import { deployState, isBehind } from '../publish/deploy-state.js';
 import { compileUtilityCss, brandToTailwindTheme } from '@sitewright/tailwind';
 import {
   storeOriginal,
@@ -9973,6 +9974,9 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     outDir: string,
     buildOpts: { minify?: boolean; signal?: AbortSignal; stats?: boolean; demo?: boolean; liveFeeds?: boolean; audit?: boolean },
   ): Promise<ReleaseManifest> {
+    // The build's time is when it READS the content: a page saved after that is not in it, and has to count as
+    // newer than this release and than the targets it is deployed to.
+    const publishedAt = new Date().toISOString();
     const { bundle, media, captcha, snippets, globalTemplates } = await assembleBuildInputs(ctx, project);
     // The switched-on search engines' tags: on every build, since a search engine that finds its tag gone (the next
     // deploy) drops the verification. Read from the database only — never a request to Google or Bing here.
@@ -9991,7 +9995,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     const manifest = await buildRunner.run({
       outDir,
       bundle,
-      publishedAt: new Date().toISOString(),
+      publishedAt,
       media,
       ...(opts.publicUrl ? { publicBaseUrl: opts.publicUrl } : {}),
       ...(captcha ? { captcha } : {}),
@@ -10067,11 +10071,12 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
   async function hostingState(
     ctx: ProjectContext,
     project: { id: string; slug: string },
-  ): Promise<{ local?: DeployTarget; deployTargets: number; url: string | null; previewUrl: string | null; searchHidden: boolean }> {
+  ): Promise<{ local?: DeployTarget; targets: DeployTarget[]; deployTargets: number; url: string | null; previewUrl: string | null; searchHidden: boolean }> {
     const targets = (await contentRepo.list(ctx, 'deploy_target')) as DeployTarget[];
     const local = targets.find((t) => t.protocol === 'local');
     return {
       local,
+      targets,
       deployTargets: targets.length,
       url: local ? servedSiteUrl(project.slug) : null,
       previewUrl: draftPreviewBase(project.id),
@@ -10170,11 +10175,11 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     // live instance, where all four client sites are locally hosted.
     const localTarget = await findLocalTarget(ctx);
     if (localTarget) {
-      await recordDeployed(contentRepo, ctx, localTarget);
+      await recordDeployed(contentRepo, ctx, localTarget, release.publishedAt);
       // As after a remote deploy: a search engine removal that waited for a build without its tag.
       void siteRegistrar.deployed(project.id);
     }
-    return { release, hosting };
+    return release;
   }
 
   // ---- Scheduled publishing (see schedule/scheduler.ts) ----
@@ -10248,8 +10253,7 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
     const never = targets.find((t) => !t.lastDeployedAt);
     if (never) return `Not rebuilt: “${never.name}” has never been deployed. Deploy it once, and the daily rebuild carries on.`;
     const latest = await contentRepo.latestContentUpdate(ctx);
-    const behind = latest === null ? undefined : targets.find((t) => Date.parse(t.lastDeployedAt!) < latest.getTime());
-    return behind ? 'Not rebuilt: there are saved changes not deployed yet. Deploy them, and the daily rebuild carries on.' : null;
+    return targets.some((t) => isBehind(t.lastDeployedAt, latest)) ? 'Not rebuilt: there are saved changes not deployed yet. Deploy them, and the daily rebuild carries on.' : null;
   }
 
   /** Forgets a project's draft preview build (set where the draft preview lives, below; a no-op without one). */
@@ -10302,6 +10306,40 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
   opts.onScheduleParts?.({ indexer: elementIndexer, failureMails: scheduleFailureMails });
 
   // ---- Publishing (build a static site + serve it) ----
+  /**
+   * Where the project stands, as the publish routes answer it. `status` is the headline an agent acts on: UNPUBLISHED
+   * while nothing serves the site, however often it was built (see {@link hostingState}). `dirty` drives the "changes
+   * to deploy" hints and asks the deploy targets, not the build: a site deployed over SFTP or git has no build here, so
+   * it read as out of date seconds after a successful deploy. `release` is the last build for Local Hosting.
+   */
+  async function publishStatus(ctx: ProjectContext, project: { id: string; slug: string }, release: ReleaseManifest | null) {
+    const hosting = await hostingState(ctx, project);
+    const latest = await contentRepo.latestContentUpdate(ctx);
+    const { published, dirty, targets } = deployState(hosting.targets, release, latest);
+    const reason =
+      hosting.deployTargets === 0
+        ? 'this project has no deploy target, so nothing serves it — there is no live URL. Add one (Local Hosting, FTP/SFTP or Git) to put it online; until then use previewUrl to view it.'
+        : published
+          ? undefined
+          : 'no deploy target has the site yet: it was never deployed, or the target was set up anew since. Deploy it to put it online; until then use previewUrl to view it.';
+    return {
+      status: published ? ('published' as const) : ('unpublished' as const),
+      release,
+      url: hosting.url,
+      previewUrl: hosting.previewUrl,
+      dirty,
+      // The editor asks the same question about the one target its Deploy button goes to.
+      latestContentAt: latest === null ? null : latest.toISOString(),
+      targets,
+      // A `local` deploy target exists, so the site is (or can be) served at /sites/.
+      localHosting: !!hosting.local,
+      // Present only when true: search engines are asked not to index `url` (see hostingState).
+      ...(hosting.searchHidden ? { searchHidden: true } : {}),
+      deployTargets: hosting.deployTargets,
+      ...(reason ? { reason } : {}),
+    };
+  }
+
   if (publishStore) {
     const store = publishStore;
     // Build/rebuild the project's static site from the current DB content.
@@ -10318,27 +10356,15 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
         }
         activePublishes.add(project.id);
         try {
-          const { release, hosting } = await publishLocalSite(ctx, project, store);
+          const release = await publishLocalSite(ctx, project, store);
 
           // ★ RETENTION IS THE SWEEP'S JOB, NOT THIS ROUTE'S. A build for a project with no Local
           // Hosting target serves nothing, but deleting it HERE would punish the ordinary sequence
           // "publish, then turn on hosting": the bytes would be gone seconds before they were wanted,
           // and the author would have to publish twice for no reason they could see. The hourly sweep
           // removes it instead, which bounds the disk just as well and leaves that window open.
-          // Just published → nothing newer than this release, so the site is not dirty.
-          return reply.send({
-            status: hosting.deployTargets === 0 ? 'unpublished' : 'published',
-            release,
-            url: hosting.url,
-            previewUrl: hosting.previewUrl,
-            dirty: false,
-            localHosting: !!hosting.local,
-            ...(hosting.searchHidden ? { searchHidden: true } : {}),
-            deployTargets: hosting.deployTargets,
-            ...(hosting.deployTargets === 0
-              ? { reason: 'built, but this project has no deploy target — nothing serves it yet. Add one (Local Hosting, FTP/SFTP or Git) to put it online; until then use previewUrl to view it.' }
-              : {}),
-          });
+          // Read again: the build has just been recorded on the Local Hosting target. Another target may still wait.
+          return reply.send(await publishStatus(ctx, project, release));
         } catch (err) {
           // Author-correctable: a bad route graph (PublishError) or a bad json_data URL (JsonDataError).
           if (err instanceof PublishError || err instanceof JsonDataError) {
@@ -10356,36 +10382,8 @@ export async function createApp(opts: AppOptions): Promise<FastifyInstance> {
       async (req, reply) => {
         const { ctx, project } = await resolveProject(req, 'content:read');
         const release = await releasesRepo.get(project.id, () => store.readRelease(project.slug));
-        // Dirty = there is publishable content AND it changed since the last release (or there is
-        // no release yet). Drives the editor's "changes to deploy" hint.
-        const latest = await contentRepo.latestContentUpdate(ctx);
-        const dirty =
-          latest !== null && (release === null || latest.getTime() > Date.parse(release.publishedAt));
-        // ★ `dirty` above answers "is the LOCAL build behind?" — which is not the question the Deploy
-        // button asks. A project deployed only over SFTP has no local release at all, so it read as
-        // dirty forever, seconds after a successful upload. Hand the client the raw timestamp so it can
-        // ask the honest, per-DESTINATION question against each target's `lastDeployedAt`.
-        const latestContentAt = latest === null ? null : latest.toISOString();
-        // `localHosting` = a `local` deploy target exists, so the site is (or can be) served at /sites/.
-        // `status` is the headline an agent should act on: with NO deploy target the project is UNPUBLISHED
-        // no matter how many releases were built, because nothing serves them. See hostingState().
-        const hosting = await hostingState(ctx, project);
-        return reply.send({
-          status: hosting.deployTargets === 0 || !release ? 'unpublished' : 'published',
-          release,
-          url: hosting.url,
-          previewUrl: hosting.previewUrl,
-          dirty,
-          latestContentAt,
-          localHosting: !!hosting.local,
-          // Present only when true: search engines are asked not to index `url` (see hostingState).
-          ...(hosting.searchHidden ? { searchHidden: true } : {}),
-          deployTargets: hosting.deployTargets,
-          ...(hosting.deployTargets === 0
-            ? { reason: 'this project has no deploy target, so nothing serves it — there is no live URL. Add one (Local Hosting, FTP/SFTP or Git) to put it online; until then use previewUrl to view it.' }
-            : {}),
-          ...(hosting.local?.previewToken ? { previewToken: hosting.local.previewToken } : {}),
-        });
+        const previewToken = (await findLocalTarget(ctx))?.previewToken;
+        return reply.send({ ...(await publishStatus(ctx, project, release)), ...(previewToken ? { previewToken } : {}) });
       },
     );
 

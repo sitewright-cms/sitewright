@@ -378,10 +378,8 @@ export function PublishBar({
   /**
    * Is THIS target behind the current content?
    *
-   * ★ The button used to read the project-wide `dirty`, which is derived from the LOCAL release
-   * record. A project deployed only over SFTP has no local release at all, so it stayed green with
-   * "changes to deploy" forever — seconds after a successful upload. "Are there changes to deploy?"
-   * only has an answer relative to a DESTINATION.
+   * ★ Not the project-wide `dirty`: that one is true while ANY target waits, and this button deploys to one.
+   * "Are there changes to deploy?" only has an answer relative to a DESTINATION.
    */
   const targetStale = useCallback(
     (t: DeployTargetView | null): boolean => {
@@ -396,9 +394,9 @@ export function PublishBar({
   /** What the split button shows: is the target it would deploy to behind? */
   const primaryStale = targetStale(defaultTarget);
 
-  const published = release !== null;
-  // "View live" opens the served site; shown only when local hosting is configured + published + clean.
-  const showView = published && !dirty && localHosting && !!url;
+  // "View live" opens the site this platform serves, so it asks about the build here, not about a webspace that waits.
+  const localCurrent = release !== null && (latestContentAt ? Date.parse(latestContentAt) <= Date.parse(release.publishedAt) : !dirty);
+  const showView = localCurrent && localHosting && !!url;
   const viewUrl = url ? withPreviewToken(url, previewToken) : url;
   // `whitespace-nowrap`: same reason as the agent pill above it — these live in a shrinking header
   // row, and a two-word label ("View live") that wraps turns a button into a two-line box.

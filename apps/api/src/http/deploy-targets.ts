@@ -350,12 +350,15 @@ export function sameDeployedSite(a: DeployTarget, b: DeployTarget): boolean {
  * started from): an edit saved while the deploy ran (a demo copy switched on or off, say) would otherwise be
  * silently undone. When that edit changed which site the target gets, this deploy did not ship it, so nothing is
  * stamped and the editor keeps showing changes to deploy. A target deleted meanwhile is left deleted.
+ *
+ * ★ `builtAt` is when the deployed build read the content (`release.publishedAt`), not when the upload ended: a page
+ * saved in between was not shipped, and would otherwise never be reported as waiting.
  */
 export async function recordDeployed(
   contentRepo: DeployTargetDeps['contentRepo'],
   ctx: Parameters<DeployTargetDeps['contentRepo']['put']>[0],
   target: DeployTarget,
-  now: () => string = () => new Date().toISOString(),
+  builtAt: string,
 ): Promise<void> {
   let stored: DeployTarget | undefined;
   try {
@@ -364,7 +367,7 @@ export async function recordDeployed(
     return;
   }
   if (!stored || !sameDeployedSite(stored, target)) return;
-  await contentRepo.put(ctx, 'deploy_target', target.id, { ...stored, lastDeployedAt: now() });
+  await contentRepo.put(ctx, 'deploy_target', target.id, { ...stored, lastDeployedAt: builtAt });
 }
 
 /**
@@ -479,7 +482,7 @@ export async function deployRemoteTarget(
         log.error({ errMsg: err instanceof Error ? err.message : String(err) }, 'saving the deployed price lists failed');
       });
     }
-    await recordDeployed(contentRepo, ctx, target).catch((err: unknown) => {
+    await recordDeployed(contentRepo, ctx, target, built.release.publishedAt).catch((err: unknown) => {
       log.error({ errMsg: err instanceof Error ? err.message : String(err) }, 'recording the deploy failed');
     });
     // The manifest goes back as a publish's does: for a shop it names the price lists checkout
@@ -1016,7 +1019,7 @@ export function registerDeployTargetRoutes(app: FastifyInstance, deps: DeployTar
                   app.log.error({ errMsg: err instanceof Error ? err.message : String(err) }, 'saving the deployed price lists failed');
                 });
               }
-              await recordDeployed(contentRepo, ctx, target);
+              await recordDeployed(contentRepo, ctx, target, built.release.publishedAt);
             },
           );
         } finally {

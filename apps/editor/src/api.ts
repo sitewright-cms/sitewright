@@ -2338,7 +2338,7 @@ export const api = {
   publish: (projectId: string) =>
     request<{ release: Release; url: string | null; dirty: boolean }>('POST', `/projects/${projectId}/publish`),
   publishStatus: (projectId: string) =>
-    // `dirty` = unpublished content changes; `localHosting` = a Local Hosting deploy target exists;
+    // `dirty` = some deploy target lacks saved changes; `localHosting` = a Local Hosting deploy target exists;
     // `previewToken` = that target's soft preview-token gate (the View-live link carries it).
     // `url` is NULL unless this app is the thing serving the site (Local Hosting) — a remote FTP/SFTP/Git
     // target uploads to an origin we can't name, and with no target at all nothing serves it. `previewUrl`

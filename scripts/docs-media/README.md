@@ -49,7 +49,7 @@ never a real instance: no real projects, branding or people.
 
    - **How it works:** history no API can create goes straight into the slot's database through `docker exec`.
    - **Only on a capture slot:** every script but `upload.mjs` checks `CAPTURE_BASE` through `lib.mjs`. It must be
-     `http://dind.local:<2005–2010>` (`SW_E2E_HOST` and the `SW_E2E_PORT_*` range apply), and that port must be
+     `http://dind.local:<2005–2009>` (`SW_E2E_HOST` and the `SW_E2E_PORT_*` range apply), and that port must be
      published by the slot's own container, `sitewright-api-<port>`, where the SQL runs. Anything else is refused.
    - **Name the sections:** there is no "all", because filming has to happen between some of them.
    - **Order matters:**

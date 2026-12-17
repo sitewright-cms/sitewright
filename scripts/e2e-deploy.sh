@@ -2,7 +2,7 @@
 #
 # e2e-deploy.sh — deploy SiteWright to an ISOLATED DinD slot for parallel E2E.
 #
-# Each `up` claims a unique host port (2005–2010 by default), a uniquely named
+# Each `up` claims a unique host port (2005–2009 by default), a uniquely named
 # container (sitewright-api-<port>), a unique image tag (sitewright-api:e2e-<port>),
 # and a unique deploy dir (/tmp/sw-deploy-<port>) — so N agents / git worktrees can
 # deploy and run the serial Playwright suites CONCURRENTLY without colliding on the
@@ -20,7 +20,7 @@
 #   up   [--no-build] [--no-editor] [--image <ref>]   claim a slot; export its coordinates
 #   down (--port <p> | --container <name> | --all)    tear down slot(s); never touches bare `sitewright-api`
 #   list                                              show e2e slots + reserved ports
-#   free                                              print the first advisory-free pool port
+#   free [<port>…]                                    print the first advisory-free pool port, skipping the given ones
 #   selftest [--image <ref>]                          prove isolation: 2 concurrent slots, distinct ports, clean teardown
 #
 # Flags:
@@ -331,7 +331,9 @@ cmd_list() {
 
 cmd_free() {
   need docker
-  sw_e2e_first_free || die "no advisory-free slot in ${SW_E2E_PORT_MIN}-${SW_E2E_PORT_MAX}"
+  local p
+  for p in "$@"; do [[ "$p" =~ ^[1-9][0-9]*$ ]] || die "'free' takes port numbers to skip, got: $p"; done
+  sw_e2e_first_free "$@" || die "no advisory-free slot in ${SW_E2E_PORT_MIN}-${SW_E2E_PORT_MAX}"
 }
 
 # Spin up two slots, assert they land on DISTINCT ports and both pass /health while

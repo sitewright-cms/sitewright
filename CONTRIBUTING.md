@@ -18,7 +18,7 @@ enforced, not aspirational.
   just ad-hoc tests.
 - **E2E** — every user-facing flow is covered (Playwright). Run E2E in the local
   Docker-in-Docker environment on an **isolated per-agent slot** via
-  [`scripts/e2e-deploy.sh`](scripts/e2e-deploy.sh) (ports `2005–2010`), never by hand
+  [`scripts/e2e-deploy.sh`](scripts/e2e-deploy.sh) (ports `2005–2009`), never by hand
   against the shared `2003` container — see _Parallel / multi-agent work_ below.
   These suites are deliberately outside CI (serial, shared host), which means nothing
   notices when they rot — the browser suite once sat at **zero passing** because the
@@ -46,7 +46,7 @@ colliding, two rules are **mandatory**:
 2. **One DinD E2E slot per task.** The Playwright suites are serial and mutate global
    instance settings, so they must each own a dedicated container. Use
    [`scripts/e2e-deploy.sh`](scripts/e2e-deploy.sh), which atomically claims a free port in
-   `2005–2010` with a per-slot container/image/deploy-dir — `2000–2004` stay reserved for
+   `2005–2009` with a per-slot container/image/deploy-dir — `2000–2004` stay reserved for
    dev/preview, and the script never touches the shared `sitewright-api` container:
 
    ```bash

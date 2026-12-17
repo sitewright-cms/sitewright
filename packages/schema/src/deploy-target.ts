@@ -208,6 +208,8 @@ export const DeployTargetSchema = z
      * customer's SFTP server is current. The editor's Deploy button previously derived that hint from
      * the LOCAL release record alone, so a project deployed only over SFTP — the whole FTP/SFTP/rsync
      * audience — read as "unpublished" with changes pending FOREVER, seconds after a successful upload.
+     *
+     * The moment the deployed build READ the content, so a page saved during the deploy counts as waiting.
      */
     lastDeployedAt: z.string().datetime().optional(),
     rsyncDelete: z.boolean().optional(),

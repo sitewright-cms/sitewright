@@ -1944,7 +1944,7 @@ export function createSitewrightMcpServer(client: SitewrightClient, holder: Scop
     'get_publish_status',
     {
       description:
-        'Read where this project stands. `status` is the headline: "unpublished" whenever no deploy target is configured, because nothing serves the build. `url` is set ONLY for Local Hosting (null for FTP/SFTP/Git). NEVER report a project as live from a `url` alone: check `status`. `searchHidden: true` = search engines are asked not to index `url`; say so if asked about search visibility. To SEE the site use `previewUrl`, a signed draft preview that needs no login.',
+        'Read where this project stands. `status` is the headline: "unpublished" while no deploy target has the site (`reason` says why). `targets` lists when each was last deployed and whether it is `upToDate`; `dirty: true` = at least one lacks saved changes. `release` is only the last build for Local Hosting. `url` is set ONLY for Local Hosting (null for FTP/SFTP/Git). NEVER report a project as live from a `url` alone: check `status`. `searchHidden: true` = search engines are asked not to index `url`; say so if asked about search visibility. To SEE the site use `previewUrl`, a signed draft preview that needs no login.',
     },
     gate(null, () => client.publishStatus()),
   );

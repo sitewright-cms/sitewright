@@ -298,26 +298,26 @@ describe('recording a finished deploy', () => {
     return { put, get, repo: { put, get } as unknown as Parameters<typeof recordDeployed>[0] };
   };
   const ctx = {} as Parameters<typeof recordDeployed>[1];
-  const now = () => '2026-11-27T12:00:00.000Z';
+  const builtAt = '2026-11-27T12:00:00.000Z';
 
   it('stamps the record stored NOW, keeping an edit saved while the deploy ran', async () => {
     const r = repo({ ...base, name: 'Renamed meanwhile' });
-    await recordDeployed(r.repo, ctx, base, now);
-    expect(r.put).toHaveBeenCalledWith(ctx, 'deploy_target', 't1', { ...base, name: 'Renamed meanwhile', lastDeployedAt: now() });
+    await recordDeployed(r.repo, ctx, base, builtAt);
+    expect(r.put).toHaveBeenCalledWith(ctx, 'deploy_target', 't1', { ...base, name: 'Renamed meanwhile', lastDeployedAt: builtAt });
   });
 
   it('stamps nothing when the target was switched to another site meanwhile (this deploy did not ship it)', async () => {
     const toggled = repo({ ...base, demo: true });
-    await recordDeployed(toggled.repo, ctx, base, now);
+    await recordDeployed(toggled.repo, ctx, base, builtAt);
     expect(toggled.put).not.toHaveBeenCalled();
     const moved = repo({ ...base, remoteDir: '/elsewhere' });
-    await recordDeployed(moved.repo, ctx, base, now);
+    await recordDeployed(moved.repo, ctx, base, builtAt);
     expect(moved.put).not.toHaveBeenCalled();
   });
 
   it('leaves a target deleted meanwhile deleted', async () => {
     const gone = repo(undefined);
-    await recordDeployed(gone.repo, ctx, base, now);
+    await recordDeployed(gone.repo, ctx, base, builtAt);
     expect(gone.put).not.toHaveBeenCalled();
   });
 });

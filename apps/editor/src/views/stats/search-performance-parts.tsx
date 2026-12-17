@@ -150,6 +150,7 @@ export function TopTable({
   onOpen,
   empty = 'Nothing in this period yet.',
   note,
+  rest,
   heading,
 }: {
   title: string;
@@ -160,6 +161,8 @@ export function TopTable({
   onOpen: (key: string, from: HTMLElement) => void;
   empty?: string;
   note?: string;
+  /** What the list leaves out, as a last row: it stays there however the list is sorted. */
+  rest?: { label: string; clicks: number; impressions: number };
   heading?: 'h3' | 'h4';
 }) {
   const [limit, setLimit] = useState(ROWS_SHOWN);
@@ -228,6 +231,19 @@ export function TopTable({
               );
             })}
           </tbody>
+          {rest && (
+            <tfoot>
+              <tr className="border-t border-slate-300 text-slate-600 dark:border-white/20 dark:text-slate-300">
+                <th scope="row" className="py-1.5 pr-2 text-left font-normal italic">
+                  {rest.label}
+                </th>
+                <td className="py-1.5 text-right font-semibold tabular-nums">{fmt(rest.clicks)}</td>
+                <td className="py-1.5 text-right tabular-nums">{fmt(rest.impressions)}</td>
+                <td className="py-1.5 text-right tabular-nums max-sm:hidden">{percent(rest.impressions >= rest.clicks && rest.impressions > 0 ? rest.clicks / rest.impressions : null)}</td>
+                <td className="py-1.5 text-right tabular-nums max-sm:hidden">{position(null)}</td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       )}
       {(rows.length > ROWS_SHOWN || more) && (

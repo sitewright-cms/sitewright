@@ -38,7 +38,8 @@ up to the 250 most clicked.
 Two things to know when reading the lists:
 
 - **A page's searches can add up to less than the page.** Google leaves out searches that only a few people made, to protect
-  their privacy. The view says how much of the page's clicks and impressions the listed ones bring.
+  their privacy. Often those are the searches that brought the clicks, so every search listed can show 0 clicks on a page
+  that has some. The last row, "Searches Google does not name", adds up what is missing.
 - **A search's pages can add up to more than the search.** When two pages show up for one search, each counts. Several pages
   with impressions for the same search may be competing for it.
 

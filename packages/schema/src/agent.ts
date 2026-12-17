@@ -2329,7 +2329,8 @@ SEARCH PERFORMANCE (get_search_performance) — from Google Search Console and B
 - \`page\` or \`query\` = a closer look at one page or one search, for the same days: \`totals\`, \`previous\`, \`trend\` (per day at
   Google, per week at Bing), \`list\`, and at Google \`countries\` (ISO codes, ZZ unknown) and \`devices\`. A \`null\` = the search
   engine does not give it, not zero.
-  - A page's \`list\` can add up to LESS than its \`totals\`: Google leaves out searches few people made. Say so.
+  - A page's \`list\` can add up to LESS than its \`totals\`: Google leaves out searches few people made,
+    often the ones that brought the clicks. Every listed search can have 0 clicks on a page that has some. Say so.
   - A search's \`list\` can add up to MORE: two pages shown for one search count twice. Several pages with impressions for one
     search may be competing for it.
   - Why a page lost visitors: compare \`totals\` with \`previous\`. Fewer impressions = shown less often; same impressions, worse

@@ -300,12 +300,13 @@ export function bingData(stats: { daily: readonly BingStat[]; queries: readonly 
 const isAddress = (key: string): boolean => /^(https?:\/\/|\/)/i.test(key);
 
 /**
- * Bing's numbers for one page or one search over the period `p`. `listed`: what Bing answered about it (the searches of the
- * page, or the pages of the search); `history`: every page's weeks, or every search's, which its own totals and weeks
+ * Bing's numbers for one page or one search over the period `p`. `answer`: what Bing answered about it (the searches of the
+ * page, or the pages of the search), null when it refused; `history`: every page's weeks, or every search's, which its own totals and weeks
  * come from, so they are the numbers the site's list shows. No period before: the weeks overlap its edge, so two
  * periods would share one.
  */
-export function bingDetails(listed: readonly BingStat[], history: readonly BingStat[], p: SearchPeriod, subject: SearchSubject): SearchDetailsData {
+export function bingDetails(answer: readonly BingStat[] | null, history: readonly BingStat[], p: SearchPeriod, subject: SearchSubject): SearchDetailsData {
+  const listed = answer ?? [];
   const inPeriod = (s: BingStat): boolean => s.date >= earliestWeek(p.start) && s.date <= p.end;
   const own = history.filter((s) => s.key === subject.key && inPeriod(s));
   // Bing lists the TOP pages and searches: one it left out there is what its own answer adds up to.
@@ -324,7 +325,7 @@ export function bingDetails(listed: readonly BingStat[], history: readonly BingS
     totals: totals ? { clicks: totals.clicks, impressions: totals.impressions, ctr: totals.ctr, position: totals.position } : figures(0, 0, 0, 0),
     previous: null,
     trend: { every: 'week', points: [...byWeek.values()].sort((a, b) => a.date.localeCompare(b.date)) },
-    list: listed.length > 0 && named.length === 0 ? null : bingTop(named, p.start, p.end),
+    list: answer === null || (listed.length > 0 && named.length === 0) ? null : bingTop(named, p.start, p.end),
     countries: null,
     devices: null,
   };

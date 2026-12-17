@@ -67,15 +67,24 @@ const countryLabel = (code: string): ReactNode => (
   </>
 );
 
+/**
+ * The clicks and impressions of the searches Google leaves out of a page's list; nothing when the list adds up. On a small
+ * site they are often ALL the clicks: without them the list reads as searches that bring nobody.
+ */
+function unnamedSearches({ by, service, totals, list }: SearchPerformanceDetails): { label: string; clicks: number; impressions: number } | undefined {
+  // A list cut at the most rows read leaves out searches Google does name, too.
+  if (by !== 'page' || service !== 'google' || !list || list.more) return undefined;
+  const clicks = Math.max(0, totals.clicks - list.rows.reduce((n, r) => n + r.clicks, 0));
+  const impressions = Math.max(0, totals.impressions - list.rows.reduce((n, r) => n + r.impressions, 0));
+  return clicks > 0 || impressions > 0 ? { label: 'Searches Google does not name', clicks, impressions } : undefined;
+}
+
 /** What the list leaves out or counts twice, so it is not read as the whole; nothing when it adds up. */
-function listNote({ by, service, totals, list }: SearchPerformanceDetails): string | undefined {
-  if (!list || list.rows.length === 0) return undefined;
-  if (by === 'query') return list.rows.length > 1 ? 'Each page counts on its own, so together they can have more impressions than the search.' : undefined;
-  if (service !== 'google' || list.more) return undefined;
-  const clicks = list.rows.reduce((n, r) => n + r.clicks, 0);
-  const impressions = list.rows.reduce((n, r) => n + r.impressions, 0);
-  if (clicks >= totals.clicks && impressions >= totals.impressions) return undefined;
-  return `Google leaves out searches that only a few people made, to protect their privacy. The ones listed bring ${fmt(clicks)} of the ${fmt(totals.clicks)} clicks and ${fmt(impressions)} of the ${fmt(totals.impressions)} impressions.`;
+function listNote(details: SearchPerformanceDetails): string | undefined {
+  if (details.by === 'query') return (details.list?.rows.length ?? 0) > 1 ? 'Each page counts on its own, so together they can have more impressions than the search.' : undefined;
+  return details.list?.rows.length && unnamedSearches(details)
+    ? 'Google does not name searches that only a few people made, to protect their privacy. The last row adds up their clicks and impressions.'
+    : undefined;
 }
 
 /**
@@ -171,10 +180,13 @@ export function SearchDetails({
                     onOpen={(opened, from) => onOpen({ by: isPage ? 'query' : 'page', key: opened }, from)}
                     empty={isPage && details.service === 'google' ? 'Google names none of these searches: each was made by only a few people.' : undefined}
                     note={listNote(details)}
+                    rest={unnamedSearches(details)}
                   />
                 ) : (
-                  <Panel title="Pages shown for this search" heading="h4">
-                    <p className="py-3 text-center text-sm text-slate-500 dark:text-slate-400">{ENGINE[details.service]} does not say which pages it showed.</p>
+                  <Panel title={isPage ? 'Searches that show this page' : 'Pages shown for this search'} heading="h4">
+                    <p className="py-3 text-center text-sm text-slate-500 dark:text-slate-400">
+                      {`${ENGINE[details.service]} does not say which ${isPage ? 'searches showed it' : 'pages it showed'}.`}
+                    </p>
                   </Panel>
                 )}
                 {(details.devices || details.countries) && (

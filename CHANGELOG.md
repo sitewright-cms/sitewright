@@ -19,6 +19,12 @@ The running version of an instance is reported at `GET /version` (baked into the
   true while at least one target lacks saved changes.
 - **A page saved while a deploy runs is no longer forgotten.** The target counted as up to date although the save came too
   late for it, so neither the Deploy button nor the daily rebuild noticed. It now shows as a change to deploy.
+- **Search performance: a closer look at a page or search works at Bing.** It always said "Bing could not be reached":
+  the address went to Bing in quotation marks, as in Microsoft's samples, and Bing refuses those. When Bing refuses a
+  single page, its clicks and impressions show all the same, without its searches.
+- **Search performance: the searches of a page add up.** Google does not name searches that only a few people made, and
+  often those brought the clicks, so a page with clicks could list only searches with 0. A last row now shows the clicks
+  and impressions of the searches Google does not name.
 
 ## [0.93.0] — 2026-12-17
 

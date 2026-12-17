@@ -218,7 +218,8 @@ export class SiteRegistrar {
       submitSitemap: (siteUrl, sitemapUrl) => bingSubmitSitemap(apiKey, siteUrl, sitemapUrl, io),
       searchData: async (siteUrl, period) => bingData(await this.bingStatsOf(apiKey, siteUrl, io), period),
       searchDetails: async (siteUrl, period, subject) => {
-        const [history, listed] = await Promise.all([this.bingStatsOf(apiKey, siteUrl, io), bingSubjectStats(apiKey, siteUrl, subject, io)]);
+        const refused = (how: { status: number; code?: number }): void => this.deps.log.warn({ siteUrl, by: subject.by, ...how }, 'search performance: Bing refused a page or search it was asked about');
+        const [history, listed] = await Promise.all([this.bingStatsOf(apiKey, siteUrl, io), bingSubjectStats(apiKey, siteUrl, subject, io, refused)]);
         return bingDetails(listed, subject.by === 'page' ? history.pages : history.queries, period, subject);
       },
       done: 'Verified in Bing Webmaster Tools',

@@ -212,11 +212,9 @@ export async function bingSearchStats(apiKey: string, siteUrl: string, io: Webma
   return { daily, queries, pages };
 }
 
-async function readStats(apiKey: string, method: string, siteUrl: string, io: WebmasterIo, keyField: 'Query' | null, subject?: Record<string, string>): Promise<BingStat[]> {
-  const r = await bingCall(apiKey, method, io, undefined, { siteUrl, ...subject });
+async function readStats(apiKey: string, method: string, siteUrl: string, io: WebmasterIo, keyField: 'Query' | null): Promise<BingStat[]> {
+  const r = await bingCall(apiKey, method, io, undefined, { siteUrl });
   if (!r.ok) {
-    // About one page or search, "not found" is an answer: Bing has nothing for it. (Reading the site's own says it when the SITE is missing.)
-    if (subject && errorCodeOf(r.json) === NOT_FOUND) return [];
     if (errorCodeOf(r.json) === NOT_FOUND) throw new WebmasterError(`${siteUrl} is not on the platform's Bing account: verify the site again`, 'unverified');
     bingFailure(r.status, r.json, apiKey);
   }
@@ -225,10 +223,22 @@ async function readStats(apiKey: string, method: string, siteUrl: string, io: We
 
 /**
  * The searches one page was shown for (`GetPageQueryStats`), or the pages shown for one search (`GetQueryPageStats`),
- * per week, with all the history Bing keeps.
- * ★ The page or search goes as a JSON string, as in Bing's own samples: its server reads a value that STARTS with a
- * quotation mark as JSON, and people do put searches in quotation marks.
+ * per week, with all the history Bing keeps. Null when Bing refuses this page or search: it does so for single pages
+ * it has just listed itself (`InvalidUrl`, or an answer with nothing in it), and its other numbers still stand.
+ * `onRefused` hears how, for the log: for every page alike, it is the request that is wrong.
+ *
+ * ★ The page or search goes as it is. Microsoft's samples put it in quotation marks (a JSON string), and Bing answers
+ * those with HTTP 400: every closer look at Bing failed that way in 0.93.0.
  */
-export function bingSubjectStats(apiKey: string, siteUrl: string, subject: { by: 'page' | 'query'; key: string }, io: WebmasterIo): Promise<BingStat[]> {
-  return readStats(apiKey, subject.by === 'page' ? 'GetPageQueryStats' : 'GetQueryPageStats', siteUrl, io, 'Query', { [subject.by]: JSON.stringify(subject.key) });
+export async function bingSubjectStats(apiKey: string, siteUrl: string, subject: { by: 'page' | 'query'; key: string }, io: WebmasterIo, onRefused?: (how: { status: number; code?: number }) => void): Promise<BingStat[] | null> {
+  const r = await bingCall(apiKey, subject.by === 'page' ? 'GetPageQueryStats' : 'GetQueryPageStats', io, undefined, { siteUrl, [subject.by]: subject.key });
+  if (r.ok) return stats(r.d, 'Query');
+  const code = errorCodeOf(r.json);
+  // "Not found" is an answer: Bing has nothing for it. (Reading the site's own numbers says it when the SITE is missing.)
+  if (code === NOT_FOUND) return [];
+  if (code === INVALID_URL || (r.status === 200 && r.json === undefined)) {
+    onRefused?.({ status: r.status, ...(code === undefined ? {} : { code }) });
+    return null;
+  }
+  return bingFailure(r.status, r.json, apiKey);
 }

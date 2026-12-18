@@ -9,6 +9,15 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Fixed
+
+- **The admin's animated background holds still on phones and tablets.** With a platform background set, the whole
+  editor was slow on them: each frame draws the shader across the screen and makes the browser re-blur every frosted
+  panel above it. Touch devices now show one still frame of it, as browsers that ask for reduced motion already did.
+  Touch laptops report their trackpad and keep the animation. The background picker's preview still moves.
+- **A chart's tooltip shows on the first hover after the chart loads.** On the statistics and search performance
+  charts and the world map, the first hover after the figures arrived could show nothing.
+
 ## [0.93.1] — 2026-12-17
 
 ### Fixed

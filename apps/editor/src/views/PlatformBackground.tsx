@@ -11,16 +11,30 @@ const DPR = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 
 const SPEED = 1;
 const INTENSITY = 0.5;
 
+/** Asked for less motion: one still frame. */
+export const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+/**
+ * A phone or tablet: nothing that hovers, a finger for a pointer. Not a width: an iPad in landscape is as wide
+ * as a laptop, and a narrow desktop window has a desktop's GPU. Touch laptops report their trackpad, so they
+ * keep the animation. Whether a tablet with a mouse attached stops matching depends on its browser; if it
+ * does, the background starts moving.
+ */
+export const TOUCH_DEVICE_QUERY = '(hover: none) and (pointer: coarse)';
+
 /**
  * The admin-set WebGL background behind the WHOLE editor SPA — mounted at the app root (in main.tsx), so
  * it also sits behind the login / register / force-password screens (which render before the app shell).
  * Fetches the (public, pre-auth) config from /auth/config; when set, paints a fixed full-viewport canvas
  * with the chosen shader preset and adds `sw-platform-bg` to <html> (which zeroes the static gradient so
- * the animation shows through). `auto` color slots track the user's light/dark choice live. Respects
- * `prefers-reduced-motion` (one static frame) and pauses on a hidden tab. Holds still in a browser that
- * draws in software as well (lib/render-mode.ts): a full-viewport shader every frame, under every glass
- * surface, is the heaviest thing such a machine could be asked to draw. No-op when WebGL is unavailable
- * or nothing is configured.
+ * the animation shows through). `auto` color slots track the user's light/dark choice live. Pauses on a
+ * hidden tab. Holds ONE still frame instead of animating when:
+ * - the user asked for less motion (`prefers-reduced-motion`);
+ * - the browser draws in software (lib/render-mode.ts): a full-viewport shader every frame, under every
+ *   glass surface, is the heaviest thing such a machine could be asked to draw;
+ * - it is a phone or tablet (`TOUCH_DEVICE_QUERY`). Every frame also makes the browser re-blur every frosted
+ *   surface above it, and on a phone or tablet that made the whole editor slow.
+ * The two media queries are followed while the editor is open. No-op when WebGL is unavailable or nothing is
+ * configured.
  */
 export function PlatformBackground() {
   const [config, setConfig] = useState<PlatformBg | null>(null);
@@ -54,8 +68,11 @@ export function PlatformBackground() {
     const ctx = cv.getContext('2d');
     if (!ctx) return;
 
-    // One static frame instead of an animation: asked for (reduced motion), or no GPU to draw it with.
-    const still = isSoftwareRendering() || !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches);
+    // One still frame instead of an animation: asked for (reduced motion), no GPU to draw it with, or a phone
+    // or tablet. The media queries can change while the editor is open (a trackpad attached, the setting flipped).
+    const queries = typeof window.matchMedia === 'function' ? [REDUCED_MOTION_QUERY, TOUCH_DEVICE_QUERY].map((q) => window.matchMedia(q)) : [];
+    const holdsStill = (): boolean => isSoftwareRendering() || queries.some((q) => q.matches);
+    let still = holdsStill();
     const angleRad = (config.angle * Math.PI) / 180;
     let palette = paletteFromSlots(config.colors, editorIsDark());
     let raf = 0;
@@ -82,6 +99,12 @@ export function PlatformBackground() {
     const start = () => { if (running || still) return; running = true; last = performance.now(); raf = requestAnimationFrame(frame); };
     const stop = () => { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; };
     const onVis = () => { if (document.hidden) stop(); else start(); };
+    const onMotionChange = () => {
+      still = holdsStill();
+      if (still) stop();
+      else if (!document.hidden) start();
+    };
+    for (const q of queries) q.addEventListener('change', onMotionChange);
 
     // `auto` slots re-resolve on a theme flip (and repaint immediately when paused/reduced).
     const mo = new MutationObserver(() => { palette = paletteFromSlots(config.colors, editorIsDark()); paint(); });
@@ -94,6 +117,7 @@ export function PlatformBackground() {
     if (!document.hidden) start(); // don't spin a RAF loop when mounted into an already-hidden tab
     return () => {
       stop();
+      for (const q of queries) q.removeEventListener('change', onMotionChange);
       mo.disconnect();
       ro?.disconnect();
       document.removeEventListener('visibilitychange', onVis);

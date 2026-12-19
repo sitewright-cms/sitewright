@@ -1,6 +1,6 @@
 # Payments (ADR + operator guide)
 
-**Status:** BUILT, on branch `feat/payments-foundation`. Off by default on every instance.
+**Status:** Shipped in v0.58.0. Off by default on every instance.
 
 Processed payments for the shop, with the transaction **owned and recorded by the platform** — the
 same relationship it already has with contact forms. A payment gateway is a **database record**, not

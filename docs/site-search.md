@@ -1,6 +1,6 @@
 # Site search (ADR + implementation plan)
 
-**Status:** BUILT (Phases 1–4), on branch `feat/site-search`.
+**Status:** Shipped in v0.21.0 (Phases 1–4).
 
 | phase | what | where |
 |---|---|---|

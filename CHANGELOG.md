@@ -9,6 +9,8 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+## [0.94.0] — 2026-12-19
+
 ### Fixed
 
 - **The admin's animated background holds still on phones and tablets.** With a platform background set, the whole
@@ -17,6 +19,9 @@ The running version of an instance is reported at `GET /version` (baked into the
   Touch laptops report their trackpad and keep the animation. The background picker's preview still moves.
 - **A chart's tooltip shows on the first hover after the chart loads.** On the statistics and search performance
   charts and the world map, the first hover after the figures arrived could show nothing.
+- **The WAF measurement and the E2E test slots work on a Docker host that exposes only a narrow port range.** Test
+  slots now use ports 2005–2009. `scripts/waf/run.sh` takes both of its ports from that pool (`--direct-port` picks
+  the second) instead of adding 1000 to the first, which such a host cannot reach.
 
 ## [0.93.1] — 2026-12-17
 
@@ -7594,7 +7599,8 @@ First tagged release + the production-readiness work.
   retired).
 - **Slow-loris mitigation** — a request-receive timeout on the HTTP server.
 
-[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.93.1...HEAD
+[Unreleased]: https://github.com/sitewright-cms/sitewright/compare/v0.94.0...HEAD
+[0.94.0]: https://github.com/sitewright-cms/sitewright/compare/v0.93.1...v0.94.0
 [0.93.1]: https://github.com/sitewright-cms/sitewright/compare/v0.93.0...v0.93.1
 [0.93.0]: https://github.com/sitewright-cms/sitewright/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/sitewright-cms/sitewright/compare/v0.91.4...v0.92.0

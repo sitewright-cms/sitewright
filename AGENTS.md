@@ -36,6 +36,16 @@ pnpm contract:update    # after changing MCP tool names/inputs
 - If E2E fails, run the same specs on `origin/main` before blaming your change.
 - CI tests the merge with `main`, so a red `main` makes every PR red.
 
+## Plan
+
+[PLAN.md](PLAN.md) is the project's checklist: one short step per line (`- [ ] step`), under `##` milestone headings.
+Every coding agent keeps it current:
+
+- Read it at the start of a task.
+- Tick a step (`- [x]`) as soon as it is done, in the same change that does the work.
+- Add a step as soon as new work comes up: a follow-up, a decision still to make, something found along the way.
+- If a step also stands in a doc's checklist (such as `docs/compatibility.md`), tick it in both.
+
 ## Conventions
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md): plan, TDD, code and security review, green CI, one worktree per

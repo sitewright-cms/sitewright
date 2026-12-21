@@ -49,7 +49,7 @@
     "otplib": "^13.6.0",
     "playwright-core": "1.65.2",
     "secure-json-parse": "^4",
-    "ssh2-sftp-client": "^12",
+    "ssh2-sftp-client": "^13",
     "terser": "^5.51.4",
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1",

@@ -37,7 +37,7 @@
     "vanilla-calendar-pro": "3.4.2"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65",
+    "@playwright/test": "^1.66",
     "@tailwindcss/vite": "^4",
     "@testing-library/jest-dom": "^8.0",
     "@testing-library/react": "^16.3",
@@ -48,7 +48,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
     "daisyui": "~5.8",
-    "jsdom": "^31.0",
+    "jsdom": "^31.3",
     "otplib": "^13.6.0",
     "tailwindcss": "^4",
     "typescript": "^5.7.2",

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, cleanup, act } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
 import type { ImageMap, ImageMapObject } from '@sitewright/schema';
@@ -423,6 +423,16 @@ describe('TooltipBuilder', () => {
 });
 
 describe('Canvas', () => {
+  // A dispatched event starts no real pointer, so capturing it throws NotFoundError (jsdom 31.3 on, and
+  // every browser). A user's own pointer is always active here.
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'setPointerCapture').mockImplementation(() => {});
+    vi.spyOn(Element.prototype, 'releasePointerCapture').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const CANVAS_W = 800;
   const CANVAS_H = 600;
 
@@ -469,10 +479,9 @@ describe('Canvas', () => {
   /**
    * Dispatch a pointer event.
    *
-   * jsdom implements no PointerEvent, and fireEvent.pointerDown silently drops clientX/clientY when
-   * it can't construct one — which lands every click at NaN and makes a drawing test assert nothing.
-   * A MouseEvent of the same type carries the coordinates, and React reads them off the native event
-   * exactly the same way.
+   * fireEvent.pointerDown silently drops clientX/clientY when it can't construct a PointerEvent —
+   * which lands every click at NaN and makes a drawing test assert nothing. A MouseEvent of the same
+   * type carries the coordinates, and React reads them off the native event exactly the same way.
    */
   function pointer(el: Element, type: 'pointerdown' | 'pointermove' | 'pointerup', init: MouseEventInit = {}) {
     // Handed to fireEvent rather than dispatched directly, so the resulting state update is wrapped

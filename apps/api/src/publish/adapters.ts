@@ -452,7 +452,7 @@ class SftpTransport implements DeployTransport {
     };
     // SSH transport compression: HTML/CSS/JS deploys are highly compressible, so this alone cuts a
     // text-heavy site's on-the-wire bytes several-fold; it falls back gracefully if the server
-    // declines. Not surfaced in @types/ssh2-sftp-client's ConnectOptions, but ssh2 reads it.
+    // declines. The cast keeps this independent of the client's own option types; ssh2 reads it.
     (opts as { compress?: boolean }).compress = true;
     this.client = await connectSftpWithRetry(this.client, () => new SftpClientImpl(), opts);
   }

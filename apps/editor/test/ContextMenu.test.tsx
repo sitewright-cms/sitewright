@@ -31,13 +31,12 @@ function open(at = { x: 120, y: 240 }) {
 }
 
 /**
- * Declare a DESKTOP pointer for hover-to-open. jsdom's `matchMedia` answers `false` to every query,
- * including `(hover: hover)`, so without this the component correctly reads the environment as
- * touch-like and hover does nothing — the test would fail for a reason that never reaches a user.
+ * Declare the pointer hover-to-open reads. Never left to jsdom, whose own answer changed: `matchMedia`
+ * said `false` to every query (a touch screen) until 31.3, which answers as a desktop with a mouse.
  */
-function withHoveringPointer() {
+function withPointer(hovers: boolean) {
   vi.stubGlobal('matchMedia', (q: string) => ({
-    matches: q.includes('hover: hover'),
+    matches: hovers && q.includes('hover: hover'),
     media: q,
     addListener() {},
     removeListener() {},
@@ -161,7 +160,7 @@ describe('ContextMenu', () => {
   });
 
   it('★ opens the submenu on HOVER, and keeps it open while the pointer travels to it', () => {
-    withHoveringPointer();
+    withPointer(true);
     vi.useFakeTimers();
     try {
       // The flyout is a sibling overlay, not a child of its row, so the pointer crosses the rows in
@@ -183,7 +182,7 @@ describe('ContextMenu', () => {
   });
 
   it('hovering another row dismisses an open submenu', () => {
-    withHoveringPointer();
+    withPointer(true);
     vi.useFakeTimers();
     try {
       open();
@@ -201,7 +200,7 @@ describe('ContextMenu', () => {
   });
 
   it('does NOT hover-open without a fine pointer — on touch that gesture is a tap', () => {
-    // jsdom's matchMedia answers false to everything, which is exactly the touch case.
+    withPointer(false);
     open();
     fireEvent.pointerEnter(screen.getByRole('menuitem', { name: 'Move to' }));
     expect(screen.queryByRole('menu', { name: 'Move to' })).toBeNull();

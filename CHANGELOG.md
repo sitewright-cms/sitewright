@@ -9,6 +9,24 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ## [Unreleased]
 
+### Changed
+
+- **Country flags show their official colours.** The flag set (flag-icons 7.8) corrects the colours of many national
+  flags, among them Germany, France, Norway, Ireland, Australia and Namibia. A site shows the new colours after its
+  next publish. Round flags (`flag:de-circle`) come from another set and stay as they are.
+- **New icons**: three Lucide additions, and `mountain` and `mountain-snow` are redrawn.
+
+### Fixed
+
+- **Date picker: clearing a date range leaves it empty.** The calendar's range mode could keep blank dates in the
+  selection.
+
+### Security
+
+- **`domutils` 4.1.2** fixes six advisories, two of them high (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr): deeply nested
+  or crafted HTML could take excessive CPU time or overflow the stack.
+- **`hono` 4.13.27** fixes GHSA-fchq-xxfc-3c5m (low), which only concerns its AWS Lambda adapter.
+
 ## [0.94.0] — 2026-12-19
 
 ### Fixed

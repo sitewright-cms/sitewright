@@ -94,8 +94,8 @@ export interface DeviceAuthorizationView {
 /**
  * OAuth 2.1 token issuance — the security core. Authorization codes are
  * single-use + PKCE-bound; refresh tokens rotate and a reused (already-rotated)
- * token revokes the whole chain AND the user's in-flight OAuth access tokens for
- * that project (theft response). Access tokens are minted as `source:'oauth'`
+ * token ends the whole sign-in it belongs to, access tokens included (theft
+ * response), and no other sign-in. Access tokens are minted as `source:'oauth'`
  * rows in `api_keys`, so the existing bearer path validates them unchanged — the
  * OAuth layer is purely an issuance front-end.
  */
@@ -173,8 +173,8 @@ export class OAuthRepository {
 
   /**
    * Rotates a refresh token into a fresh access + refresh pair. A token that was
-   * already rotated (reuse) is theft: the whole chain AND the user's in-flight
-   * OAuth access tokens for the project are revoked. The new refresh inherits the
+   * already rotated (reuse) is theft: that sign-in ends, its refresh tokens AND its
+   * access tokens; the user's other sign-ins stay. The new refresh inherits the
    * original absolute expiry, so activity renews access but can't extend the
    * session past its cap. `maxRefreshExpiresAt` (the CURRENT instance cap) clamps it
    * further so that an admin lowering the session length tightens existing sessions
@@ -193,7 +193,7 @@ export class OAuthRepository {
     if (row.rotatedTo !== null) {
       // Reuse of an already-rotated token → theft. Revoke outside any transaction
       // so the revocation commits even though we then reject the request.
-      await this.revokeChain(row.id, row.userId, row.projectId, now);
+      await this.revokeSignIn(row, now);
       throw new OAuthError('invalid_grant', 'refresh token reuse detected');
     }
     if (row.expiresAt.getTime() <= now.getTime()) throw new OAuthError('invalid_grant', 'refresh token expired');
@@ -221,7 +221,7 @@ export class OAuthRepository {
       const refreshExpiresAt = maxRefreshExpiresAt
         ? new Date(Math.min(row.expiresAt.getTime(), maxRefreshExpiresAt.getTime()))
         : row.expiresAt;
-      return this.issueTokens(exec, grant, now, { refreshExpiresAt, refresh: nextRefresh });
+      return this.issueTokens(exec, grant, now, { refreshExpiresAt, refresh: nextRefresh, familyId: row.familyId });
     });
   }
 
@@ -345,10 +345,13 @@ export class OAuthRepository {
     exec: Executor,
     grant: Grant,
     now: Date,
-    opts?: { refreshExpiresAt?: Date; refresh?: { token: string; hash: string } },
+    opts?: { refreshExpiresAt?: Date; refresh?: { token: string; hash: string }; familyId?: string | null },
   ): Promise<IssuedTokens> {
     const scope = clampScope(grant.scope);
     const access = generateApiToken();
+    const refresh = opts?.refresh ?? mintToken('swr_');
+    // A new sign-in is named after its first refresh token. `null` is a rotation of one from before families.
+    const familyId = opts?.familyId === undefined ? refresh.hash : opts.familyId;
     await exec.insert(apiKeys).values({
       id: newId(),
       projectId: grant.projectId,
@@ -362,9 +365,9 @@ export class OAuthRepository {
       lastUsedAt: null,
       createdBy: grant.userId,
       source: 'oauth',
+      familyId,
       createdAt: now,
     });
-    const refresh = opts?.refresh ?? mintToken('swr_');
     await exec.insert(oauthRefreshTokens).values({
       id: refresh.hash,
       clientId: grant.clientId,
@@ -375,6 +378,7 @@ export class OAuthRepository {
       expiresAt: opts?.refreshExpiresAt ?? new Date(now.getTime() + REFRESH_TTL_MS),
       revokedAt: null,
       rotatedTo: null,
+      familyId,
       createdAt: now,
     });
     return {
@@ -386,11 +390,37 @@ export class OAuthRepository {
   }
 
   /**
-   * Theft response: revoke the refresh token and every token it was rotated into,
-   * plus the user's still-valid OAuth access tokens for the project (closing the
-   * access-token window that would otherwise survive until its 1h TTL). `startId`
-   * is the presented (already-rotated) node; the walk follows `rotatedTo` forward
-   * to reach the currently-valid successor too.
+   * Theft response: end the sign-in a reused refresh token belongs to, every refresh token of it and every
+   * still-valid access token (closing the in-flight window). The same user's other sign-ins are not touched:
+   * one agent with a stale token must not disconnect the others.
+   */
+  private async revokeSignIn(row: typeof oauthRefreshTokens.$inferSelect, now: Date): Promise<void> {
+    const { familyId } = row;
+    if (familyId === null) return this.revokeChain(row.id, row.userId, row.projectId, now);
+    // One transaction, for the reason given at revokeAllForUserProject.
+    await this.db.transaction(async (tx) => {
+      const exec = tx as unknown as Executor;
+      await exec
+        .update(oauthRefreshTokens)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(oauthRefreshTokens.userId, row.userId),
+            eq(oauthRefreshTokens.projectId, row.projectId),
+            eq(oauthRefreshTokens.familyId, familyId),
+            isNull(oauthRefreshTokens.revokedAt),
+          ),
+        );
+      await exec
+        .update(apiKeys)
+        .set({ revokedAt: now })
+        .where(and(eq(apiKeys.projectId, row.projectId), eq(apiKeys.familyId, familyId), isNull(apiKeys.revokedAt)));
+    });
+  }
+
+  /**
+   * The same for a sign-in from before families were recorded: its access tokens cannot be told from the user's
+   * others, so all of them for the project go.
    */
   private async revokeChain(startId: string, userId: string, projectId: string, now: Date): Promise<void> {
     let next: string | null = startId;

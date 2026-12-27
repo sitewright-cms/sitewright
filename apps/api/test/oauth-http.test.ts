@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -384,7 +384,12 @@ describe('OAuth full authorization-code + PKCE flow', () => {
 
     const rt2 = (await refresh(rt1).then((r) => r.json() as { refresh_token: string })).refresh_token;
     // Reusing the rotated rt1 is rejected…
+    const warn = vi.spyOn(app.log, 'warn');
     const reuse = await refresh(rt1);
+    // …on record with its reason, and without the token itself.
+    expect(warn).toHaveBeenCalledWith({ reason: 'refresh token reuse detected', clientId: CLIENT }, 'oauth refresh refused');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(rt1);
+    warn.mockRestore();
     expect(reuse.statusCode).toBe(400);
     expect((reuse.json() as { error: string }).error).toBe('invalid_grant');
     // …and the live successor rt2 is now revoked too.

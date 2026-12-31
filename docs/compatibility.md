@@ -3,13 +3,13 @@
 > **STATUS: DRAFT — not yet in force.** This defines what SiteWright will promise at **1.0.0**. Until
 > then the pre-1.0 rule in [CHANGELOG.md](../CHANGELOG.md) applies: *minor versions may include
 > breaking changes.* The tier split, the deprecation lifetime and the support window are **settled**;
-> one substantive question — whether the authoring model freezes at 1.0 — and the readiness checklist
-> at the end are what still stand between this and force. See [Open decisions](#open-decisions).
+> the readiness checklist at the end is what still stands between this and force. See
+> [Decisions](#decisions).
 
 SiteWright follows [Semantic Versioning](https://semver.org/). From 1.0.0 the version number is a
 promise about the surfaces below, and nothing else:
 
-- **MAJOR** — a Stable surface changed in a way that can break an existing instance, an authored
+- **MAJOR** — a Stable surface changed in a way that can break an existing instance, a published
   site, an integration, or a stored project.
 - **MINOR** — new capability; existing Stable surfaces keep working.
 - **PATCH** — fixes only.
@@ -60,22 +60,24 @@ oblige, and how something is removed.
   URLs are baked into exported HTML on servers we do not control, so the submission *request shape*
   is promised too, not merely the route.
 - **Content CRUD, authentication, API-key capabilities.** The `content:delete` / `content:write`
-  separation is itself the promise, not just the names.
-- **The content kinds and their schemas**, in the ACCEPTING direction: a document that validates
-  under 1.x keeps validating under every later 1.x. Adding an optional field is a minor; making one
-  required, or narrowing an accepted value, is a major.
-- **The authoring vocabulary** — the binding directives, the `{{sw-*}}` helpers (name *and*
-  positional argument order, because pages live in Git), the component catalog, and the `--sw-*` /
-  `.sw-*` CSS API.
+  separation is itself the promise, not just the names. The shape of the content they carry belongs to
+  the authoring model, which is Provisional.
 - **The published-site layout** — per-page directories, `_assets/`, cache-busting on asset URLs (the
   *presence* of a query, not the token), `sitemap.xml`, `robots.txt`, per-locale prefixes.
-- **The export bundle** — a bundle exported by 1.x imports into every later 1.x.
+- **The export bundle** — a bundle exported by 1.x imports into every later 1.x. Where the content model
+  changed in between, the import migrates it.
 - **The container contract** — `SW_DATA_DIR` as the single persistent volume, the documented
   environment variables in [environment.md](environment.md) and their defaults, `/health`, `/ready`,
   `/version`, and the forward-only upgrade path with its pre-migration snapshot.
 
 **Provisional**
 
+- **The authoring model** — what sites are written with. It is still being shaped, so a minor release may
+  rename, remove or tighten a part of it. Its upgrade note names the replacement and what an author has to
+  change. A published site keeps working as built; the change reaches it with its next publish.
+  - The content kinds and their schemas.
+  - The authoring vocabulary: the binding directives, the `{{sw-*}}` helpers (name and positional argument
+    order), the component catalog, and the `--sw-*` / `.sw-*` CSS API.
 - `/admin/*`, `/ai/*`, the agent/import/clone routes — operator- and tooling-facing, still moving,
   not embedded in published artifacts.
 - The runtime `data-sw-*` attributes beyond the binding directives (parallax, SVG animation, consent,
@@ -113,27 +115,25 @@ would otherwise meet the announcement and the removal in the same step.
 A major is supported for **12 months** after its successor ships: security fixes and migration
 correctness, not new capability. After that, upgrading is the supported path.
 
-## Open decisions
+## Decisions
 
 **Settled** (2026-08-07, as recommended):
 
 - **The HTTP API splits rather than stabilising whole.** The public, content and auth surfaces are
   Stable; `/admin/*` and `/ai/*` are Provisional. Freezing `/admin/*` now would pin surfaces still
   being shaped, and nothing published depends on them.
-- **Runtime `data-sw-*` attributes are Provisional**, beyond the binding directives, which are
-  Stable. This is where the iteration is; promising the rest would make routine effect work a major.
+- **Runtime `data-sw-*` attributes are Provisional**, like the binding directives, which belong
+  to the authoring model. This is where the iteration is; promising them would make routine effect work
+  a major.
 - **Deprecation minimum: two minor releases and 90 days.**
 - **Support window: 12 months** after a successor major ships.
 
-**Still open:**
+**Settled** (2026-12-31):
 
-1. **[DECIDE] Does the authoring model freeze at 1.0?** The substantive one, and deliberately left
-   open. Three changes shipped in a single recent week would each be a major under this contract —
-   headings no longer injected (rich content rewritten to `p.sw-hN`), nav consolidated to named menu
-   slots, media flattened to `/media/<slug>/<id>-<name>`. If more of that is planned, it belongs
-   *before* 1.0. For contrast, the RFC 9116 work that landed right after this contract was drafted
-   would **not** have been a major: one added route, one optional settings block, nothing removed or
-   narrowed — which is the shape the tiers above are drawn to permit.
+- **The authoring model does not freeze at 1.0.** The content schemas and the authoring vocabulary are
+  Provisional: a minor release may change them, with an upgrade note. Three changes that shipped in one
+  week of summer 2026 (headings no longer injected, nav consolidated to named menu slots, media flattened to
+  `/media/<slug>/<id>-<name>`) would each have been a major under a freeze.
 
 ## Before this goes into force
 

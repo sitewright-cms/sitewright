@@ -471,6 +471,8 @@ export const apiKeys = sqliteTable(
     source: text('source', { enum: ['pat', 'oauth'] })
       .notNull()
       .default('pat'),
+    /** OAuth access tokens: the sign-in it belongs to ({@link oauthRefreshTokens}.familyId). Null on every other key. */
+    familyId: text('family_id'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (t) => [index('api_keys_project_idx').on(t.projectId)],
@@ -714,7 +716,7 @@ export const oauthAuthCodes = sqliteTable(
 /**
  * OAuth 2.1 refresh tokens — rotating + single-use. The row id is the SHA-256 of the
  * token. On refresh the old token is marked `rotatedTo` the new one; presenting an
- * already-rotated token is treated as theft and revokes the whole chain.
+ * already-rotated token is treated as theft and ends the whole sign-in (`familyId`).
  */
 export const oauthRefreshTokens = sqliteTable(
   'oauth_refresh_tokens',
@@ -733,11 +735,16 @@ export const oauthRefreshTokens = sqliteTable(
     revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
     /** The token this one was rotated into (set on use); a marker for reuse-detection. */
     rotatedTo: text('rotated_to'),
+    /**
+     * The sign-in this token belongs to: the id of its first refresh token, inherited on every rotation, so that a
+     * reused token ends that sign-in and no other. Null on a sign-in from before the column existed.
+     */
+    familyId: text('family_id'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (t) => [
     index('oauth_refresh_expires_idx').on(t.expiresAt),
-    // Theft response revokes a user's OAuth access tokens for a project.
+    // Theft response and "disconnect" revoke by user and project.
     index('oauth_refresh_user_project_idx').on(t.userId, t.projectId),
   ],
 );

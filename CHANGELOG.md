@@ -18,6 +18,10 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Fixed
 
+- **One agent's outdated sign-in no longer disconnects your other agents.** When a connected agent (MCP) presented a
+  token that had been replaced already, SiteWright ended every agent connection the same user had to that project. Now
+  only the sign-in concerned ends. Migration 0065 adds the columns for it; sign-ins from before the update end as before.
+  A refused token renewal is now logged with its reason (expired, revoked or reused), without the token.
 - **Date picker: clearing a date range leaves it empty.** The calendar's range mode could keep blank dates in the
   selection.
 

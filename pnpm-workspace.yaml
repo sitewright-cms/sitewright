@@ -155,11 +155,20 @@ overrides:
   "@fastify/busboy@<3.2.2": ^3.2.2
   "find-my-way@<9.7.0": ^9.7.0
   "form-data@<4.0.6": ^4.0.6
-  # GHSA-qxr8-q827-836c (moderate): `ignore` patterns skip the brace-expansion cap that `pattern` has. 13.x has
-  # no fix, so the one 13.x copy (lighthouse → @sentry/node → @sentry/bundler-plugins, loaded only by Sentry's
-  # bundler-plugin entry points, which nothing here imports) moves to 14, which the API already uses. Its one
-  # call, glob(patterns, { absolute, nodir }), is unchanged in 14.
-  "glob@>=13.0.0 <14.0.6": ^14.0.6
+  # GHSA-ph72-6qx5-m2gq (moderate) names every glob from 10.4 to 15.0.4, GHSA-c2rc-mfgr-7g6v 14.x before 14.0.9 and
+  # GHSA-w4g8-mp59-hhc3 (low) everything before 15.0.14, so 14.x has no complete fix. The one copy left is
+  # @fastify/static's (`glob: ^14.0.0`): it lists the built editor's files once at start (`wildcard: false` in
+  # app.ts) with a fixed pattern and no `ignore`, and that call is unchanged in 15.
+  "glob@>=13.0.0 <15.0.14": ^15.0.14
+  # Left out: html-minifier loads svgo only for its `minifySVG` option, which the page minifier (build.ts) does not set,
+  # and the latest svgo (4.1.0) brings css-what 7 and domutils 3, which have open advisories (two of them high).
+  # Turning `minifySVG` on needs svgo back.
+  "html-minifier>svgo": "-"
+  # GHSA-69rp-mmxg-f33g, GHSA-p9q2-3w37-w9wr and GHSA-x3pc-7mcg-p4r2 (moderate): a crafted pattern costs too much CPU
+  # or memory. In the RUNTIME tree through glob, otherwise eslint's. The first one also names the matcher
+  # minimatch 11 is built on.
+  "minimatch@>=11.0.0 <11.0.25": ^11.0.25
+  "@isaacs/nonrecursive-glob-match@<1.1.11": ^1.1.11
   # ★ Widened range, the same story as fast-uri and nanoid below: 4.12.34 was the fix, then three more
   # advisories landed with 4.13.5 as the fix (GHSA-gqvv-2mrq-wpjv toSSG path traversal,
   # GHSA-g6gw-c38x-mqfc parseBody memory exhaustion, GHSA-crvj-82cr-hjcx query-parser cache-key
@@ -234,7 +243,9 @@ overrides:
   # Pong replies until the process runs out of memory; 8.23.0 caps them (`maxPendingAutoPongs`). In the RUNTIME
   # tree twice: @libsql/client → @libsql/isomorphic-ws (remote libsql URLs only) and lighthouse → puppeteer-core
   # (the CDP socket to the local Chromium). Neither faces visitors, but a fix exists, so pin it.
-  "ws@>=8.0.0 <8.23.0": ^8.23.0
+  # ★ Widened: GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 (both high, decompression that runs on past the payload
+  # limit and a blocked event loop while parsing frames) are fixed in 8.23.4.
+  "ws@>=8.0.0 <8.23.4": ^8.23.4
 
 # Deliberately EMPTY and it should stay that way — advisory acceptances live in scripts/audit-gate.mjs,
 # where they carry a reason and a stale one is a hard failure. An `ignore` here would instead make

@@ -2,7 +2,7 @@ import { constants as fsConstants } from 'node:fs';
 import { copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve, sep } from 'node:path';
-import { minify as minifyHtmlDocument } from 'html-minifier-terser';
+import { minify as minifyHtmlDocument } from 'html-minifier';
 import { thumbFileName, type SizeToken } from '@sitewright/image-pipeline';
 import {
   ThumbMaterializer,
@@ -508,7 +508,7 @@ export const SCRIPT_DIR = `${ASSET_DIR}/_sw`;
  * inline CSS/JS are left untouched (already compiled/minified upstream). Falls back to the original
  * HTML if the minifier throws on some edge case — minification is cosmetic and must never fail a publish.
  */
-async function minifyPageHtml(html: string): Promise<string> {
+export async function minifyPageHtml(html: string): Promise<string> {
   try {
     return await minifyHtmlDocument(html, {
       collapseWhitespace: true,

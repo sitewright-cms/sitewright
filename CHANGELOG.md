@@ -12,9 +12,10 @@ The running version of an instance is reported at `GET /version` (baked into the
 ### Changed
 
 - **Country flags show their official colours.** The flag set (flag-icons 7.8) corrects the colours of many national
-  flags, among them Germany, France, Norway, Ireland, Australia and Namibia. A site shows the new colours after its
-  next publish. Round flags (`flag:de-circle`) come from another set and stay as they are.
-- **New icons**: three Lucide additions, and `mountain` and `mountain-snow` are redrawn.
+  flags, among them Germany, France, Norway, Ireland, Australia and Namibia, and 7.9 redraws Canada's. A site shows
+  the new flags after its next publish. Round flags (`flag:de-circle`) come from another set and stay as they are.
+- **New icons**: 18 Lucide additions, among them `duck`, `egg-crack`, `clock-x`, `trowel` and `wardrobe`. `mountain` and
+  `mountain-snow` are redrawn.
 
 ### Fixed
 
@@ -27,6 +28,13 @@ The running version of an instance is reported at `GET /version` (baked into the
 
 ### Security
 
+- **"Minify HTML" uses another minifier.** `html-minifier-terser` has eight open advisories, two of them high
+  (GHSA-8hjf-fpv2-qp3w, GHSA-fqqw-8w82-9whr), and no fixed release. With this option on, crafted page content could
+  hold up a publish for a long time or become active markup. SiteWright now uses the maintained `html-minifier` 5.6;
+  it shortens boolean attributes such as `defer` and no longer adds end tags that the source left out.
+- **`ws` 8.23.4** fixes two high advisories (GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525), and `glob` 15, `minimatch`
+  11.0.28 and `@isaacs/nonrecursive-glob-match` 1.1.13 fix six more (moderate or low). None of them handles visitor
+  input in SiteWright.
 - **`domutils` 4.1.2** fixes six advisories, two of them high (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr): deeply nested
   or crafted HTML could take excessive CPU time or overflow the stack.
 - **`hono` 4.13.27** fixes GHSA-fchq-xxfc-3c5m (low), which only concerns its AWS Lambda adapter.

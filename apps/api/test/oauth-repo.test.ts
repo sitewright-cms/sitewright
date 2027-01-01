@@ -6,7 +6,7 @@ import { ProjectRepository } from '../src/repo/projects.js';
 import { ApiKeyRepository } from '../src/repo/api-keys.js';
 import { OAuthRepository, OAuthError, ACCESS_TTL_MS, REFRESH_TTL_MS, AUTH_CODE_TTL_MS, type Grant } from '../src/repo/oauth.js';
 import { s256Challenge } from '../src/auth/pkce.js';
-import { apiKeys } from '../src/db/schema.js';
+import { apiKeys, oauthRefreshTokens } from '../src/db/schema.js';
 import type { Database } from '../src/db/client.js';
 import type { ProjectContext } from '../src/repo/context.js';
 
@@ -154,6 +154,37 @@ describe('OAuthRepository — refresh rotation', () => {
     // Theft: reusing the rotated token revokes the chain AND the access tokens.
     await expect(oauth.refresh({ refreshToken: first.refreshToken, clientId: CLIENT })).rejects.toThrow(OAuthError);
     expect(await keys.resolve(second.accessToken)).toBeNull(); // access token now dead
+  });
+
+  it('a flagged token ends only its own sign-in: the same user\'s other agents on the project stay connected', async () => {
+    const stale = await firstTokens();
+    const rotated = await oauth.refresh({ refreshToken: stale.refreshToken, clientId: CLIENT });
+    const other = await firstTokens(); // a second agent, or the same one signed in again
+    await expect(oauth.refresh({ refreshToken: stale.refreshToken, clientId: CLIENT })).rejects.toThrow(OAuthError);
+    expect(await keys.resolve(rotated.accessToken)).toBeNull(); // the flagged sign-in is dead…
+    expect(await keys.resolve(other.accessToken)).not.toBeNull(); // …the other one is not
+    expect(await oauth.refresh({ refreshToken: other.refreshToken, clientId: CLIENT })).toBeTruthy();
+  });
+
+  it('ends every access token of the flagged sign-in, also one issued before the reused token', async () => {
+    const first = await firstTokens();
+    const second = await oauth.refresh({ refreshToken: first.refreshToken, clientId: CLIENT });
+    const third = await oauth.refresh({ refreshToken: second.refreshToken, clientId: CLIENT });
+    await expect(oauth.refresh({ refreshToken: second.refreshToken, clientId: CLIENT })).rejects.toThrow(OAuthError);
+    for (const t of [first, second, third]) expect(await keys.resolve(t.accessToken)).toBeNull();
+    await expect(oauth.refresh({ refreshToken: third.refreshToken, clientId: CLIENT })).rejects.toThrow(OAuthError);
+  });
+
+  it('a sign-in from before families were recorded still ends completely on reuse', async () => {
+    const first = await firstTokens();
+    await db.update(oauthRefreshTokens).set({ familyId: null });
+    await db.update(apiKeys).set({ familyId: null });
+    const second = await oauth.refresh({ refreshToken: first.refreshToken, clientId: CLIENT });
+    const third = await oauth.refresh({ refreshToken: second.refreshToken, clientId: CLIENT });
+    // The SECOND token, issued after the update: a rotation must not start a family of its own, which would miss `first`.
+    await expect(oauth.refresh({ refreshToken: second.refreshToken, clientId: CLIENT })).rejects.toThrow(OAuthError);
+    for (const t of [first, second, third]) expect(await keys.resolve(t.accessToken)).toBeNull();
+    await expect(oauth.refresh({ refreshToken: third.refreshToken, clientId: CLIENT })).rejects.toThrow(OAuthError);
   });
 
   it('keeps the original absolute expiry across rotations (no indefinite extension)', async () => {

@@ -893,7 +893,14 @@ export function registerOAuthRoutes(app: FastifyInstance, deps: OAuthDeps): void
         }
         return fail(400, 'unsupported_grant_type', 'unsupported grant_type');
       } catch (err) {
-        if (err instanceof OAuthError) return fail(400, err.code, err.message);
+        if (err instanceof OAuthError) {
+          // An agent whose refresh is refused shows its user only "signed out"; the reason (expired, revoked,
+          // reused) is on record here alone. `client_id` is unauthenticated input, hence the cut.
+          if (b.grant_type === 'refresh_token') {
+            req.log.warn({ reason: err.message, clientId: String(b.client_id).slice(0, 64) }, 'oauth refresh refused');
+          }
+          return fail(400, err.code, err.message);
+        }
         throw err;
       }
     },

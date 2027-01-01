@@ -42,7 +42,9 @@ pass" — it is:
 
 1. **Additive?** (new route, new tool, new token) → regenerate, note it in the CHANGELOG. Minor.
 2. **A removal, a rename, or a narrowing?** → that is a **breaking change**. Either put it back, or
-   take it through the deprecation policy in `docs/compatibility.md` and bump the major.
+   handle it as its tier in `docs/compatibility.md` asks: a Stable surface goes through the deprecation
+   policy and bumps the major; a Provisional one (the authoring model: content kinds, helpers, CSS API)
+   needs an upgrade note in the CHANGELOG.
 
 ## Golden fixtures
 
@@ -54,6 +56,7 @@ tighten and tell you nothing was lost. Only a corpus of documents written by an 
 answer "does what our users already have still load?".
 
 **Add fixtures; never edit them.** Editing a fixture to make a test pass deletes the only evidence
-that the old shape was ever supported. If a fixture legitimately cannot be supported any more, that
-is the definition of a breaking change — delete it in the same commit that bumps the major, and say
-so in the CHANGELOG.
+that the old shape was ever supported. A fixture that legitimately cannot be supported any more is a
+breaking change: delete a `content/` document in the same commit that changes the schema, with an upgrade
+note in the CHANGELOG. A `bundles/` file goes only with a major, because the export bundle is Stable: until
+then the import has to migrate it.
